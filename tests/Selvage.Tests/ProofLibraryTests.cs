@@ -376,6 +376,82 @@ public sealed class ProofLibraryTests
         Assert.AreEqual(counts, rule.Reason == $"The proof directory '{Proofs}' changed while the library was compiled. Verify again.", rule.Reason);
     }
 
+    private async Task<(LiveTools? Tools, string? Problem)> PrepareForEditsAsync(FakeTool tool, LeanGate? gate = null)
+        => await VerifyPipeline.PrepareAsync(Edits(tool), Path.Combine(_directory.Path, "lean-1"), gate ?? new LeanGate(1), CancellationToken.None);
+
+    private VerifyOptions Edits(FakeTool tool) => new() { LockPath = _lock, Profile = ProfileName, ProofRoot = Proofs, Library = Library, OutDir = Out, Lake = tool.Executable, Out = TextWriter.Null };
+
+    private static FakeTool Lake() => new FakeTool().Prints($"Lean (version {LeanVersion}, x86_64-unknown-linux-gnu, commit 0123456789ab, Release)\n");
+
+    /// <summary>The live service looks at the library as a build does. Otherwise a proof made with a changed library would be stored under the digest of the clean one.</summary>
+    // issue 478
+    [TestMethod]
+    [DataRow(Expr, true)]
+    [DataRow("lakefile.toml", true)]
+    [DataRow("lake-manifest.json", false)]
+    public async Task SourceThatChangesWhileTheLibraryIsCompiledGivesNoToolsForEdits(string file, bool counts)
+    {
+        using var tool = Lake().Changes(Path.Join(Proofs, file));
+        var (tools, problem) = await PrepareForEditsAsync(tool);
+        StringAssert.Contains(File.ReadAllText(Path.Join(Proofs, file)), "-- built", "The build of the library ran.");
+        Assert.AreEqual(counts ? $"SEL4010: The proof directory '{Proofs}' changed while the library was compiled. Verify again." : null, problem);
+        Assert.AreEqual(counts, tools is null);
+    }
+
+    // issue 478
+    [TestMethod]
+    public async Task EveryLeanProcessOfAnEditWaitsAtTheGateOfTheService()
+    {
+        using var tool = Lake();
+        var gate = new LeanGate(1);
+        var (tools, problem) = await PrepareForEditsAsync(tool, gate);
+        Assert.IsNotNull(tools, problem);
+        Assert.AreSame(gate, tools.Fast.Gate);
+        Assert.AreSame(gate, tools.Ordinary.Gate);
+    }
+
+    // issue 478
+    [TestMethod]
+    public async Task ForbiddenConstructGivesNoToolsForEditsAndTheSentenceOfTheBuild()
+    {
+        foreach (var directory in new[] { Library, Proofs })
+        {
+            File.WriteAllText(Path.Combine(directory, Expr), Original + "@[implemented_by a] def b := 1\n");
+        }
+
+        using var tool = Lake();
+        var (tools, problem) = await PrepareForEditsAsync(tool);
+        Assert.IsNull(tools);
+        StringAssert.StartsWith(problem, $"{Codes.ProofPolicy}: {Expr}:3: ");
+        var (_, lines) = await RunAsync("verify", "text", tool.Executable);
+        CollectionAssert.Contains(lines, "Error: " + problem);
+        Assert.IsFalse(tool.WasAsked);
+    }
+
+    // issue 478
+    [TestMethod]
+    public async Task ToolsForEditsFitUntilTheLockOrTheLibraryChanges()
+    {
+        using var tool = Lake();
+        var (tools, problem) = await PrepareForEditsAsync(tool);
+        Assert.IsNotNull(tools, problem);
+        bool Fit() => VerifyPipeline.StillFit(tools, Edits(tool));
+        Assert.IsTrue(Fit());
+
+        var (toolLock, library) = (File.ReadAllText(_lock), Path.Combine(Proofs, Expr));
+        File.WriteAllText(_lock, toolLock.ReplaceLineEndings("\r\n"));
+        Assert.IsTrue(Fit(), "Git may write other line endings.");
+
+        File.WriteAllText(_lock, toolLock + " ");
+        Assert.IsFalse(Fit());
+        File.WriteAllText(_lock, toolLock);
+        File.WriteAllText(library, Original + "-- Two.\n");
+        Assert.IsFalse(Fit());
+
+        File.WriteAllText(library, Original.ReplaceLineEndings("\r\n"));
+        Assert.IsFalse(Fit(), "The digest of the directory counts every byte of the library. The tools are only prepared once more.");
+    }
+
     /// <summary>
     /// A file that cannot be read ends each command with a diagnostic, not with an exception. Nothing is known about the library then, so Lean
     /// is not asked about the changed contract either.
