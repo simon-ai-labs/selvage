@@ -330,6 +330,18 @@ public sealed class LoopClauseTests
         Assert.AreEqual(at.Length, diagnostic.Location.SourceSpan.Length, diagnostic.ToString());
     }
 
+    // issue 663
+    [TestMethod]
+    public void ForeachOverIEnumerableIsRejectedWithoutAClause()
+    {
+        var diagnostic = Bind(
+            "Spec.Ensures((int r) => r >= 0); int n = 0; foreach (int x in xs) n = 1; return n;",
+            "public static int M(System.Collections.Generic.IEnumerable<int> xs)").Diagnostics.Single();
+
+        Assert.AreEqual("SEL1005", diagnostic.Id);
+        StringAssert.Contains(diagnostic.GetMessage(), "next to clauses at loops foreach");
+    }
+
     /// <summary>The expression as C# would write it, with the numbers of the observations.</summary>
     private static string Say(IrExpr e) => e.Kind switch
     {

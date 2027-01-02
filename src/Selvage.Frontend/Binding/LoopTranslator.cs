@@ -31,11 +31,6 @@ namespace Selvage.Frontend.Binding
         /// </summary>
         public static IReadOnlyList<IrLoop>? Read(SemanticModel model, SyntaxNode syntax, IrTarget target, IMethodSymbol method, IReadOnlyList<InvocationExpressionSyntax> calls, System.Action<Diagnostic> report)
         {
-            if (calls.Count == 0)
-            {
-                return [];
-            }
-
             var loops = syntax.DescendantNodes(n => !(n is AnonymousFunctionExpressionSyntax || n is LocalFunctionStatementSyntax))
                 .OfType<StatementSyntax>().Where(s => s is ForStatementSyntax || s is WhileStatementSyntax || s is DoStatementSyntax || s is CommonForEachStatementSyntax).ToList();
             var clauses = loops.ToDictionary(l => l, l => Leading(l).Where(calls.Contains).ToList());
@@ -45,6 +40,16 @@ namespace Selvage.Frontend.Binding
             {
                 report(Diagnostic.Create(SelDiagnostics.IncompleteRule, at, method.Name, why));
                 complete = false;
+            }
+
+            foreach (var loop in loops.OfType<CommonForEachStatementSyntax>().Where(each => !IsCovered(model, each)))
+            {
+                Refuse(loop.Expression.GetLocation(), "next to clauses at loops foreach is covered for an array with one dimension, a List<T> and an IReadOnlyList<T>, and for nothing else");
+            }
+
+            if (calls.Count == 0)
+            {
+                return complete ? [] : null;
             }
 
             foreach (var call in calls.Except(clauses.Values.SelectMany(c => c)))
@@ -58,10 +63,6 @@ namespace Selvage.Frontend.Binding
                 if (loop.Ancestors().OfType<StatementSyntax>().Any(loops.Contains))
                 {
                     Refuse(loop.GetFirstToken().GetLocation(), "a loop inside another one is not covered; Spec.Invariant and Spec.Decreases work for loops that follow each other");
-                }
-                else if (loop is CommonForEachStatementSyntax each && !IsCovered(model, each))
-                {
-                    Refuse(each.Expression.GetLocation(), "next to clauses at loops foreach is covered for an array with one dimension, a List<T> and an IReadOnlyList<T>, and for nothing else");
                 }
                 else if (loop is CommonForEachStatementSyntax && clauses[loop].Count(c => Name(c) == "Decreases") > 1)
                 {

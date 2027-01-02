@@ -16,7 +16,13 @@ namespace Selvage.Frontend.Binding
         private IParameterSymbol? _position;
 
         /// <summary>Whether the loop goes through what the model has entries for: an array with one dimension, or a list, also behind an interface.</summary>
-        private static bool IsCovered(SemanticModel model, CommonForEachStatementSyntax loop) => ContractBinder.EntryType(model.GetTypeInfo(loop.Expression).Type) != null;
+        private static bool IsCovered(SemanticModel model, CommonForEachStatementSyntax loop)
+        {
+            var type = model.GetTypeInfo(loop.Expression).Type;
+            return type is IArrayTypeSymbol { IsSZArray: true }
+                || type is INamedTypeSymbol { MetadataName: "List`1" or "IReadOnlyList`1", ContainingType: null } list
+                && list.ContainingNamespace.ToDisplayString() == "System.Collections.Generic";
+        }
 
         private static bool TakesPosition(SemanticModel model, InvocationExpressionSyntax clause)
             => model.GetSymbolInfo(clause).Symbol is IMethodSymbol { Parameters: { Length: 1 } parameters } && parameters[0].Type is INamedTypeSymbol { TypeArguments: { Length: 2 } };

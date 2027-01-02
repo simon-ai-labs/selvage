@@ -354,7 +354,7 @@ private def eachImage (changed : List (Nat × Nat) := []) (maxStack : Nat := 1) 
 -- A query makes a fresh sequence, but its append is conservatively refused alongside a list enumerator.
 example : External.changesList (.sequenceNew true .int32) = false := by decide +kernel
 example : External.changesList (.sequenceAdd .int32) = true := by decide +kernel
-example : ({ eachImage with externals := eachImage.externals ++ [(0x74010014, .sequenceAdd .int32)] }).keepsLists = false := by decide +kernel
+example : ({ eachImage with externals := eachImage.externals ++ [(0x74010014, External.sequenceAdd .int32)] }).keepsLists = false := by decide +kernel
 
 private def last (i : Image) (list : Option Nat) : String ⊕ Int :=
   match load i with
