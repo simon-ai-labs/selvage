@@ -10,6 +10,10 @@ condition sees the arguments and the result of the call, and `Items` has a bound
 Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1, with the changes of #574 merged: the Release build, the proof library with both conformance targets, the unit tests (4432 and 1624), the end-to-end tests about conditions over entries and of the skill, and in Release
 the samples `Programs` (86 of 86 proven), `Refuted` (153 of 153 refuted), `Starter`, `Native`, `Examples`, `Discounts`, `Objects`, `Enums`, `Payments`, `Reconciliation`, `Invoice` and `Filing`. **Not run when this was written:** the other end-to-end tests, `RefutedDebug`, the rules of Selvage itself, and the coverage.
 
+**More sequences and entries ([issue 571](https://github.com/simon-ai-labs/selvage/issues/571), [ADR-77](adr/ADR-77-more-sequences-and-entries.md)):** A parameter can be an `IEnumerable<T>` or an `ImmutableArray<T>`, entries of these and of lists can be structs, tuples and classes that are not sealed, and a condition in a clause can ask strings.
+**This changes what is trusted:** the extractor describes members of `ImmutableArray<T>` and takes an `IEnumerable<T>` that is passed for a list (assumptions A50 and A51). The proof library, the axioms and the lock are unchanged. Outside are strings in a condition of the method, arrays of structs, making an `ImmutableArray<T>` and returning one of the two.
+STATUSRUN571
+
 **Tuples ([issue 579](https://github.com/simon-ai-labs/selvage/issues/579), [ADR-78](adr/ADR-78-tuples.md)):** A tuple of two to seven parts can be a parameter, a result, a local variable and an entry of a `List<T>` or `IReadOnlyList<T>`. It is a struct of ADR-23 for Lean, so the proof library did not change.
 Model and .NET runtime give the same results for the methods of `ProgramModelTests` in Release and Debug, the right rules of `TupleRuleTests` and `samples/Programs/Shares.cs` are proven with the real Lean, and those with exchanged parts are refuted with an input. Outside are
 `float` and `double` in a tuple, eight and more parts, arrays of tuples, a tuple in a field and the methods of `ValueTuple`.
@@ -996,7 +1000,7 @@ CIL model ([ADR-04](adr/ADR-04-own-cil-model.md)), unless a row says otherwise.
 | `samples/Examples` | 10 of 10 methods proven |
 | `samples/Objects` | 30 of 30 methods proven |
 | `samples/Enums` | 6 of 6 methods proven |
-| `samples/Programs` | 89 of 89 methods proven |
+| `samples/Programs` | 93 of 93 methods proven |
 | `samples/Payments` | 3 of 3 methods proven. The list code around them (`PaymentAllocator`) is not proven but tested: 16 of 16 tests in `tests/Payments` passed, and seven defects put into the list code one at a time were all noticed (not in the repository). These tests are not part of the coverage measurement, which covers product code |
 | `samples/Native` (examples from package 2.1) | 5 of 5 methods proven |
 | `samples/Refuted/Acceptance/run.sh` | passed: the seven samples (Starter, Examples, Objects, Enums, Programs, Payments, Native) are proven, and with one defect in each method (`#if REFUTED`) 74 of 74 methods are refuted (2026-12-23). Every method, its source line and its inputs are compared with `expected.tsv`. The parts were run separately in a copy. Without the lines for Payments in `expected.tsv` the script failed |

@@ -55,7 +55,7 @@ Open, not refused:
 - A literal in a condition over strings, `xs.Any(x => x == "big")`, if a loop in the method compares with the same literal. With a parameter in its place it is proven.
 - `Spec.Throws` beside a condition over entries (ADR-63).
 
-**The same object under two types counts as two objects:** a list that the caller passes as `List<T>` and as `IEnumerable<T>`, or an array that is also in an `ImmutableArray<T>`. A50 and A51 exclude it, as A44 does for an array. No rule can name it: C# does not compare the two in a clause, and a store into an array of the caller stays open.
+**The same object under two types.** A caller can pass one list as `List<T>` and as `IEnumerable<T>`, or an array that is also in an `ImmutableArray<T>`. A50 and A51 exclude it, as A44 does for an array. No rule is known that is proven for that reason: that two such parameters are not the same object stays open, and so does a store into an array of the caller.
 
 ## Considered
 
