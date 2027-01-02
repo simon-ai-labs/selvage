@@ -145,8 +145,7 @@ public sealed record LastResult
             return $"the DLL or its PDB cannot be read: {e.Message}";
         }
 
-        var beside = Directory.EnumerateFiles(projectDirectory, "*.cs", SearchOption.AllDirectories)
-            .Where(f => Path.GetRelativePath(projectDirectory, f).Split(Path.DirectorySeparatorChar).All(d => d is not ("obj" or "bin")));
+        var beside = ProjectTree.Sources(projectDirectory, CancellationToken.None);
         string[] settings = [inputs.Project, .. ApprovedContracts.Files(required, [project])];
         return inputs.Files.Concat(beside).Concat(settings).FirstOrDefault(f => File.Exists(f) && File.GetLastWriteTimeUtc(f) > verified) is { } younger
             ? ForecastPlace.Relative(projectDirectory, younger) + " is younger than the verification" : null;

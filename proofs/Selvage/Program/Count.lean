@@ -146,7 +146,7 @@ theorem count_sound {it : Items} {p : Program} {t : Nat} (fuel : Nat) (L : Loop)
     · have hi : i < ys.length := by have := hb.mp rfl; exact_mod_cast this
       simp only [ite_true] at h
       have hl : locItems p.image m.params (.arg 0) = some (b, k) := by simp only [locItems, hparams]; rfl
-      obtain ⟨gx, okx, knx⟩ := itemValue_sound (E := E i J) hW (hloc i J) hl hget hi hitem
+      obtain ⟨gx, okx, knx⟩ := itemValue_sound (E := E i J) (q := none) hW (hloc i J) hl hget hi hitem
       have hargs : (E i J).args = [l.den (E i J), y.den (E i J)] := (facts0 i J).2.1.symm
       have hyx : y.den (E i J) = x := by
         have : args = [l.den (E i J), y.den (E i J)] := hargs

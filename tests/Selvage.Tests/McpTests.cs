@@ -11,7 +11,6 @@ namespace Selvage.Tests;
 
 /// <summary>The server passes commands on, and nothing that is no answer of a command becomes one (issue 412).</summary>
 [TestClass]
-[DoNotParallelize]
 public sealed class McpTests
 {
     private string root = "";
@@ -140,6 +139,20 @@ public sealed class McpTests
         {
             Directory.Delete(outside, recursive: true);
         }
+    }
+
+    /// <summary>Such a call ended the whole server with a stack overflow, and the assistant lost all its tools.</summary>
+    // issue 510
+    [TestMethod]
+    public async Task LinksInACircleAreAnAnswerAndNotTheEndOfTheServer()
+    {
+        Directory.CreateSymbolicLink(Path.Combine(root, "inner"), Path.Combine("inner", "x"));
+        using var calls = new ToolCalls(new ProjectRoot(root), null, (_, _) => throw new AssertFailedException("No command runs."));
+        var given = new Dictionary<string, JsonElement> { [ToolCatalog.ProjectInput] = JsonSerializer.SerializeToElement("inner/A.csproj") };
+        var answer = await calls.CallAsync(ToolCatalog.All.Single(t => t.Name == "selvage_result"), given, CancellationToken.None);
+        Assert.IsTrue(answer.IsError);
+        StringAssert.Contains(answer.StructuredContent!.Value.GetRawText(), "SEL4022");
+        StringAssert.Contains(answer.StructuredContent!.Value.GetRawText(), "lead in a circle");
     }
 
     [TestMethod]

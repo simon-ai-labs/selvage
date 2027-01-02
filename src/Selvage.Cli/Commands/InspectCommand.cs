@@ -16,7 +16,7 @@ public static class InspectCommand
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or BadImageFormatException)
         {
-            Console.Error.WriteLine($"{Codes.TargetNotFound}: {e.Message}");
+            Console.Error.WriteLine($"{Codes.TargetNotFound}: {ForeignText.OneLine(e.Message)}");
             return ExitCodes.TechnicalError;
         }
 
@@ -25,7 +25,7 @@ public static class InspectCommand
             var resolution = AssemblyInspector.Resolve(facts, signature, instance: null);
             if (resolution.Subject is null)
             {
-                Console.Error.WriteLine($"{resolution.Code}: {resolution.Message}");
+                Console.Error.WriteLine($"{resolution.Code}: {ForeignText.OneLine(resolution.Message ?? "")}");
                 return ExitCodes.TechnicalError;
             }
 
@@ -33,18 +33,18 @@ public static class InspectCommand
             return 0;
         }
 
-        Console.Out.WriteLine($"Assembly   {facts.Name}");
+        Console.Out.WriteLine($"Assembly   {ForeignText.OneLine(facts.Name)}");
         Console.Out.WriteLine($"SHA-256    {facts.Sha256}");
         Console.Out.WriteLine($"MVID       {facts.Mvid}");
-        Console.Out.WriteLine($"Profile    {facts.TargetFramework}/{facts.Configuration}");
+        Console.Out.WriteLine($"Profile    {ForeignText.OneLine($"{facts.TargetFramework}/{facts.Configuration}")}");
         foreach (var (name, digest) in facts.References)
         {
-            Console.Out.WriteLine($"Reference  {name} {digest}");
+            Console.Out.WriteLine($"Reference  {ForeignText.OneLine(name)} {digest}");
         }
 
         foreach (var method in facts.Methods.Where(m => m.HasBody && !m.Signature.Contains("::.", StringComparison.Ordinal)))
         {
-            Console.Out.WriteLine($"{method.Token}  {method.Signature}");
+            Console.Out.WriteLine($"{method.Token}  {ForeignText.OneLine(method.Signature)}");
         }
 
         return 0;
