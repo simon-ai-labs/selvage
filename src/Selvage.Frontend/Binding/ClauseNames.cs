@@ -52,7 +52,7 @@ namespace Selvage.Frontend.Binding
             var seen = new HashSet<string>();
             for (var type = owner; ContractBinder.IsObject(type, method.ContainingAssembly); type = type.BaseType)
             {
-                foreach (var member in type!.GetMembers().Where(m => !m.IsStatic && m.CanBeReferencedByName && compilation.IsSymbolAccessibleWithin(m, method.ContainingType)))
+                foreach (var member in (ContractBinder.IsTuple(type) ? ((INamedTypeSymbol)type!).TupleElements.CastArray<ISymbol>() : type!.GetMembers()).Where(m => !m.IsStatic && m.CanBeReferencedByName && compilation.IsSymbolAccessibleWithin(m, method.ContainingType)))
                 {
                     var field = member as IFieldSymbol ?? (member is IPropertySymbol { GetMethod: { } getter } property && compilation.IsSymbolAccessibleWithin(getter, method.ContainingType) ? ObjectTranslator.Stored(property) : null);
                     if (field is not null && IsKnown(field, method) && seen.Add(member.Name))
@@ -65,7 +65,7 @@ namespace Selvage.Frontend.Binding
 
         /// <summary>A field of the type <c>object</c>, such as the one of a <c>lock</c>, can be compared with <c>null</c>.</summary>
         private static bool IsKnown(IFieldSymbol field, IMethodSymbol method)
-            => field.RefKind == RefKind.None && !ContractBinder.IsStruct(field.Type, method.ContainingAssembly)
+            => field.RefKind == RefKind.None && (ContractBinder.IsTuple(field.ContainingType) || !ContractBinder.IsStruct(field.Type, method.ContainingAssembly))
                 && (field.Type.SpecialType == SpecialType.System_Object || ContractBinder.IsArray(field.Type, method) || ContractBinder.FloatingType(field.Type) != null
                     || ContractBinder.Outside("", field.Type, method, objects: true) is null);
     }
