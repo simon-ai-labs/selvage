@@ -26,6 +26,21 @@ public sealed class ArchitectureTests
         Assert.IsEmpty(used.Except(allowed), string.Join(", ", used.Except(allowed)));
     }
 
+    /// <summary>Only <see cref="AssemblyImage"/> opens a PDB, because .NET throws more for a damaged one than a caller expects.</summary>
+    [TestMethod] // issue 480
+    public void OnlyTheImageOpensAPdb()
+    {
+        static bool Opens(string assemblyPath)
+        {
+            using var pe = new PEReader(File.OpenRead(assemblyPath));
+            var metadata = pe.GetMetadataReader();
+            return metadata.MemberReferences.Any(m => metadata.GetString(metadata.GetMemberReference(m).Name) == nameof(PEReader.TryOpenAssociatedPortablePdb));
+        }
+
+        Assert.IsTrue(Opens(typeof(AssemblyImage).Assembly.Location), "The search finds the use.");
+        Assert.IsFalse(Opens(typeof(Decision).Assembly.Location));
+    }
+
     /// <summary>Whoever starts a process without ProcessRunner lets the system look for the program, also in the current directory (GHSA-f3mp-rgpq-v33g).</summary>
     [TestMethod]
     public void OnlyTheProcessRunnerStartsProcesses()

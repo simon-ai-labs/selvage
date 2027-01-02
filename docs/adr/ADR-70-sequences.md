@@ -119,8 +119,11 @@ C# writes the bound as `xs.Take(i).All(x => …)`. 567 puts the meaning into `Ru
 
 **Refuse:** a condition inside of another one; a condition that reads a list, a set or a dictionary of an entry; a condition that has no value for some entry (`IsTotal`).
 
-**Traps.** `Items.entries` says false where the expression has no value. Behind `!` that turns into true while C# throws: `!xs.All(x => x < limits.Max)` with `limits` null. So `IsTotal` has to cover the places of the call as well, and a place that can be null makes the clause refused unless the condition itself asks first. Two conditions over the same array must
+**Traps.** `Items.entries` says false where the expression has no value. Behind `!` that turns into true while C# throws: `!xs.All(x => x < limits.Max)` with `limits` null. So `IsTotal` has to cover the places of the call as well, and a place that can be null makes the clause refused unless the condition itself asks first. (Corrected with [ADR-73](ADR-73-conditions-over-entries.md): a place that C# reads for every entry is read once more beside the comparison, so the
+clause has no value where C# throws, and a place that `Spec.Requires` names as not null is there. Refused is what is read only for some entries.) Two conditions over the same array must
 not be taken for one (ADR-63, decision 5). `old` has to be allowed in a condition on purpose or refused, never ignored.
+
+**Done** in [ADR-73](ADR-73-conditions-over-entries.md), with `count` for 568. `Observation`s of the condition start at `IrObservation.CallRoot` for the arguments of the call, and `Items.own`, `Items.late` and `Items.plain` in `Symbolic.lean` say what a condition reads.
 
 ### 568: `Any()`, `Count()`, `Count(p)`, `First(p)`, `FirstOrDefault(p)`
 

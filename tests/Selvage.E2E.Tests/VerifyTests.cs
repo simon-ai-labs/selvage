@@ -13,6 +13,10 @@ public sealed class VerifyTests
     private static string DiagnosticLine(CliResult run, string code)
         => run.Out.Split('\n').Single(l => l.Contains(code, StringComparison.Ordinal)).TrimEnd();
 
+    /// <summary>The line about one rule of several.</summary>
+    private static string DiagnosticLine(CliResult run, string code, string title)
+        => run.Out.Split('\n').Single(l => l.Contains(code, StringComparison.Ordinal) && l.Contains(title, StringComparison.OrdinalIgnoreCase)).TrimEnd();
+
     [TestMethod]
     public async Task SampleWithCorrectMethodsIsProvenAndReleased()
     {
@@ -370,6 +374,122 @@ public sealed class VerifyTests
         StringAssert.Contains(line, "The probe process returned 0 instead of ");
         StringAssert.Contains(line, "No proof either: The method lies outside the CIL model: ");
         Assert.AreEqual(run.Out, (await fixture.RunAsync("check", outDir, "--format", "msbuild")).Out);
+    }
+
+    // issue 468
+    [TestMethod]
+    public async Task AViolationBeforeTheInputThatEndsTheProcessIsReported()
+    {
+        var fixture = Fixture.Create("Ends", """
+            using Selvage;
+            namespace Ends;
+            public static class Numbers
+            {
+                [Verify]
+                public static int Steps(int n)
+                {
+                    Spec.Requires(n >= 0);
+                    Spec.Ensures((int r) => r == n);
+                    return n == 0 ? 1 : 1 + Steps(n - 1);
+                }
+            }
+            public sealed class Counter
+            {
+                public int Left;
+                [Verify]
+                public int Next()
+                {
+                    Spec.Requires(Left >= 0);
+                    Spec.Ensures((int r) => r == Left);
+                    if (Left == 7)
+                    {
+                        System.Environment.Exit(0);
+                        throw new System.InvalidOperationException();
+                    }
+
+                    return Left == 0 ? 1 : Left;
+                }
+            }
+            """);
+        var outDir = fixture.NewOut();
+        var run = await fixture.RunAsync("verify", outDir, "--format", "msbuild");
+
+        Assert.AreEqual(ExitCodes.Refuted, run.ExitCode, run.ToString());
+        StringAssert.Contains(DiagnosticLine(run, "SEL2001", "Steps"), "Input (n = 0): the DLL returns 1.");
+        StringAssert.Contains(DiagnosticLine(run, "SEL2001", "Next"), "Input (this = new, this.Left = 0): the DLL returns 1.");
+        Assert.DoesNotContain("SEL4010", run.Out);
+        Assert.AreEqual(run.Out, (await fixture.RunAsync("check", outDir, "--format", "msbuild")).Out);
+    }
+
+    // issue 468
+    [TestMethod]
+    public async Task AMethodThatOnlyEndsTheProcessIsAFailedSearchThatNamesTheInput()
+    {
+        var fixture = Fixture.Create("Ends", """
+            using Selvage;
+            namespace Ends;
+            public static class Numbers
+            {
+                [Verify]
+                public static int Steps(int n)
+                {
+                    Spec.Requires(n >= 0);
+                    Spec.Ensures((int r) => r == n);
+                    return n == 0 ? 0 : 1 + Steps(n - 1);
+                }
+
+                [Verify]
+                public static int Leaves(int n)
+                {
+                    Spec.Requires(n >= 0 && n <= 20);
+                    Spec.Ensures((int r) => r == n);
+                    if (n == 7) System.Environment.Exit(0);
+                    return n;
+                }
+
+                /* The line that the method writes is not its result. */
+                [Verify]
+                public static int Writes(int n)
+                {
+                    Spec.Requires(n >= 0 && n <= 20);
+                    Spec.Ensures((int r) => r == n);
+                    if (n == 7)
+                    {
+                        using (var output = new System.IO.StreamWriter(System.Console.OpenStandardOutput())) output.WriteLine("ok 5");
+                        System.Environment.Exit(0);
+                    }
+
+                    return n;
+                }
+
+                /* Only the run with optimised code ends early. The calls may stand there because only an exception can follow. */
+                [Verify]
+                public static int Tiered(int n)
+                {
+                    Spec.Requires(n >= 0 && n <= 20);
+                    Spec.Ensures((int r) => r == n);
+                    Spec.Throws<System.InvalidOperationException>(n == 7);
+                    if (n == 7)
+                    {
+                        if (System.Environment.GetEnvironmentVariable("DOTNET_TieredCompilation") == "0") System.Environment.Exit(0);
+                        throw new System.InvalidOperationException();
+                    }
+
+                    return n;
+                }
+            }
+            """);
+        var outDir = fixture.NewOut();
+        var run = await fixture.RunAsync("verify", outDir, "--format", "msbuild");
+
+        Assert.AreEqual(ExitCodes.TechnicalError, run.ExitCode, run.ToString());
+        Assert.DoesNotContain("SEL2001", run.Out);
+        Assert.MatchesRegex(@"It was running the input \(\d{4,}\)\.", DiagnosticLine(run, "SEL4010", "Steps"));
+        StringAssert.Contains(DiagnosticLine(run, "SEL4010", "Leaves"), "The probe process returned 7 instead of 21 results. It was running the input (7).");
+        var writes = DiagnosticLine(run, "SEL4010", "Writes");
+        StringAssert.Contains(writes, "The probe process returned 8 instead of 21 results.");
+        Assert.DoesNotContain("It was running", writes);
+        StringAssert.Contains(DiagnosticLine(run, "SEL4010", "Tiered"), "The probe process returned 7 instead of 21 results.");
     }
 
     [TestMethod]

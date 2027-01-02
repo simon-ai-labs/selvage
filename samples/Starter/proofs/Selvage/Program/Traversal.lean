@@ -7,7 +7,7 @@ namespace Selvage.Program.Traversal
 def pair : Items :=
   ⟨⟨.arg 0, [], false⟩, ⟨.arg 1, [], false⟩,
    [.value ⟨.arg 0, [], false⟩ .int32, .value ⟨.arg 1, [], false⟩ .int32],
-   .binary .eq false (.param 0 .int32) (.param 1 .int32), false⟩
+   .binary .eq false (.param 0 .int32) (.param 1 .int32), false, none, false⟩
 
 def rule : Contract where
   params := [.array .int32, .array .int32]
@@ -143,7 +143,7 @@ theorem verified {body : Image} {p : Program} (r e : Nat) (loaded : load body = 
                 have right : pair.right.at p.image v = some (.ref (some b)) := rfl
                 simp only [Items.read, left, right, show pair.left.old = false from rfl,
                   show pair.right.old = false from rfl, show pair.anyOrder = false from rfl,
-                  Bool.false_eq_true, ↓reduceIte, h1, h2]
+                  Items.cut, show pair.upTo = none from rfl, show pair.count = false from rfl, Bool.false_eq_true, ↓reduceIte, h1, h2]
                 rw [ordered p.image v xs ys (hw.arrays _ _ _ _ hx).2 (hw.arrays _ _ _ _ hy).2]
               change Selvage.Holds [.bool false, .bool false, pair.read p.image v]
                 (resultVal (some .bool) (some (answer (decide (xs = ys))))) rule.ensures
