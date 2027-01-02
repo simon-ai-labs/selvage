@@ -291,6 +291,7 @@ public static partial class ProgramExtractor
                 calls.Dispatch();
             }
 
+            queries.Finish();
             // It loads a type with all its fields and methods, also with those the program does not use.
             var types = Enumerable.Range(1, Types.Count).Select(Types.TokenOf).Where(t => t != 0).Select(t => (TypeDefinitionHandle)MetadataTokens.EntityHandle(t));
             if (UnknownRow(md, loading.Reached.Concat(types).ToList()) is { } row)

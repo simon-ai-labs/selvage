@@ -51,9 +51,17 @@ public static partial class ProgramExtractor
                     }
 
                     var query = queries.Of(entry);
-                    // An empty result of ToArray is the one empty array: dup, ldlen, conv.i4, brtrue.s over (pop, ldsfld).
-                    byte[] empty = isList ? [] : [0x25, 0x8E, 0x69, 0x2D, 6, 0x26, 0x7E, .. BitConverter.GetBytes(queries.EmptyArray(query, result))];
-                    queries.Add(c.Token, 0, true, [query.Sequence], result, $"{enumerable}::{name}", [0x02, .. refuse, .. QueryRows.Wrap(query), 0x28, .. BitConverter.GetBytes(queries.Gathering(query, result)), .. empty, 0x2A]);
+                    var title = $"{enumerable}::{name}";
+                    byte[] entries = [0x02, .. refuse, .. QueryRows.Wrap(query), 0x28, .. BitConverter.GetBytes(queries.Gathering(query, result))];
+                    if (isList)
+                    {
+                        queries.Add(c.Token, 0, true, [query.Sequence], result, title, [.. entries, 0x2A]);
+                    }
+                    else
+                    {
+                        queries.EndWithArray(c.Token, query, result, title, entries);
+                    }
+
                     return true;
                 }
 

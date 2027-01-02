@@ -1661,7 +1661,7 @@ public sealed class ProgramModelTests
             public static int MadeList(List<Item> a, List<Item> b, int i) => MarkList(a.Select(x => x == null ? 9 : x.V).ToList());
             public static long Wide(List<int> a, List<int> b, int i) { var r = a.Select(x => x * 3L).ToArray(); return r.Length < 1 ? -1 : r[r.Length - 1]; }
             public static int Objects(List<Item> a, List<Item> b, int i) { var r = a.Where(x => x != null).ToList(); return r.Count == 0 ? -1 : r[0].V; }
-            public static bool SameObject(List<Item> a, List<Item> b, int i) { var r = a.Select(x => x).ToArray(); return r.Length >= 1 && r[0] == a.ToArray()[0]; }
+            public static bool SameObject(List<Item> a, List<Item> b, int i) { var r = a.Select(x => x).ToArray(); return r.Length >= 1 && r[0] == Enumerable.ToArray(a)[0]; }
             public static int Nulls(List<Item> a, List<Item> b, int i) => a.Where(x => x == null).ToArray().Length;
             public static int Group(List<int> a, List<int> b, int i) => Mark(a.Select(Triple).ToArray());
             public static int Chain(List<int> a, List<int> b, int i) => Mark(a.Where(x => x != 0).Where(x => x > -5).Select(x => x - 1).Where(x => x != 4).ToArray());
@@ -1674,16 +1674,16 @@ public sealed class ProgramModelTests
             public static int Turned(List<int> a, List<int> b, int i) { var n = 1; a.Select(x => { n = n * 3 + 2; return x; }).Where(x => { n = n * 3 + 1; return x > 0; }).ToArray(); return n; }
             public static int Twice(List<int> a, List<int> b, int i) { var n = 0; var q = a.Select(x => { n++; return x + n; }); var s = Mark(q.ToArray()); return s * 7 + Mark(q.ToArray()); }
             public static int Shared(List<int> a, List<int> b, int i) { var q = a.Where(x => x > 0); var r = q.Select(x => x + 1); return Mark(r.ToArray()) * 5 + Mark(q.ToArray()); }
-            public static int Later(List<Item> a, List<Item> b, int i) { var q = a.Where(x => x != null && x.V > 0); if (a.Any() && a.ToArray()[0] != null) { a.ToArray()[0].V = 77; } var r = q.ToList(); return r.Count == 0 ? -1 : r[0].V; }
+            public static int Later(List<Item> a, List<Item> b, int i) { var q = a.Where(x => x != null && x.V > 0); if (a.Any() && Enumerable.ToArray(a)[0] != null) { Enumerable.ToArray(a)[0].V = 77; } var r = q.ToList(); return r.Count == 0 ? -1 : r[0].V; }
             public static int Limit(List<int> a, List<int> b, int i) { var k = 0; var q = a.Where(x => x > k); k = 5; return q.ToArray().Length; }
 
             // The result is a new one, never null, and an array without entries is the one that Array.Empty gives.
             public static bool Fresh(List<int> a, List<int> b, int i) { var x = a.ToList(); var y = a.ToList(); return x != y && x != (object)a; }
-            public static bool FreshArray(List<int> a, List<int> b, int i) => a.ToArray() != a.ToArray();
+            public static bool FreshArray(List<int> a, List<int> b, int i) => Enumerable.ToArray(a) != Enumerable.ToArray(a);
             public static bool NoneLeft(List<int> a, List<int> b, int i) => a.Where(x => x > 0 && x < 0).ToArray() == Array.Empty<int>();
             public static bool NoneMade(List<int> a, List<int> b, int i) => a.Select(x => x).ToArray() == Array.Empty<int>();
             public static bool NoneInList(List<int> a, List<int> b, int i) => a.Where(x => x > 0 && x < 0).ToList() != a.Where(x => x > 0 && x < 0).ToList();
-            public static int Written(List<int> a, List<int> b, int i) { var r = a.ToArray(); if (r.Length >= 1) { r[0] = 1000; } return Mark(a.ToArray()); }
+            public static int Written(List<int> a, List<int> b, int i) { var r = Enumerable.ToArray(a); if (r.Length >= 1) { r[0] = 1000; } return Mark(Enumerable.ToArray(a)); }
 
             // What throws, and when.
             public static int Reads(List<Item> a, List<Item> b, int i) => a.Select(x => x.V).ToArray().Length;
@@ -1720,7 +1720,7 @@ public sealed class ProgramModelTests
             }
 
             foreach (var line in new[] { "Reads: threw nullReference", "Checked: threw overflow", "Divides: threw divideByZero", "NoEnd: 5", "Fresh: 1", "NoneLeft: 1", "NoneMade: 1", "NoneMade: 0", "NoneInList: 1", "FreshArray: 0", "FreshArray: 1", "AtOnce: 10", "AtOnce: 2",
-                "AtTheEnd: 11", "AtTheEnd: 10", "NotAsked: 2", "Later: 77", "Limit: 1", "Lazy: 0", "Lazy: 32", "SameObject: 1", "Nulls: 1" })
+                "AtTheEnd: 11", "AtTheEnd: threw argumentNull", "AtTheEnd: 2", "NotAsked: 2", "Later: 77", "Limit: 1", "Lazy: 0", "Lazy: 32", "SameObject: 1", "Nulls: 1" })
             {
                 Assert.Contains(line, expected, type);
             }

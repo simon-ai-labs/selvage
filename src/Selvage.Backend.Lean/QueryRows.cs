@@ -14,6 +14,9 @@ internal sealed class QueryRows(ProgramKinds kinds, ProgramTables tables, Virtua
     /// <summary>Where the tokens of a type of entries, or of a pair of them for <c>Select</c>, start in <see cref="SyntheticTokens.Queries"/>.</summary>
     private readonly Dictionary<(int From, int To), int> starts = [];
 
+    /// <summary>What is left to do for each <c>ToArray</c>, by its token.</summary>
+    private readonly Dictionary<int, Action> arrays = [];
+
     /// <summary>The classes and methods for a query with entries of one type: the base class with the entry it has found last, and the query that goes through an array or a list.</summary>
     public sealed record Query(int Own, ProgramKind Entry, ProgramKind Sequence, ProgramKind Self)
     {
@@ -152,11 +155,35 @@ internal sealed class QueryRows(ProgramKinds kinds, ProgramTables tables, Virtua
         return gather;
     }
 
-    public int EmptyArray(Query query, ProgramKind array)
+    /// <summary>
+    /// <c>ToArray</c>. An empty result is the one empty array of <c>Array.Empty</c>, which the program can have under a token of its own: dup, ldlen, conv.i4, brtrue.s over (pop, ldsfld).
+    /// Which one it is, is known when the program is read (<see cref="Finish"/>).
+    /// </summary>
+    /// <param name="before">What the method does up to the entries.</param>
+    public void EndWithArray(int token, Query query, ProgramKind array, string title, byte[] before)
     {
-        var token = query.Own + 18;
-        tables.Set(new ProgramStatic(token, 0, false, 0, "System.Array::Empty") { Empty = array.Element, Type = array.Type });
-        return token;
+        void Write(int empty) => Add(token, 0, true, [query.Sequence], array, title, [.. before, 0x25, 0x8E, 0x69, 0x2D, 6, 0x26, 0x7E, .. BitConverter.GetBytes(empty), 0x2A]);
+        var own = query.Own + 18;
+        Write(own);
+        arrays[token] = () =>
+        {
+            if (tables.Statics.Values.FirstOrDefault(s => s.Empty is not null && s.Type == array.Type) is { } known)
+            {
+                Write(known.Token);
+                return;
+            }
+
+            tables.Set(new ProgramStatic(own, 0, false, 0, "System.Array::Empty") { Empty = array.Element, Type = array.Type });
+        };
+    }
+
+    /// <summary>The whole program is read.</summary>
+    public void Finish()
+    {
+        foreach (var array in arrays.Values)
+        {
+            array();
+        }
     }
 
     public void Add(int token, int owner, bool isStatic, IReadOnlyList<ProgramKind> parameters, ProgramKind? returns, string title, byte[] il, int localsToken = 0, params IReadOnlyList<ProgramKind> locals)
