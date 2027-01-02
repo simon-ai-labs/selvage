@@ -174,6 +174,9 @@ stack trace, a wrong line or silence came before, a diagnostic says what is wron
 \change{530}{The tests find, load and run a method in one way}
 {Nearly every test class had its own copy of the code that finds the method under test, asks the extractor about it and runs it. They now share one, which also keeps a loaded DLL for the whole run, as the measurement of the coverage needs it. A test that changes a source now fails if the text to replace is not there; before, it went on with the unchanged source.}
 
+\change{531}{A test that changes a DLL fails at once if it does not change the place it means}
+{Many tests show that Selvage refuses a DLL that no compiler writes. They now name the instruction or the row they change, and a change that finds its place not at all or more than once ends the test with that reason; before, it could land somewhere else in the file without a word.}
+
 % =============================================================================
 \section{Version 1.5.0 (1 January 2027)}
 

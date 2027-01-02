@@ -24,41 +24,6 @@ public sealed class ImageChangesTests
 
     private static int Method(string name, string type = "T") => TestImage.Method(Image, name, type);
 
-    /// <summary>Before the functions moved: the old and the new ones give the same bytes.</summary>
-    [TestMethod]
-    public void TheNewFunctionsChangeTheSameBytes()
-    {
-        var (m, one, field) = (Method("M"), Method("One"), TestImage.Field(Image, "F", "Shape"));
-        static BlobHandle Trim(MetadataReader md) => md.GetMemberReference(md.MemberReferences.Single(r => md.StringComparer.Equals(md.GetMemberReference(r).Name, "Trim"))).Signature;
-        (byte[] Old, byte[] New)[] pairs =
-        [
-            (TestAssemblies.WithCliHeader(Image, CorFlags.ILLibrary, 148), ImageChanges.WithCliHeader(Image, CorFlags.ILLibrary, 148)),
-            (TestAssemblies.WithMachine(Image, 7), ImageChanges.WithMachine(Image, 7)),
-            (TestAssemblies.WithMethodFlags(Image, m, MethodImplAttributes.Synchronized, MethodAttributes.Final, MethodAttributes.Public), ImageChanges.WithMethodFlags(Image, m, MethodImplAttributes.Synchronized, MethodAttributes.Final, MethodAttributes.Public)),
-            (TestAssemblies.WithToken(Image, m, ProgramOp.Call, t => t + 1), ImageChanges.WithToken(Image, m, ProgramOp.Call, t => t + 1)),
-            (TestAssemblies.WithToken(Image, one, ProgramOp.Core, t => t + 1), ImageChanges.WithToken(Image, one, ProgramOp.Core, t => t + 1)),
-            (TestAssemblies.WithLocals(Image, m, 5), ImageChanges.WithLocals(Image, m, 5)),
-            (TestAssemblies.WithCode(Image, one, "17", "18"), ImageChanges.WithCode(Image, one, "17", "18")),
-            (TestAssemblies.WithTypeFlag(Image, "Box", TypeAttributes.Sealed), ImageChanges.WithTypeFlag(Image, "Box", TypeAttributes.Sealed)),
-            (TestAssemblies.WithRow(Image, TableIndex.MethodDef, 2, 8, n => n + 1), ImageChanges.WithRow(Image, TableIndex.MethodDef, 2, 8, n => n + 1)),
-            (TestAssemblies.WithRow(Image, TableIndex.MethodDef, 2, 0, n => ~n, 4), ImageChanges.WithRow(Image, TableIndex.MethodDef, 2, 0, n => ~n, 4)),
-            (TestAssemblies.WithSignature(Image, Trim, 0x20, 0), ImageChanges.WithSignature(Image, Trim, 0x20, 0)),
-            (TestAssemblies.WithFieldFlag(Image, field, FieldAttributes.Static), ImageChanges.WithFieldFlag(Image, field, FieldAttributes.Static)),
-            (TestAssemblies.WithReference(Image, "System.Private.CoreLib", "1.2.3.4", "0102030405060708", "Box"), ImageChanges.WithReference(Image, "System.Private.CoreLib", "1.2.3.4", "0102030405060708", "Box")),
-            (TestAssemblies.WithInstruction(Image, m, ILOpCode.Stfld, ILOpCode.Ldflda), ImageChanges.WithInstruction(Image, m, ILOpCode.Stfld, ILOpCode.Ldflda)),
-            (TestAssemblies.WithInstruction(Image, m, ILOpCode.Stfld, ILOpCode.Stfld, 77), ImageChanges.WithInstruction(Image, m, ILOpCode.Stfld, ILOpCode.Stfld, 77)),
-            (TestAssemblies.WithParent(Image, "Trim", MetadataTokens.TypeDefinitionHandle(2)), ImageChanges.WithParent(Image, "Trim", MetadataTokens.TypeDefinitionHandle(2))),
-            (TestAssemblies.WithOverride(Image, "Box", MetadataTokens.MethodDefinitionHandle(1)), ImageChanges.WithOverride(Image, "Box", MetadataTokens.MethodDefinitionHandle(1))),
-            (TestAssemblies.WithOverride(Image, "Box", MetadataTokens.MethodDefinitionHandle(1), MetadataTokens.MethodDefinitionHandle(3)), ImageChanges.WithOverride(Image, "Box", MetadataTokens.MethodDefinitionHandle(1), MetadataTokens.MethodDefinitionHandle(3))),
-            (TestAssemblies.WithDamagedMetadata(Image), ImageChanges.WithDamagedMetadata(Image)),
-        ];
-        foreach (var (pair, i) in pairs.Select((p, i) => (p, i)))
-        {
-            Assert.IsFalse(pair.Old.AsSpan().SequenceEqual(Image), $"The function {i} changes something.");
-            Assert.IsTrue(pair.Old.AsSpan().SequenceEqual(pair.New), $"The function {i} gives other bytes.");
-        }
-    }
-
     [TestMethod]
     public void ARowIsThatOfItsToken()
     {

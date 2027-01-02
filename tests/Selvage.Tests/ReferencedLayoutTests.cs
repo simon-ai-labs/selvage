@@ -295,7 +295,7 @@ public sealed partial class ReferencedAssembliesTests
     {
         var library = Changed(High, "public class High : Low { public static void S() { } [System.Runtime.InteropServices.DllImport(\"x\")] public static extern void D(); }");
         var token = TestImage.Method(library, method, type);
-        var changed = TestAssemblies.WithMethodFlags(library, token, 0, added, removed);
+        var changed = ImageChanges.WithMethodFlags(library, token, 0, added, removed);
         var image = Loading($"public abstract class K : Its.{type} {{ ");
 
         Expect.Accepted(Reason(image, library));
@@ -309,7 +309,7 @@ public sealed partial class ReferencedAssembliesTests
     public void AGenericTypeHasNoNativeMethod(string type, string? named)
     {
         var library = Changed($"class {type}", $"class {type} [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.InternalCall)] public static extern void Native();");
-        var changed = TestAssemblies.WithMethodFlags(library, TestImage.Method(library, "Native", named is null ? "Top" : "Box`1"), MethodImplAttributes.PreserveSig, MethodAttributes.PinvokeImpl);
+        var changed = ImageChanges.WithMethodFlags(library, TestImage.Method(library, "Native", named is null ? "Top" : "Box`1"), MethodImplAttributes.PreserveSig, MethodAttributes.PinvokeImpl);
         var image = Loading($"public abstract class K : Its.{(named is null ? "Top" : "Box<int>")} {{ ");
 
         IsAnswered(named is null ? null : $"{named}, whose Native has flags in Lib.dll that .NET does not take there", named is null ? "True" : "TypeLoadException", image, changed);
@@ -357,7 +357,7 @@ public sealed partial class ReferencedAssembliesTests
     public void ATypeOfComHasNoCode(string body, string? reason)
     {
         var library = Changed(High, $"{High} public interface ICom {{ {body} }}");
-        var changed = TestAssemblies.WithTypeFlag(library, "ICom", TypeAttributes.Import);
+        var changed = ImageChanges.WithTypeFlag(library, "ICom", TypeAttributes.Import);
         var image = TestAssemblies.Compile("App", "using System; public class K : Its.ICom { public static bool Has() => true; } " + Asks(), references: library);
 
         Expect.Accepted(Reason(image, library));

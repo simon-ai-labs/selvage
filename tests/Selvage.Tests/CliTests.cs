@@ -111,7 +111,7 @@ public sealed class AssemblyInspectorShapeTests
     [DataRow((CorFlags)0, 0, true, DisplayName = "mixed mode")]
     public void NativeCodeBesidesTheIlIsReadFromTheHeader(CorFlags flags, int nativeHeaderSize, bool native)
     {
-        var image = TestAssemblies.WithCliHeader(File.ReadAllBytes(ShapesPath), flags, nativeHeaderSize);
+        var image = ImageChanges.WithCliHeader(File.ReadAllBytes(ShapesPath), flags, nativeHeaderSize);
 
         Assert.AreEqual(native, AssemblyInspector.HasNativeCode(image));
         Assert.AreEqual(native, InspectBytes(image).HasNativeCode);
@@ -1104,7 +1104,7 @@ public sealed class CommandLineTests
         File.WriteAllBytes(file, image);
         Assert.AreEqual(0, ProcessState.Run("inspect", file).Exit, "Neighbouring case, the same DLL without damage.");
 
-        File.WriteAllBytes(file, TestAssemblies.WithDamagedMetadata(image));
+        File.WriteAllBytes(file, ImageChanges.WithDamagedMetadata(image));
         var run = ProcessState.Run("inspect", file);
         Assert.AreEqual(ExitCodes.TechnicalError, run.Exit);
         StringAssert.StartsWith(run.Error, "SEL4005: The file is damaged. ");

@@ -1658,7 +1658,7 @@ public sealed class ProgramModelTests
             Add("Set", method, extraction, "5", "8");
             // ldloca.s 0; ldarg.0; call .ctor
             var il = method.GetMethodBody()!.GetILAsByteArray()!;
-            changed.AsSpan(image.AsSpan().IndexOf(il) + il.AsSpan().IndexOf((byte[])[0x12, 0x00, 0x02, 0x28]), 8).Clear();
+            changed = ImageChanges.WithCode(changed, method.MetadataToken, Convert.ToHexString(il.AsSpan(il.AsSpan().IndexOf((byte[])[0x12, 0x00, 0x02, 0x28]), 8)), new string('0', 16));
         }
 
         foreach (var method in Methods(changed))
