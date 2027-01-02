@@ -773,7 +773,7 @@ public sealed class ProgramModelTests
             var space = "I" + expected.Count.ToString(CultureInfo.InvariantCulture);
             var end = refused ? "invalid" : extraction.Uncovered is not null ? "loop" : EndOnTheRuntime(subject);
             expected.Add($"{subject}: {end}");
-            var program = extraction with { Image = extraction.Image ?? extraction.Rejected, Unsupported = null };
+            var program = extraction with { Image = extraction.Image ?? extraction.Rejected, Refusal = null };
             lean.Append(CultureInfo.InvariantCulture, $"namespace {space}\n{ProgramText.Section(program, space)}\n#eval endOf \"{subject}\" Extracted.body \"{end}\"\nend {space}\n\n");
         }
 
@@ -850,17 +850,16 @@ public sealed class ProgramModelTests
 
     private static string EndAfterPoke(IlPrograms.IlProgram program, int a, int b)
     {
-        var type = E2E.NewLoadContext("Generated IL").LoadFromStream(new MemoryStream(program.Image)).GetType("T")!;
+        var type = TestImage.Load(program.Image).GetType("T")!;
         type.GetMethod("Poke")!.Invoke(null, null);
         return Run(type.GetMethod("M")!, [a, b]);
     }
 
     private static string EndOnTheRuntime(IlCase subject)
     {
-        var context = E2E.NewLoadContext("IL tests");
         try
         {
-            var method = context.LoadFromStream(new MemoryStream(subject.Assembly)).ManifestModule.ResolveMethod(subject.Token)!;
+            var method = TestImage.Load(subject.Assembly).ManifestModule.ResolveMethod(subject.Token)!;
             var self = method.IsStatic ? null : RuntimeHelpers.GetUninitializedObject(method.DeclaringType!);
             return method.Invoke(self, method.GetParameters().Select(p => p.ParameterType.IsValueType ? Activator.CreateInstance(p.ParameterType) : null).ToArray()) switch
             {
@@ -1667,7 +1666,7 @@ public sealed class ProgramModelTests
             var extraction = ProgramExtractor.Extract(changed, method.MetadataToken, []);
             StringAssert.Contains(extraction.Unsupported, $"The method T::{method.Name} reads a struct in a local variable that it has not set on every path (IL offset ");
             Assert.AreEqual("0", Run(method, [8]));
-            Add("Unset", method, extraction with { Image = extraction.Rejected, Unsupported = null }, method.Name == "Branch" ? "5" : "stuck", "stuck");
+            Add("Unset", method, extraction with { Image = extraction.Rejected, Refusal = null }, method.Name == "Branch" ? "5" : "stuck", "stuck");
         }
 
         await AgreeAsync(lean.ToString(), expected);

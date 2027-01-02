@@ -39,25 +39,15 @@ public sealed class ProgramExtractorTests
     private static byte[] Compile(string members, string types = Types, OptimizationLevel optimization = OptimizationLevel.Release, params byte[][] references)
         => TestAssemblies.Compile("Extract", $"{types}\npublic static class T {{ {members} }}\n", optimization: optimization, references: references);
 
-    private static int Token(byte[] image, string type, string method)
-    {
-        using var pe = new PEReader(new MemoryStream(image, writable: false));
-        var md = pe.GetMetadataReader();
-        return MetadataTokens.GetToken(md.TypeDefinitions.Select(md.GetTypeDefinition).Single(t => md.GetString(t.Name) == type)
-            .GetMethods().Single(m => md.GetString(md.GetMethodDefinition(m).Name) == method));
-    }
-
     private static ProgramExtraction Extract(string members, params FieldName[] named)
     {
         var image = Compile(members);
-        return ProgramExtractor.Extract(image, Token(image, "T", "M"), named);
+        return ProgramExtractor.Extract(image, TestImage.Method(image), named);
     }
 
     private static ProgramImage Program(string members, params FieldName[] named)
     {
-        var extraction = Extract(members, named);
-        Assert.IsNull(extraction.Unsupported);
-        return extraction.Image!;
+        return Expect.Image(Extract(members, named));
     }
 
     [TestMethod]
@@ -108,7 +98,7 @@ public sealed class ProgramExtractorTests
         Assert.HasCount(1, isAbstract.Overrides);
 
         Assert.AreEqual("The method T::M calls Cell::Kind, which a derived class can override (IL offset 1).", Extract("public static int M(Cell c) => c.Kind();").Unsupported);
-        Assert.IsNull(Extract("public static int M(Loner c) => c.Get();").Unsupported, "Neighbouring case: the method is not virtual.");
+        Expect.Accepted(Extract("public static int M(Loner c) => c.Get();").Unsupported, "Neighbouring case: the method is not virtual.");
     }
 
     [TestMethod]
@@ -126,7 +116,7 @@ public sealed class ProgramExtractorTests
 
     [TestMethod]
     [DataRow("public static int M(int a) { Own f = x => x; return f(a); }", null, DisplayName = "own delegate type")]
-    [DataRow("public static int M(int a) { OwnGeneric<int> f = x => x; return f(a); }", "outside the profile", DisplayName = "own generic delegate type")]
+    [DataRow("public static int M(int a) { OwnGeneric<int> f = x => x; return f(a); }", "makes a delegate of another type than Action, Func or one of the assembly", DisplayName = "own generic delegate type")]
     [DataRow("public static int M(int a) { Predicate<int> f = x => x > 1; return f(a) ? 1 : 0; }", "T::M makes a delegate of another type than Action, Func or one of the assembly", DisplayName = "delegate type of another assembly")]
     [DataRow("public static int M(int a) { Func<int, int> f = Math.Abs; return f(a); }", "or one to a method of another assembly", DisplayName = "delegate to foreign code")]
     [DataRow("public static int M() => new Func<int>(() => 1).GetHashCode();", "is not part of the assembly", DisplayName = "another method of a delegate")]
@@ -160,12 +150,12 @@ public sealed class ProgramExtractorTests
         var extraction = Extract(members);
         if (reason is null)
         {
-            Assert.IsNull(extraction.Unsupported);
+            Expect.Accepted(extraction.Unsupported);
             Assert.IsNotNull(extraction.Image);
         }
         else
         {
-            StringAssert.Contains(extraction.Unsupported, reason);
+            Expect.Refused(reason, extraction.Unsupported);
             Assert.IsNull(extraction.Image, "There are no tables of a refused program.");
         }
     }
@@ -190,17 +180,16 @@ public sealed class ProgramExtractorTests
     public void StaticMethodOnValuesMayStandInAStructOrAnInterface(string type, string? reason)
     {
         var image = Compile("public static int Unused() => 1;", type);
-        var extraction = ProgramExtractor.Extract(image, Token(image, "S", "M"), []);
+        var extraction = ProgramExtractor.Extract(image, TestImage.Method(image, "M", "S"), []);
         if (reason is null)
         {
-            Assert.IsNull(extraction.Unsupported);
+            Expect.Accepted(extraction.Unsupported);
             Assert.IsEmpty(extraction.Image!.Classes, "No object of it takes part.");
             Assert.IsFalse(extraction.Image.Methods.Single().IsVirtual);
         }
         else
         {
-            Assert.IsNotNull(extraction.Unsupported);
-            StringAssert.Contains(extraction.Unsupported, reason);
+            Expect.Refused(reason, extraction.Unsupported);
         }
     }
 
@@ -213,7 +202,7 @@ public sealed class ProgramExtractorTests
     public void WhatTheAutomationDoesNotCoverKeepsTheTables(string members, string? reason)
     {
         var extraction = Extract(members);
-        Assert.IsNull(extraction.Unsupported);
+        Expect.Accepted(extraction.Unsupported);
         Assert.IsNotNull(extraction.Image, "The search for counterexamples needs them.");
         Assert.AreEqual(reason, extraction.Uncovered);
         Assert.AreEqual(reason is null, extraction.Fuel > 0);
@@ -244,9 +233,9 @@ public sealed class ProgramExtractorTests
         var steps = string.Concat(Enumerable.Range(1, 10).Select(k => string.Format(CultureInfo.InvariantCulture, branch, k) + "\n"));
         var image = Compile($"static int Twice(int a) => a * 2; public static long M(int n, int k, Box b, Box c) {{ var s = 0; var l = 0L; {steps} return s + l + n + b.A; }}", "public class Box { public int A; }");
 
-        var extraction = ProgramExtractor.Extract(image, Token(image, "T", "M"), []);
+        var extraction = ProgramExtractor.Extract(image, TestImage.Method(image), []);
 
-        Assert.IsNull(extraction.Unsupported, extraction.Unsupported);
+        Expect.Accepted(extraction.Unsupported);
         // Behind a side that returns only the other one goes on: eleven paths, none of them joined.
         Assert.AreEqual(meet == false ? "the method has more than 512 paths" : null, extraction.Uncovered);
     }
@@ -297,9 +286,9 @@ public sealed class ProgramExtractorTests
         var questions = string.Join(" || ", Enumerable.Range(1, 10).Select(k => $"b.Is(n + {k})"));
         var image = Compile($"public static bool M(int n) {{ var b = new Box {{ A = n }}; return {questions}; }}", $"class Box {{ public int A; {method} }}");
 
-        var extraction = ProgramExtractor.Extract(image, Token(image, "T", "M"), []);
+        var extraction = ProgramExtractor.Extract(image, TestImage.Method(image), []);
 
-        Assert.IsNull(extraction.Unsupported, extraction.Unsupported);
+        Expect.Accepted(extraction.Unsupported);
         Assert.AreEqual(reason, extraction.Uncovered);
     }
 
@@ -343,9 +332,9 @@ public sealed class ProgramExtractorTests
         var image = Compile($"static bool Is(Item o, int k) => o.Size > k && o.Size < k + 5; public static bool M(Item o, int k) {{ var n = 0; {string.Format(CultureInfo.InvariantCulture, body, questions, steps)} }}",
             "public sealed class Item { public int Size; }");
 
-        var extraction = ProgramExtractor.Extract(image, Token(image, "T", "M"), []);
+        var extraction = ProgramExtractor.Extract(image, TestImage.Method(image), []);
 
-        Assert.IsNull(extraction.Unsupported, extraction.Unsupported);
+        Expect.Accepted(extraction.Unsupported);
         Assert.AreEqual(reason, extraction.Uncovered);
     }
 
@@ -357,9 +346,9 @@ public sealed class ProgramExtractorTests
         var image = Compile($"static bool Is(Item o, int k) {{ try {{ return o.Size > k && o.Size < k + 5; }} catch (System.NullReferenceException) {{ return false; }} }} public static bool M(Item o) => {questions};",
             "public sealed class Item { public int Size; }");
 
-        var extraction = ProgramExtractor.Extract(image, Token(image, "T", "M"), []);
+        var extraction = ProgramExtractor.Extract(image, TestImage.Method(image), []);
 
-        Assert.IsNull(extraction.Unsupported, extraction.Unsupported);
+        Expect.Accepted(extraction.Unsupported);
         Assert.AreEqual("the method has more than 512 paths", extraction.Uncovered);
     }
 
@@ -372,8 +361,7 @@ public sealed class ProgramExtractorTests
     {
         var extraction = Texts($"static bool Other(string s) => s != \"x\" && s != \"y\" && s != \"z\"; public static bool M(string s) => {condition};");
 
-        Assert.IsNull(extraction.Unsupported, extraction.Unsupported);
-        Assert.IsNull(extraction.Uncovered);
+        Expect.Covered(extraction);
     }
 
     /// <summary>The runtime refuses access that is not allowed; <c>IlVerificationTests</c> holds such code. What C# allows has to pass.</summary>
@@ -387,7 +375,7 @@ public sealed class ProgramExtractorTests
     {
         var image = Compile($"public static int M(int a) => {expression};", types);
 
-        Assert.IsNull(ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported);
+        Expect.Accepted(ProgramExtractor.Extract(image, TestImage.Method(image), []).Unsupported);
     }
 
     [TestMethod]
@@ -396,16 +384,16 @@ public sealed class ProgramExtractorTests
         var image = Compile("public static int M() => new Cell().A;");
         var changed = TestAssemblies.WithTypeFlag(image, "Cell", TypeAttributes.Abstract);
 
-        Assert.IsNull(ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported);
+        Expect.Accepted(ProgramExtractor.Extract(image, TestImage.Method(image), []).Unsupported);
         Assert.AreEqual("T::M creates an object with Cell::.ctor, which is no constructor of a class that can have objects (IL offset 0); that is not valid code.",
-            ProgramExtractor.Extract(changed, Token(changed, "T", "M"), []).Unsupported);
+            ProgramExtractor.Extract(changed, TestImage.Method(changed), []).Unsupported);
     }
 
     [TestMethod]
     public void ModuleInitializerAndBrokenFileAreRefused()
     {
         var image = Compile("[System.Runtime.CompilerServices.ModuleInitializer] internal static void I() { } public static int M() => 1;");
-        Assert.AreEqual("The assembly has a module initializer; it runs before the method and can throw.", ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported);
+        Assert.AreEqual("The assembly has a module initializer; it runs before the method and can throw.", ProgramExtractor.Extract(image, TestImage.Method(image), []).Unsupported);
         StringAssert.StartsWith(ProgramExtractor.Extract([1, 2, 3], 0x06000001, []).Unsupported, "The assembly cannot be read: ");
     }
 
@@ -415,13 +403,13 @@ public sealed class ProgramExtractorTests
         // A method that hides the slot starts another one; the call through the base class still runs the override before it.
         const string types = "public class A { public virtual int K() => 1; } public class B : A { public override int K() => 2; } public class C : B { public new virtual int K() => 3; } public sealed class D : C { public override int K() => 4; }";
         var image = Compile("public static int M() { A a = new D(); return a.K(); }", types);
-        var program = ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Image!;
+        var program = ProgramExtractor.Extract(image, TestImage.Method(image), []).Image!;
         Assert.AreEqual("B::K", program.Methods.Single(m => m.Token == program.Overrides.Single().Target).Name);
 
         // A covariant result is written as an explicit override (MethodImpl).
         const string covariant = "public class A { public virtual A K() => this; } public sealed class B : A { public override B K() => this; }";
         image = Compile("public static A M() { A a = new B(); return a.K(); }", covariant);
-        StringAssert.Contains(ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported, "A::K is overridden explicitly in B");
+        Expect.Refused("A::K is overridden explicitly in B", ProgramExtractor.Extract(image, TestImage.Method(image), []).Unsupported);
     }
 
     /// <summary>The interfaces only make the compiler write a row of the table MethodImpl; the test then lets the row name another method.</summary>
@@ -448,13 +436,13 @@ public sealed class ProgramExtractorTests
     {
         var image = Compile($"public static int M() => {call};", Chain);
         image = isSealed ? TestAssemblies.WithTypeFlag(image, type, TypeAttributes.Sealed) : image;
-        var before = ProgramExtractor.Extract(image, Token(image, "T", "M"), []);
+        var before = ProgramExtractor.Extract(image, TestImage.Method(image), []);
         var (at, method) = (replaced.Split("::")[0], replaced.Split("::")[1]);
-        var changed = TestAssemblies.WithOverride(image, type, MetadataTokens.EntityHandle(Token(image, at, method)));
+        var changed = TestAssemblies.WithOverride(image, type, MetadataTokens.EntityHandle(TestImage.Method(image, method, at)));
 
-        Assert.IsNull(before.Unsupported, before.Unsupported);
+        Expect.Accepted(before.Unsupported);
         Assert.AreEqual(1, Run(image));
-        Assert.AreEqual($"{message}; that is outside the profile.", ProgramExtractor.Extract(changed, Token(changed, "T", "M"), []).Unsupported);
+        Assert.AreEqual($"{message}; that is outside the profile.", ProgramExtractor.Extract(changed, TestImage.Method(changed), []).Unsupported);
         Assert.AreEqual(runs, Run(changed));
     }
 
@@ -465,10 +453,10 @@ public sealed class ProgramExtractorTests
         foreach (var replaced in new[] { null, "Second::K", "First::Z" })
         {
             var image = Compile("public static int M() { First a = new Third(); return a.K(); }", Chain);
-            image = replaced is null ? image : TestAssemblies.WithOverride(image, "Third", MetadataTokens.EntityHandle(Token(image, replaced.Split("::")[0], replaced.Split("::")[1])));
-            var extraction = ProgramExtractor.Extract(image, Token(image, "T", "M"), []);
+            image = replaced is null ? image : TestAssemblies.WithOverride(image, "Third", MetadataTokens.EntityHandle(TestImage.Method(image, replaced.Split("::")[1], replaced.Split("::")[0])));
+            var extraction = ProgramExtractor.Extract(image, TestImage.Method(image), []);
 
-            Assert.IsNull(extraction.Unsupported, extraction.Unsupported);
+            Expect.Accepted(extraction.Unsupported);
             Assert.AreEqual("First::K", extraction.Image!.Methods.Single(m => m.Token == extraction.Image.Overrides.Single().Target).Name);
             Assert.AreEqual(1, Run(image), replaced);
         }
@@ -485,20 +473,20 @@ public sealed class ProgramExtractorTests
         var image = Compile("public static bool M() => ((First)new Third()).K() == null; public static bool N() => new Third().K() == null; public static bool O() => ((Third)new Fifth()).K() == null; public static bool P() => new Fifth().K() == null;", types);
         foreach (var (method, target, isNull) in new[] { ("M", "First::K", true), ("N", "Third::K", false), ("O", "Third::K", false), ("P", null, true) })
         {
-            var extraction = ProgramExtractor.Extract(image, Token(image, "T", method), []);
-            Assert.IsNull(extraction.Unsupported, extraction.Unsupported);
+            var extraction = ProgramExtractor.Extract(image, TestImage.Method(image, method), []);
+            Expect.Accepted(extraction.Unsupported);
             Assert.AreEqual(target, extraction.Image!.Overrides.Count == 0 ? null : extraction.Image.Methods.Single(m => m.Token == extraction.Image.Overrides.Single().Target).Name);
             Assert.AreEqual(isNull, RunMethod(image, method));
         }
 
         // Another method in the place of First::K changes First::K alone.
-        var changed = TestAssemblies.WithOverride(image, "Third", MetadataTokens.EntityHandle(Token(image, "First", "K")));
-        Assert.AreEqual("First::K is overridden explicitly in Third; that is outside the profile.", ProgramExtractor.Extract(changed, Token(changed, "T", "M"), []).Unsupported);
+        var changed = TestAssemblies.WithOverride(image, "Third", MetadataTokens.EntityHandle(TestImage.Method(image, "K", "First")));
+        Assert.AreEqual("First::K is overridden explicitly in Third; that is outside the profile.", ProgramExtractor.Extract(changed, TestImage.Method(changed), []).Unsupported);
         Assert.IsFalse((bool?)RunMethod(changed, "M"));
 
         // Third::K stands in the place of Second::K as well. What Fifth puts there, the runtime also runs for Third::K, although no row names it.
-        changed = TestAssemblies.WithOverride(image, "Fifth", MetadataTokens.EntityHandle(Token(image, "Second", "K")));
-        Assert.AreEqual("Third::K is overridden explicitly in Fifth; that is outside the profile.", ProgramExtractor.Extract(changed, Token(changed, "T", "O"), []).Unsupported);
+        changed = TestAssemblies.WithOverride(image, "Fifth", MetadataTokens.EntityHandle(TestImage.Method(image, "K", "Second")));
+        Assert.AreEqual("Third::K is overridden explicitly in Fifth; that is outside the profile.", ProgramExtractor.Extract(changed, TestImage.Method(changed, "O"), []).Unsupported);
         Assert.IsTrue((bool?)RunMethod(changed, "O"));
     }
 
@@ -511,12 +499,12 @@ public sealed class ProgramExtractorTests
             public class Early : Root, I { public virtual int Go() => 7; int I.Go() => 3; } public class Later : Early, J { public virtual int Z() => 5; public virtual int Went() => 7; int J.Went() => 4; }
             """;
         var image = Compile("public static int M() => new Later().Z(); public static int N() => new Later().Go();", types);
-        var root = MetadataTokens.EntityHandle(Token(image, "Root", "K"));
-        var changed = TestAssemblies.WithOverride(TestAssemblies.WithOverride(image, "Early", root), "Later", root, MetadataTokens.EntityHandle(Token(image, "Later", "Z")));
+        var root = MetadataTokens.EntityHandle(TestImage.Method(image, "K", "Root"));
+        var changed = TestAssemblies.WithOverride(TestAssemblies.WithOverride(image, "Early", root), "Later", root, MetadataTokens.EntityHandle(TestImage.Method(image, "Z", "Later")));
 
-        Assert.IsNull(ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported);
-        Assert.AreEqual("Later::Z is overridden explicitly in Early; that is outside the profile.", ProgramExtractor.Extract(changed, Token(changed, "T", "M"), []).Unsupported);
-        Assert.IsNull(ProgramExtractor.Extract(changed, Token(changed, "T", "N"), []).Unsupported);
+        Expect.Accepted(ProgramExtractor.Extract(image, TestImage.Method(image), []).Unsupported);
+        Assert.AreEqual("Later::Z is overridden explicitly in Early; that is outside the profile.", ProgramExtractor.Extract(changed, TestImage.Method(changed), []).Unsupported);
+        Expect.Accepted(ProgramExtractor.Extract(changed, TestImage.Method(changed, "N"), []).Unsupported);
     }
 
     [TestMethod]
@@ -535,20 +523,20 @@ public sealed class ProgramExtractorTests
             public class Low : Middle, J { public override int K() => 6; public virtual int Went() => 7; int J.Went() => 7; }
             """;
         var image = Compile("public static int M() => new Low().Z(); public static int N() { Base a = new Low(); a = new Middle(); return Z(a); } static int Z(Base a) => a.Z(); public static int O() => new Middle().F();", types);
-        var changed = TestAssemblies.WithOverride(image, "Base", MetadataTokens.EntityHandle(Token(image, "Base", "K")), MetadataTokens.EntityHandle(Token(image, "Base", "Z")));
+        var changed = TestAssemblies.WithOverride(image, "Base", MetadataTokens.EntityHandle(TestImage.Method(image, "K", "Base")), MetadataTokens.EntityHandle(TestImage.Method(image, "Z", "Base")));
         foreach (var method in new[] { "M", "N" })
         {
-            Assert.IsNull(ProgramExtractor.Extract(image, Token(image, "T", method), []).Unsupported);
+            Expect.Accepted(ProgramExtractor.Extract(image, TestImage.Method(image, method), []).Unsupported);
             Assert.AreEqual(5, RunMethod(image, method));
         }
 
-        changed = TestAssemblies.WithOverride(changed, "Low", MetadataTokens.EntityHandle(Token(image, "Base", "G")), MetadataTokens.EntityHandle(Token(image, "Low", "K")));
+        changed = TestAssemblies.WithOverride(changed, "Low", MetadataTokens.EntityHandle(TestImage.Method(image, "G", "Base")), MetadataTokens.EntityHandle(TestImage.Method(image, "K", "Low")));
         foreach (var method in new[] { "M", "N" })
         {
-            Assert.AreEqual("Base::Z is overridden explicitly in Low; that is outside the profile.", ProgramExtractor.Extract(changed, Token(changed, "T", method), []).Unsupported);
+            Assert.AreEqual("Base::Z is overridden explicitly in Low; that is outside the profile.", ProgramExtractor.Extract(changed, TestImage.Method(changed, method), []).Unsupported);
         }
 
-        Assert.IsNull(ProgramExtractor.Extract(changed, Token(changed, "T", "O"), []).Unsupported);
+        Expect.Accepted(ProgramExtractor.Extract(changed, TestImage.Method(changed, "O"), []).Unsupported);
         Assert.AreEqual(7, RunMethod(changed, "O"));
     }
 
@@ -566,32 +554,32 @@ public sealed class ProgramExtractorTests
         public static class T { public static int M(B b) => b.X(); public static int Free(B b) => b.Free(); public static bool Text(B b) => b.N() == null; public static bool Taken(C c) => c.X() == 1; }
         """;
 
-    private static byte[] WithTie(byte[] image) => TestAssemblies.WithOverride(image, "G`1", MetadataTokens.EntityHandle(Token(image, "Z", "K")), MetadataTokens.EntityHandle(Token(image, "G`1", "X")));
+    private static byte[] WithTie(byte[] image) => TestAssemblies.WithOverride(image, "G`1", MetadataTokens.EntityHandle(TestImage.Method(image, "K", "Z")), MetadataTokens.EntityHandle(TestImage.Method(image, "X", "G`1")));
 
     /// <summary>C# calls the method that started the place, which is another one here than what the class of the assembly has there. The image then names the latter. No two
     /// methods may look the same, because the compiler writes such a body only once.</summary>
     private static byte[] Direct(byte[] image, string method, string called)
-        => TestAssemblies.WithInstruction(image, Token(image, "T", method), ILOpCode.Callvirt, ILOpCode.Callvirt, Token(image, called.Split("::")[0], called.Split("::")[1]));
+        => TestAssemblies.WithInstruction(image, TestImage.Method(image, method), ILOpCode.Callvirt, ILOpCode.Callvirt, TestImage.Method(image, called.Split("::")[1], called.Split("::")[0]));
 
     private static byte[] CallsOfTied(byte[] image) => Direct(Direct(Direct(image, "M", "A::X"), "Text", "A::N"), "Taken", "Own::X");
 
     /// <summary>The method K gets a row for a method of its own line that nothing else needs.</summary>
-    private static byte[] WithRow(byte[] image, string type) => TestAssemblies.WithOverride(image, type, MetadataTokens.EntityHandle(Token(image, "A", "M")), MetadataTokens.EntityHandle(Token(image, type, "K")));
+    private static byte[] WithRow(byte[] image, string type) => TestAssemblies.WithOverride(image, type, MetadataTokens.EntityHandle(TestImage.Method(image, "M", "A")), MetadataTokens.EntityHandle(TestImage.Method(image, "K", type)));
 
     [TestMethod]
     public void PlaceThatAGenericBaseClassTiesIsRefused()
     {
         var image = CallsOfTied(TestAssemblies.Compile("Extract", Tied + TiedBelow));
-        Assert.IsNull(Unsupported(image, "M"), Unsupported(image, "M"));
+        Expect.Accepted(TestAssemblies.Refusal(image, [], texts: IrText.Number));
         Assert.AreEqual(1, RunMethod(image, "M"));
 
         image = WithRow(WithTie(image), "B");
-        Assert.AreEqual("A::X is overridden explicitly in B; that is outside the profile.", Unsupported(image, "M"));
+        Assert.AreEqual("A::X is overridden explicitly in B; that is outside the profile.", TestAssemblies.Refusal(image, [], texts: IrText.Number));
         Assert.AreEqual(2, RunMethod(image, "M"));
         // A place of its own, and one with another result.
         foreach (var (method, result) in new (string, object)[] { ("Free", 1), ("Text", true) })
         {
-            Assert.IsNull(Unsupported(image, method), method);
+            Expect.Accepted(TestAssemblies.Refusal(image, [], method, texts: IrText.Number), method);
             Assert.AreEqual(result, RunMethod(image, method));
         }
     }
@@ -602,27 +590,27 @@ public sealed class ProgramExtractorTests
         var library = TestAssemblies.Compile("Lib", Tied);
         var before = CallsOfTied(TestAssemblies.Compile("Extract", TiedBelow, references: library));
         // An override by name carries nothing over.
-        Assert.IsNull(Unsupported(before, "M", library), Unsupported(before, "M", library));
+        Expect.Accepted(TestAssemblies.Refusal(before, [library], texts: IrText.Number));
         Assert.AreEqual(1, RunMethod(before, "M", WithTie(library)));
 
         // With a row for an interface neither, also if that has the same method.
-        var ofInterface = TestAssemblies.WithOverride(before, "B", MetadataTokens.EntityHandle(Token(before, "J", "Went")), MetadataTokens.EntityHandle(Token(before, "B", "K")));
-        Assert.IsNull(Unsupported(ofInterface, "M", library), Unsupported(ofInterface, "M", library));
+        var ofInterface = TestAssemblies.WithOverride(before, "B", MetadataTokens.EntityHandle(TestImage.Method(before, "Went", "J")), MetadataTokens.EntityHandle(TestImage.Method(before, "K", "B")));
+        Expect.Accepted(TestAssemblies.Refusal(ofInterface, [library], texts: IrText.Number));
         Assert.AreEqual(1, RunMethod(ofInterface, "M", WithTie(library)));
 
         var image = WithRow(before, "B");
         Assert.AreEqual("A::X can be replaced by an explicit override in B: a base class of another assembly can tie the two methods, and its own overrides are not known here; that is outside the profile.",
-            Unsupported(image, "M", library));
+            TestAssemblies.Refusal(image, [library], texts: IrText.Number));
         Assert.AreEqual(2, RunMethod(image, "M", WithTie(library)));
         foreach (var (method, result) in new (string, object)[] { ("Free", 1), ("Text", true) })
         {
-            Assert.IsNull(Unsupported(image, method, library), method);
+            Expect.Accepted(TestAssemblies.Refusal(image, [library], method, texts: IrText.Number), method);
             Assert.AreEqual(result, RunMethod(image, method, WithTie(library)));
         }
 
         // The class with the row overrides X itself.
         var own = WithRow(before, "Own");
-        Assert.IsNull(Unsupported(own, "Taken", library), Unsupported(own, "Taken", library));
+        Expect.Accepted(TestAssemblies.Refusal(own, [library], "Taken", texts: IrText.Number));
         Assert.IsTrue((bool?)RunMethod(own, "Taken", WithTie(library)));
     }
 
@@ -640,12 +628,12 @@ public sealed class ProgramExtractorTests
             public class Last : Low<int>, J { public override int K() => 6; public virtual int Went() => 7; int J.Went() => 7; }
             """;
         var image = Compile("public static int M() => new Middle().Z(); public static int O() => new Middle().F();", types);
-        Assert.IsNull(Unsupported(image, "M"), Unsupported(image, "M"));
+        Expect.Accepted(TestAssemblies.Refusal(image, [], texts: IrText.Number));
 
-        image = TestAssemblies.WithOverride(image, "Base", MetadataTokens.EntityHandle(Token(image, "Base", "K")), MetadataTokens.EntityHandle(Token(image, "Base", "Z")));
-        image = TestAssemblies.WithOverride(image, "Last", MetadataTokens.EntityHandle(Token(image, "Base", "G")), MetadataTokens.EntityHandle(Token(image, "Last", "K")));
-        Assert.AreEqual("Base::Z is overridden explicitly in Last; that is outside the profile.", Unsupported(image, "M"));
-        Assert.IsNull(Unsupported(image, "O"), Unsupported(image, "O"));
+        image = TestAssemblies.WithOverride(image, "Base", MetadataTokens.EntityHandle(TestImage.Method(image, "K", "Base")), MetadataTokens.EntityHandle(TestImage.Method(image, "Z", "Base")));
+        image = TestAssemblies.WithOverride(image, "Last", MetadataTokens.EntityHandle(TestImage.Method(image, "G", "Base")), MetadataTokens.EntityHandle(TestImage.Method(image, "K", "Last")));
+        Assert.AreEqual("Base::Z is overridden explicitly in Last; that is outside the profile.", TestAssemblies.Refusal(image, [], texts: IrText.Number));
+        Expect.Accepted(TestAssemblies.Refusal(image, [], "O", texts: IrText.Number));
     }
 
     /// <summary>What C# compiles without a change of the image, also where a row names a method of the same name.</summary>
@@ -665,7 +653,7 @@ public sealed class ProgramExtractorTests
         var image = TestAssemblies.Compile("Extract", $"public static class T {{ public static int M(Low a) => {call}; }} {types}", references: library);
         image = named is null ? image : Direct(image, "M", named);
 
-        Assert.IsNull(Unsupported(image, "M", library), Unsupported(image, "M", library));
+        Expect.Accepted(TestAssemblies.Refusal(image, [library], texts: IrText.Number));
         Assert.AreEqual(1, RunMethod(image, "M", library));
     }
 
@@ -682,7 +670,7 @@ public sealed class ProgramExtractorTests
         image = Direct(Direct(image, "V", "First::Value"), "P", "First::Take");
         foreach (var (method, refused) in new[] { ("V", "First::Value is overridden explicitly in Few; that is outside the profile."), ("P", "First::Take is overridden explicitly in Few; that is outside the profile."), ("F", null) })
         {
-            Assert.AreEqual(refused, Unsupported(image, method));
+            Assert.AreEqual(refused, TestAssemblies.Refusal(image, [], method, texts: IrText.Number));
             Assert.AreEqual(refused is not null, RunMethod(image, method));
         }
     }
@@ -703,10 +691,10 @@ public sealed class ProgramExtractorTests
         var forwarding = TestAssemblies.Compile("Lib", "[assembly: System.Runtime.CompilerServices.TypeForwardedTo(typeof(Its.O))]", references: TestAssemblies.Compile("Extract", "namespace Its { public class O { } }"));
         var image = Image("O", library);
 
-        Assert.AreEqual("A method overrides A::K, or has only the same name: its signature names a type of the same name from another assembly; that is outside the profile.", Unsupported(image, "M", library));
+        Assert.AreEqual("A method overrides A::K, or has only the same name: its signature names a type of the same name from another assembly; that is outside the profile.", TestAssemblies.Refusal(image, [library], texts: IrText.Number));
         Assert.AreEqual(1, RunMethod(image, "M", library));
         Assert.AreEqual(2, RunMethod(image, "M", forwarding));
-        Assert.IsNull(Unsupported(Image("P", library), "M", library), "Neighbouring case: a type with another name.");
+        Expect.Accepted(TestAssemblies.Refusal(Image("P", library), [library], texts: IrText.Number), "Neighbouring case: a type with another name.");
     }
 
     /// <summary>The same with a base class. The objects of Middle share a part of their table with those of Last, if that is derived from it.</summary>
@@ -719,14 +707,14 @@ public sealed class ProgramExtractorTests
     public void ClassThatCanBeDerivedFromOneOfTheAssemblyIsRefused(string call, string types, string? refused)
     {
         var library = TestAssemblies.Compile("Lib", "namespace Its { public class Middle { public virtual object Name(int x) => null; } public class Other { public virtual object Name(int x) => null; } }");
-        string? Of(string name) => Unsupported(TestAssemblies.Compile("Extract", $$"""
+        string? Of(string name) => TestAssemblies.Refusal(TestAssemblies.Compile("Extract", $$"""
             extern alias Lib; {{string.Format(System.Globalization.CultureInfo.InvariantCulture, types, name)}}
             namespace Its { public class Base { public virtual object Name(int x) => null; } public class Middle : Base { public override string Name(int x) => ""; } public class Other : Base { public override string Name(int x) => ""; } }
             public static class T { public static bool M() => {{call}} == null; }
-            """, references: library), "M", library);
+            """, references: library), [library], texts: IrText.Number);
 
         Assert.AreEqual(refused, Of("Middle"));
-        Assert.IsNull(Of("Other"), Of("Other"));
+        Expect.Accepted(Of("Other"));
     }
 
     [TestMethod]
@@ -734,11 +722,11 @@ public sealed class ProgramExtractorTests
     {
         // The row in Low names Name of a class Its.Text. One stands in the line, and the library has the other one, which the row means unless it forwards the type.
         var library = TestAssemblies.Compile("Lib", "namespace Its { public class Text { public virtual object Name() => \"\"; } public class Other { public virtual object Name() => \"\"; } }");
-        string? Of(string named) => Unsupported(TestAssemblies.Compile("Extract", $"extern alias Lib; namespace Its {{ public class Text : Lib::Its.{named} {{ public virtual int Size() => 1; }} }} public sealed class Low : Its.Text {{ public override string Name() => null; }} public static class T {{ public static int M(Low a) => a.Size(); }}",
-            references: library), "M", library);
+        string? Of(string named) => TestAssemblies.Refusal(TestAssemblies.Compile("Extract", $"extern alias Lib; namespace Its {{ public class Text : Lib::Its.{named} {{ public virtual int Size() => 1; }} }} public sealed class Low : Its.Text {{ public override string Name() => null; }} public static class T {{ public static int M(Low a) => a.Size(); }}",
+            references: library), [library], texts: IrText.Number);
 
         Assert.AreEqual("Low overrides Name explicitly through a reference to a class that has the name of one of the assembly; that is outside the profile.", Of("Text"));
-        Assert.IsNull(Of("Other"), Of("Other"));
+        Expect.Accepted(Of("Other"));
     }
 
     [TestMethod]
@@ -749,8 +737,8 @@ public sealed class ProgramExtractorTests
         var image = Direct(TestAssemblies.Compile("Extract", "public interface I { int Go(); } public class Few : Up { public override int Size() => 1; } public sealed class Low : Few, I { int I.Go() => 2; } "
             + "public class Far { public virtual int Go() => 3; } public static class T { public static int M(Low a) => a.Size(); }", references: library), "M", "Few::Size");
 
-        Assert.IsNull(Unsupported(image, "M", library), Unsupported(image, "M", library));
-        StringAssert.StartsWith(Unsupported(TestAssemblies.WithOverride(image, "Low", MetadataTokens.EntityHandle(Token(image, "Far", "Go"))), "M", library), "Few::Size can be replaced by an explicit override in Low: ");
+        Expect.Accepted(TestAssemblies.Refusal(image, [library], texts: IrText.Number));
+        StringAssert.StartsWith(TestAssemblies.Refusal(TestAssemblies.WithOverride(image, "Low", MetadataTokens.EntityHandle(TestImage.Method(image, "Go", "Far"))), [library], texts: IrText.Number), "Few::Size can be replaced by an explicit override in Low: ");
     }
 
     /// <summary>A reference to a class of another assembly stands for its name and signature, unless it goes to an interface of the class.</summary>
@@ -768,20 +756,20 @@ public sealed class ProgramExtractorTests
         var image = Compile("public static bool M() => new Words().Call(); public static string S(object a) => a.ToString(); public static int N() => new Sorted().CompareTo(null); public static bool G(Fewer a) => a.Call(); public static string H() => new New().ToString();", types);
         var changed = TestAssemblies.WithOverride(image, "Text", Reference(image, "ToString"));
 
-        Assert.IsNull(ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported);
+        Expect.Accepted(ProgramExtractor.Extract(image, TestImage.Method(image), []).Unsupported);
         Assert.IsTrue((bool?)RunMethod(image, "M"));
-        Assert.AreEqual("Text::ToString is overridden explicitly in Text; that is outside the profile.", ProgramExtractor.Extract(changed, Token(changed, "T", "M"), []).Unsupported);
+        Assert.AreEqual("Text::ToString is overridden explicitly in Text; that is outside the profile.", ProgramExtractor.Extract(changed, TestImage.Method(changed), []).Unsupported);
         Assert.IsFalse((bool?)RunMethod(changed, "M"));
         // New::ToString goes into the place of Object::ToString, which a class above has given to another method. The reference does not say that it is not New::ToString itself.
-        changed = TestAssemblies.WithOverride(changed, "New", Reference(image, "ToString"), MetadataTokens.EntityHandle(Token(image, "New", "ToString")));
-        Assert.IsNull(ProgramExtractor.Extract(image, Token(image, "T", "H"), []).Unsupported);
-        Assert.AreEqual("New::ToString is overridden explicitly in Text; that is outside the profile.", ProgramExtractor.Extract(changed, Token(changed, "T", "H"), []).Unsupported);
+        changed = TestAssemblies.WithOverride(changed, "New", Reference(image, "ToString"), MetadataTokens.EntityHandle(TestImage.Method(image, "ToString", "New")));
+        Expect.Accepted(ProgramExtractor.Extract(image, TestImage.Method(image, "H"), []).Unsupported);
+        Assert.AreEqual("New::ToString is overridden explicitly in Text; that is outside the profile.", ProgramExtractor.Extract(changed, TestImage.Method(changed, "H"), []).Unsupported);
         // The base class is generic; its method is not in the table of places.
-        changed = TestAssemblies.WithOverride(image, "Few", MetadataTokens.EntityHandle(Token(image, "Many`1", "Name")));
-        Assert.IsNull(ProgramExtractor.Extract(image, Token(image, "T", "G"), []).Unsupported);
-        Assert.AreEqual("Few::Name is overridden explicitly in Few; that is outside the profile.", ProgramExtractor.Extract(changed, Token(changed, "T", "G"), []).Unsupported);
-        var listed = ProgramExtractor.Extract(image, Token(image, "T", "N"), []);
-        Assert.IsNull(listed.Unsupported, listed.Unsupported);
+        changed = TestAssemblies.WithOverride(image, "Few", MetadataTokens.EntityHandle(TestImage.Method(image, "Name", "Many`1")));
+        Expect.Accepted(ProgramExtractor.Extract(image, TestImage.Method(image, "G"), []).Unsupported);
+        Assert.AreEqual("Few::Name is overridden explicitly in Few; that is outside the profile.", ProgramExtractor.Extract(changed, TestImage.Method(changed, "G"), []).Unsupported);
+        var listed = ProgramExtractor.Extract(image, TestImage.Method(image, "N"), []);
+        Expect.Accepted(listed.Unsupported);
         Assert.AreEqual("Sorted::CompareTo", listed.Image!.Methods.Single(m => m.Token == listed.Image.Overrides.Single().Target).Name);
         Assert.AreEqual(1, RunMethod(image, "N"));
     }
@@ -796,13 +784,13 @@ public sealed class ProgramExtractorTests
             public class C : B, I { public virtual void Go() { } void I.Go() => V = 3; }
             """;
         var image = Compile("public static int M() { var c = new C(); using (c) { } return c.V; } public static int N() { var c = new C(); ((IDisposable)c).Dispose(); return c.V; }", types);
-        var changed = TestAssemblies.WithOverride(image, "C", method is null ? Reference(image, "Dispose") : MetadataTokens.EntityHandle(Token(image, "A", method)));
+        var changed = TestAssemblies.WithOverride(image, "C", method is null ? Reference(image, "Dispose") : MetadataTokens.EntityHandle(TestImage.Method(image, method, "A")));
 
-        var before = ProgramExtractor.Extract(image, Token(image, "T", "N"), []);
-        Assert.IsNull(before.Unsupported, before.Unsupported);
+        var before = ProgramExtractor.Extract(image, TestImage.Method(image, "N"), []);
+        Expect.Accepted(before.Unsupported);
         Assert.AreEqual("A::Dispose", before.Image!.Methods.Single(m => m.Token == before.Image.Overrides.Single(o => o.Method >> 24 == 0x0A).Target).Name);
         Assert.AreEqual(1, RunMethod(image, "N"));
-        Assert.AreEqual("A::Dispose is overridden explicitly in C; that is outside the profile.", ProgramExtractor.Extract(changed, Token(changed, "T", "N"), []).Unsupported);
+        Assert.AreEqual("A::Dispose is overridden explicitly in C; that is outside the profile.", ProgramExtractor.Extract(changed, TestImage.Method(changed, "N"), []).Unsupported);
         Assert.AreEqual(3, RunMethod(changed, "N"));
     }
 
@@ -817,14 +805,8 @@ public sealed class ProgramExtractorTests
 
     private static object? RunMethod(byte[] image, string method, byte[]? library = null)
     {
-        // Never unloaded: on Linux the collector of the coverage closes the standard input of the process then, or the file that has its number by that time.
-        var context = new System.Runtime.Loader.AssemblyLoadContext("Overrides", isCollectible: false);
-        if (library is not null)
-        {
-            context.LoadFromStream(new MemoryStream(library));
-        }
-
-        return context.LoadFromStream(new MemoryStream(image)).GetType("T")!.GetMethod(method) is { } called
+        var type = TestImage.Load(image, library is null ? null : (c, _) => c.LoadFromStream(new MemoryStream(library))).GetType("T")!;
+        return type.GetMethod(method) is { } called
             ? called.Invoke(null, [.. called.GetParameters().Select(p => Activator.CreateInstance(p.ParameterType))]) : throw new InvalidOperationException(method);
     }
 
@@ -939,9 +921,9 @@ public sealed class ProgramExtractorTests
         var text = ProgramText.Section(known, "M");
         StringAssert.Contains(text, ".reverseInts");
         StringAssert.Contains(text, ".iteratorEqual");
-        StringAssert.Contains(Extract(signature + "(a, b);").Unsupported, "finite Reverse");
-        StringAssert.Contains(Extract(signature + "(System.Linq.Enumerable.Reverse((System.Collections.Generic.IEnumerable<int>)a), b);").Unsupported, "generic method");
-        StringAssert.Contains(Extract("public static bool M(Tone[] a) => System.Linq.Enumerable.SequenceEqual(System.Linq.Enumerable.Reverse(a), a);").Unsupported, "generic method");
+        Expect.Refused("finite Reverse", Extract(signature + "(a, b);").Unsupported);
+        Expect.Refused("uses a generic method outside the profile", Extract(signature + "(System.Linq.Enumerable.Reverse((System.Collections.Generic.IEnumerable<int>)a), b);").Unsupported);
+        Expect.Refused("uses a generic method outside the profile", Extract("public static bool M(Tone[] a) => System.Linq.Enumerable.SequenceEqual(System.Linq.Enumerable.Reverse(a), a);").Unsupported);
     }
 
     private const string OneOrTwo = "a result of Enumerable.Reverse; two of them can be one object on .NET, and the model does not know when, so pass both directly to Enumerable.SequenceEqual (IL offset ";
@@ -971,7 +953,7 @@ public sealed class ProgramExtractorTests
     public void ResultOfReverseIsNoObjectForTheCheckOfTheStack(string member, int offset, bool debug = false)
     {
         var image = TestAssemblies.Compile("Turned", $"using System; using System.Linq; using System.Collections.Generic; public static class T {{ public static {member} }}", optimization: debug ? OptimizationLevel.Debug : OptimizationLevel.Release);
-        var extraction = ProgramExtractor.Extract(image, Token(image, "T", "M"), []);
+        var extraction = ProgramExtractor.Extract(image, TestImage.Method(image), []);
         Assert.IsNull(extraction.Image);
         Assert.AreEqual($"The method T::M has an invalid path: the instruction finds other values than it needs, {OneOrTwo}{offset}).", extraction.Unsupported);
     }
@@ -992,7 +974,7 @@ public sealed class ProgramExtractorTests
             }
             """);
         Assert.AreEqual($"The method T::M has an invalid path: the instruction finds other values than it needs, or one of a type outside the profile (IL offset {offset}).",
-            ProgramExtractor.Extract(image, Token(image, "T", "M"), [ProgramStrings.Value], texts: IrText.Number).Unsupported);
+            ProgramExtractor.Extract(image, TestImage.Method(image), [ProgramStrings.Value], texts: IrText.Number).Unsupported);
     }
 
     /// <summary>Where only one of two paths brings a result, the message names it as well, whether the comparison or the place where they meet is looked at first.</summary>
@@ -1004,7 +986,7 @@ public sealed class ProgramExtractorTests
     public void ResultOfReverseOnOnePathOnlyIsNamed(string one, string what)
     {
         var image = TestAssemblies.Compile("Turned", $"using System.Linq; public static class T {{ public static bool M(int[] a, int[] b, bool c) => Enumerable.SequenceEqual({one}, Enumerable.Reverse(b)); }}");
-        StringAssert.StartsWith(ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported,
+        StringAssert.StartsWith(ProgramExtractor.Extract(image, TestImage.Method(image), []).Unsupported,
             $"The method T::M has an invalid path: {what}{OneOrTwo}");
     }
 
@@ -1016,7 +998,7 @@ public sealed class ProgramExtractorTests
     public void ResultsOfReverseAreComparedAsSequences(string body)
     {
         var image = TestAssemblies.Compile("Turned", $"using System.Linq; public static class T {{ public static bool M(int[] a, int[] b, bool c) {{ {body} }} }}");
-        var extraction = ProgramExtractor.Extract(image, Token(image, "T", "M"), []);
+        var extraction = ProgramExtractor.Extract(image, TestImage.Method(image), []);
         Assert.IsNotNull(extraction.Image, extraction.Unsupported);
     }
 
@@ -1044,26 +1026,19 @@ public sealed class ProgramExtractorTests
         var method = new ProgramMethod(0x06000001, 0x02000002, true, false, [ints], ProgramKind.Bool, 0, [], Tiny(il), ProgramDecoder.Decode(Tiny(il), false).Code!, "T::M");
         var analysis = ProgramPaths.Analyze(new ProgramImage(method.Token, [method], [new(31, ExternalKind.ReverseInts, [ints], ProgramKind.Object, "Reverse"),
             new(32, ExternalKind.IteratorEqual, [ProgramKind.Object, ProgramKind.Object], ProgramKind.Bool, "SequenceEqual")], [], [], [], []));
-        if (reason is null)
-        {
-            Assert.IsNull(analysis.Invalid);
-        }
-        else
-        {
-            StringAssert.Contains(analysis.Invalid, reason);
-        }
+        Expect.Answer(reason, analysis.Invalid);
     }
 
     [TestMethod]
     public void ChangedAssemblyTokenDisablesTheLinqModel()
     {
         var image = Compile("public static bool M(int[] a) => System.Linq.Enumerable.SequenceEqual(System.Linq.Enumerable.Reverse(a), System.Linq.Enumerable.Reverse(a));");
-        var token = Token(image, "T", "M");
+        var token = TestImage.Method(image);
         Assert.IsNotNull(ProgramExtractor.Extract(image, token, []).Image);
         var index = image.AsSpan().IndexOf(Convert.FromHexString("B03F5F7F11D50A3A"));
         Assert.IsGreaterThan(0, index);
         image[index] ^= 1;
-        Assert.IsNull(ProgramExtractor.Extract(image, token, []).Image);
+        Expect.Refused("T::M uses a generic method outside the profile (IL offset 1)", ProgramExtractor.Extract(image, token, []).Unsupported);
     }
 
     private const string Using = "public static int M(System.Collections.Generic.List<Loner> a, System.Collections.Generic.List<Loner> b) ";
@@ -1089,8 +1064,8 @@ public sealed class ProgramExtractorTests
     public void ListInAFieldOrBehindAnInterfaceIsRead(string members, ExternalKind kind)
     {
         var image = Compile(members, "using System.Collections.Generic; " + Types);
-        var extraction = ProgramExtractor.Extract(image, Token(image, "T", "M"), [], texts: IrText.Number);
-        Assert.IsNull(extraction.Unsupported, extraction.Unsupported);
+        var extraction = ProgramExtractor.Extract(image, TestImage.Method(image), [], texts: IrText.Number);
+        Expect.Accepted(extraction.Unsupported);
         Assert.Contains(e => e.Kind == kind, extraction.Image!.Externals);
         StringAssert.Contains(ProgramText.Section(extraction, "M"), kind == ExternalKind.ListCount ? ".listCount" : kind == ExternalKind.ListItem ? " .argumentOutOfRange)" : " .other)");
     }
@@ -1105,7 +1080,7 @@ public sealed class ProgramExtractorTests
     public void OtherInterfacesAndClassesOfTheAssemblyBehindThemAreRefused(string members, string reason) // issue 117
     {
         var image = Compile(members, "using System.Collections.Generic; " + Types);
-        StringAssert.Contains(ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported, reason + ", which is not part of the assembly");
+        Expect.Refused(reason + ", which is not part of the assembly", ProgramExtractor.Extract(image, TestImage.Method(image), []).Unsupported);
     }
 
     private const string OwnSet = " sealed class Own : IReadOnlySet<int> { public int Count => 0; public bool Contains(int i) => false; public bool IsProperSubsetOf(IEnumerable<int> o) => false; public bool IsProperSupersetOf(IEnumerable<int> o) => false; public bool IsSubsetOf(IEnumerable<int> o) => false; public bool IsSupersetOf(IEnumerable<int> o) => false; public bool Overlaps(IEnumerable<int> o) => false; public bool SetEquals(IEnumerable<int> o) => false; public IEnumerator<int> GetEnumerator() => null; System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => null; }";
@@ -1120,7 +1095,7 @@ public sealed class ProgramExtractorTests
     public void ConditionForEntriesIsRead(string members, int types) // issue 118
     {
         var image = Compile(members, "using System.Collections.Generic; using System.Linq; " + Types);
-        var extraction = ProgramExtractor.Extract(image, Token(image, "T", "M"), []);
+        var extraction = ProgramExtractor.Extract(image, TestImage.Method(image), []);
         Assert.IsNotNull(extraction.Image, extraction.Unsupported);
         Assert.AreEqual(types, extraction.Image.Externals.Count(e => e.Kind == ExternalKind.SequenceEqual));
         Assert.Contains(m => m.Name.StartsWith("System.Linq.Enumerable::A", StringComparison.Ordinal), extraction.Image.Methods);
@@ -1128,16 +1103,16 @@ public sealed class ProgramExtractorTests
     }
 
     [TestMethod]
-    [DataRow("public static bool M(int[] a) => a.Any();")]
-    [DataRow("public static int M(int[] a) => a.Count(x => x > 0);")]
-    [DataRow("public static int M(int[] a) => a.First(x => x > 0);")]
-    [DataRow("public static bool M(int?[] a) => a.Any(x => x > 0);")]
-    [DataRow("public static bool M(int[] a) => a.SkipWhile(x => x > 0) == null;", DisplayName = "another method with the same shape")]
-    public void OtherConditionsForEntriesStayUnknown(string members) // issue 118
+    [DataRow("public static bool M(int[] a) => a.Any();", "uses a generic method outside the profile (IL offset 1)")]
+    [DataRow("public static int M(int[] a) => a.Count(x => x > 0);", "uses a generic method outside the profile (IL offset 32)")]
+    [DataRow("public static int M(int[] a) => a.First(x => x > 0);", "uses a generic method outside the profile (IL offset 32)")]
+    [DataRow("public static bool M(int?[] a) => a.Any(x => x > 0);", "uses a generic method outside the profile (IL offset 32)")]
+    [DataRow("public static bool M(int[] a) => a.SkipWhile(x => x > 0) == null;", "uses a generic method outside the profile (IL offset 32)", DisplayName = "another method with the same shape")]
+    public void OtherConditionsForEntriesStayUnknown(string members, string reason) // issue 118
     {
         var image = Compile(members, "using System.Collections.Generic; using System.Linq; " + Types);
-        var extraction = ProgramExtractor.Extract(image, Token(image, "T", "M"), []);
-        StringAssert.Contains(extraction.Unsupported ?? extraction.Uncovered, "outside the profile");
+        var extraction = ProgramExtractor.Extract(image, TestImage.Method(image), []);
+        Expect.Refused(reason, extraction.Unsupported ?? extraction.Uncovered);
     }
 
     private const string Shown = """
@@ -1162,8 +1137,8 @@ public sealed class ProgramExtractorTests
     public void TextOfANumberOrANameIsRead(string members, string names, bool number) // issue 115
     {
         var image = Compile(members + Shown, "using System.Globalization; " + Types);
-        var extraction = ProgramExtractor.Extract(image, Token(image, "T", "M"), [], texts: IrText.Number);
-        Assert.IsNull(extraction.Unsupported ?? extraction.Uncovered, extraction.Unsupported ?? extraction.Uncovered);
+        var extraction = ProgramExtractor.Extract(image, TestImage.Method(image), [], texts: IrText.Number);
+        Expect.Covered(extraction);
         Assert.AreEqual(names, string.Join(",", extraction.Image!.Texts.Values.Order(StringComparer.Ordinal)));
         Assert.AreEqual(number, extraction.Image.Externals.Any(e => e.Kind == ExternalKind.Invariant));
         Assert.AreEqual(names.Length > 0, extraction.Image.Externals.Any(e => e.Kind == ExternalKind.NameOf));
@@ -1192,14 +1167,14 @@ public sealed class ProgramExtractorTests
     [DataRow("public static string M(NoneOfThem a) => a.ToString();", "an enum of uint, long or ulong")]
     [DataRow("public static string M(int a) => ((System.DayOfWeek)a).ToString();", "calls a method of System.DayOfWeek through its type", DisplayName = "an enum of .NET")]
     [DataRow("public static string M(Point a) => a.ToString();", "through its type", DisplayName = "a struct")]
-    [DataRow("public static bool M(Tone a) => a.Equals(null);", "outside the profile", DisplayName = "another member of an enum")]
+    [DataRow("public static bool M(Tone a) => a.Equals(null);", "asks for the text of a value (IL offset 3) in a way that is outside the profile", DisplayName = "another member of an enum")]
     [DataRow("public static string M(Tone a, object b) => b.ToString() + a.ToString();", "for the text of a value and for something else", DisplayName = "the object first")]
     [DataRow("public static string M(Tone a, object b) => a.ToString() + b.ToString();", "for the text of a value and for something else", DisplayName = "the enum first")]
     public void OtherTextsOfValuesStayOutside(string members, string reason) // issue 115
     {
         var image = Compile(members + Shown, "using System.Globalization; " + Types);
-        var extraction = ProgramExtractor.Extract(image, Token(image, "T", "M"), [], texts: IrText.Number);
-        StringAssert.Contains(extraction.Unsupported ?? extraction.Uncovered, reason);
+        var extraction = ProgramExtractor.Extract(image, TestImage.Method(image), [], texts: IrText.Number);
+        Expect.Refused(reason, extraction.Unsupported ?? extraction.Uncovered);
     }
 
     /// <summary>The questions for a key (ADR-62).</summary>
@@ -1219,8 +1194,8 @@ public sealed class ProgramExtractorTests
     public void QuestionForAKeyIsRead(string members, int asks, bool tries) // issue 117
     {
         var image = Compile(members, "using System.Collections.Generic; " + Types);
-        var extraction = ProgramExtractor.Extract(image, Token(image, "T", "M"), [], texts: IrText.Number);
-        Assert.IsNull(extraction.Unsupported ?? extraction.Uncovered, extraction.Unsupported ?? extraction.Uncovered);
+        var extraction = ProgramExtractor.Extract(image, TestImage.Method(image), [], texts: IrText.Number);
+        Expect.Covered(extraction);
         Assert.AreEqual(asks, extraction.Image!.Externals.Count(e => e.Kind == ExternalKind.Ask));
         Assert.AreEqual(tries, extraction.Image.Externals.Any(e => e.Kind == ExternalKind.TryGet));
         Assert.AreEqual(tries, extraction.Image.Methods[0].Code.Instructions.Any(i => i.Op == ProgramOp.TryGet));
@@ -1234,20 +1209,19 @@ public sealed class ProgramExtractorTests
     [DataRow("public static bool M(HashSet<int> a) => a.Add(1);", "HashSet`1::Add, which is not part of the assembly")]
     [DataRow("public static bool M(Dictionary<int, int> a) => a.ContainsValue(1);", "Dictionary`2::ContainsValue, which is not part of the assembly")]
     [DataRow("public static bool M(Dictionary<int, int> a) { a[1] = 2; return true; }", "Dictionary`2::set_Item, which is not part of the assembly")]
-    [DataRow("public static bool M(HashSet<double> a, double k) => a.Contains(k);", "", DisplayName = "keys without a number")]
+    [DataRow("public static bool M(HashSet<double> a, double k) => a.Contains(k);", "HashSet`1::Contains, which is not part of the assembly", true, DisplayName = "keys without a number")]
     [DataRow("public static bool M(HashSet<object> a) => a.Contains(null);", "HashSet`1::Contains, which is not part of the assembly", DisplayName = "keys that can be equal in their own way")]
     [DataRow("public static bool M(HashSet<int?> a) => a.Contains(1);", "HashSet`1::Contains, which is not part of the assembly")]
     [DataRow("public static bool M(Dictionary<int, string> a) => a[1] == null;", "Dictionary`2::get_Item, which is not part of the assembly")]
     [DataRow("public static bool M(Dictionary<int, string> a) => a.GetValueOrDefault(1) == null;", "uses a generic method", DisplayName = "a default of another type")] // issue 565
     [DataRow("public static bool M(IReadOnlySet<int> a) => a.Contains(1);" + OwnSet, "IReadOnlySet`1::Contains, which is not part of the assembly", DisplayName = "a class of the assembly behind the interface")]
-    [DataRow("static int v; public static bool M(Dictionary<int, int> a) => a.TryGetValue(1, out v);", "", DisplayName = "the value goes into a field")]
-    [DataRow("public static bool M(Dictionary<int, int> a, int k) => a.TryGetValue(1, out k);", "", DisplayName = "the value goes into a parameter")]
-    public void OtherQuestionsForAKeyStayUnknown(string members, string reason) // issue 117
+    [DataRow("static int v; public static bool M(Dictionary<int, int> a) => a.TryGetValue(1, out v);", "The opcode 0x7F at IL offset 2 is outside the profile", DisplayName = "the value goes into a field")]
+    [DataRow("public static bool M(Dictionary<int, int> a, int k) => a.TryGetValue(1, out k);", "T::M uses the address of a variable or a field for something else than reading a struct", DisplayName = "the value goes into a parameter")]
+    public void OtherQuestionsForAKeyStayUnknown(string members, string reason, bool floatingPoint = false) // issue 117
     {
         var image = Compile(members, "using System.Collections.Generic; " + Types);
-        var extraction = ProgramExtractor.Extract(image, Token(image, "T", "M"), [], texts: IrText.Number);
-        Assert.IsNotNull(extraction.Unsupported ?? extraction.Uncovered);
-        StringAssert.Contains(extraction.Unsupported ?? extraction.Uncovered, reason);
+        var extraction = ProgramExtractor.Extract(image, TestImage.Method(image), [], floatingPoint: floatingPoint, texts: IrText.Number);
+        Expect.Refused(reason, extraction.Unsupported ?? extraction.Uncovered);
     }
 
     [TestMethod]
@@ -1260,8 +1234,8 @@ public sealed class ProgramExtractorTests
     public void OtherMethodsOfListsStayUnknown(string body, string reason)
     {
         var image = Compile(Using + body);
-        var extraction = ProgramExtractor.Extract(image, Token(image, "T", "M"), []);
-        StringAssert.Contains(extraction.Uncovered ?? extraction.Unsupported, reason);
+        var extraction = ProgramExtractor.Extract(image, TestImage.Method(image), []);
+        Expect.Refused(reason, extraction.Uncovered ?? extraction.Unsupported);
     }
 
     [TestMethod]
@@ -1271,10 +1245,10 @@ public sealed class ProgramExtractorTests
     public void OnlyTheMethodItselfMayLoopAndOnlyIfTheContractSaysWhatTheLoopKeeps(string members, string? reason)
     {
         var image = Compile(members);
-        var extraction = ProgramExtractor.Extract(image, Token(image, "T", "M"), [], loops: true);
-        Assert.IsNull(extraction.Unsupported);
+        var extraction = ProgramExtractor.Extract(image, TestImage.Method(image), [], loops: true);
+        Expect.Accepted(extraction.Unsupported);
         Assert.AreEqual(reason, extraction.Uncovered);
-        Assert.IsNotNull(ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Uncovered);
+        Expect.Refused(reason ?? "T::M contains a loop; loops are not covered without Spec.Decreases and Spec.Invariant in them", ProgramExtractor.Extract(image, TestImage.Method(image), []).Uncovered);
     }
 
     private const string Counting = "static int S(int[] a, int x) { var n = 0; for (var i = 0; i < a.Length; i++) if (a[i] == x) n++; return n; } ";
@@ -1287,8 +1261,8 @@ public sealed class ProgramExtractorTests
     public void CalledMethodsMayLoopOnlyIfTheOrderDoesNotMatter(string members, bool counts, string? reason)
     {
         var image = Compile(members);
-        var extraction = ProgramExtractor.Extract(image, Token(image, "T", "M"), [], loops: true, counts: counts);
-        Assert.IsNull(extraction.Unsupported);
+        var extraction = ProgramExtractor.Extract(image, TestImage.Method(image), [], loops: true, counts: counts);
+        Expect.Accepted(extraction.Unsupported);
         Assert.AreEqual(reason, extraction.Uncovered);
     }
 
@@ -1312,7 +1286,7 @@ public sealed class ProgramExtractorTests
     {
         byte[] bits = [1, 0, 0x80, 0xff, 0, 0, 0xf0, 0xff];
         var (code, reason) = ProgramDecoder.Decode(Tiny([0, (byte)opcode, .. bits[..width], 0x26, 0x2a]), false);
-        Assert.IsNull(reason);
+        Expect.Accepted(reason);
         var literal = code!.Instructions[1];
         Assert.AreEqual(operation, literal.Op.ToString());
         Assert.AreEqual(width == 4 ? 0xff800001UL : 0xfff00000ff800001UL, unchecked((ulong)literal.Operand));
@@ -1334,7 +1308,7 @@ public sealed class ProgramExtractorTests
     {
         var extraction = Extract($"public static int M(int i) => System.Math.Sign({literal}) + i;");
         Assert.IsNull(extraction.Image);
-        StringAssert.Contains(extraction.Unsupported, $"The opcode 0x{opcode} at IL offset 0 is outside the profile.");
+        Expect.Refused($"The opcode 0x{opcode} at IL offset 0 is outside the profile.", extraction.Unsupported);
     }
 
     // issue 351
@@ -1355,21 +1329,21 @@ public sealed class ProgramExtractorTests
         {
             foreach (byte op in new byte[] { 1, 2, 3, 4, 5 })
             {
-                Assert.IsNull(Invalid([.. load, 0x25, 0x65, 0xfe, op, 0x2a]));
+                Expect.Accepted(Invalid([.. load, 0x25, 0x65, 0xfe, op, 0x2a]));
             }
 
             for (byte op = 0x2e; op <= 0x37; op++)
             {
-                Assert.IsNull(Invalid([.. load, 0x25, op, 2, 0x16, 0x2a, 0x17, 0x2a]));
+                Expect.Accepted(Invalid([.. load, 0x25, op, 2, 0x16, 0x2a, 0x17, 0x2a]));
             }
 
-            Assert.IsNotNull(Invalid([.. load, 0x25, 0x58, 0x26, 0x16, 0x2a]));
-            Assert.IsNotNull(Invalid([.. load, 0x66, 0x26, 0x16, 0x2a]));
-            Assert.IsNotNull(Invalid([.. load, 0x16, 0xfe, 1, 0x2a]));
-            Assert.IsNotNull(Invalid([.. load, 0x2a]));
+            Expect.Refused($"finds other values than it needs, or one of a type outside the profile (IL offset {load.Length + 1})", Invalid([.. load, 0x25, 0x58, 0x26, 0x16, 0x2a]));
+            Expect.Refused($"finds other values than it needs, or one of a type outside the profile (IL offset {load.Length})", Invalid([.. load, 0x66, 0x26, 0x16, 0x2a]));
+            Expect.Refused($"finds other values than it needs, or one of a type outside the profile (IL offset {load.Length + 1})", Invalid([.. load, 0x16, 0xfe, 1, 0x2a]));
+            Expect.Refused($"finds other values than it needs, or one of a type outside the profile (IL offset {load.Length})", Invalid([.. load, 0x2a]));
         }
 
-        Assert.IsNotNull(Invalid([.. single, .. wide, 0xfe, 1, 0x2a]));
+        Expect.Refused("finds other values than it needs, or one of a type outside the profile (IL offset 14)", Invalid([.. single, .. wide, 0xfe, 1, 0x2a]));
     }
 
     // issue 351
@@ -1396,24 +1370,24 @@ public sealed class ProgramExtractorTests
             return ProgramPaths.Analyze(image).Invalid;
         }
 
-        Assert.IsNull(Invalid(kind, kind, kind, kind));
-        Assert.IsNotNull(Invalid(other, kind, kind, kind));
-        Assert.IsNotNull(Invalid(kind, other, kind, kind));
-        Assert.IsNotNull(Invalid(kind, kind, other, kind));
-        Assert.IsNotNull(Invalid(kind, kind, kind, other));
-        Assert.IsNotNull(Invalid(ProgramKind.Int32, kind, kind, kind));
+        Expect.Accepted(Invalid(kind, kind, kind, kind));
+        Expect.Refused("finds other values than it needs, or one of a type outside the profile (IL offset 1)", Invalid(other, kind, kind, kind));
+        Expect.Refused("finds other values than it needs, or one of a type outside the profile (IL offset 1)", Invalid(kind, other, kind, kind));
+        Expect.Refused("finds other values than it needs, or one of a type outside the profile (IL offset 4)", Invalid(kind, kind, other, kind));
+        Expect.Refused("finds other values than it needs, or one of a type outside the profile (IL offset 15)", Invalid(kind, kind, kind, other));
+        Expect.Refused("finds other values than it needs, or one of a type outside the profile (IL offset 1)", Invalid(ProgramKind.Int32, kind, kind, kind));
     }
 
     [TestMethod]
     public void SwitchAndLocalsAreDecoded()
     {
         var (code, reason) = ProgramDecoder.Decode(Tiny(0x02, 0x45, 2, 0, 0, 0, 1, 0, 0, 0, 0xFE, 0xFF, 0xFF, 0xFF, 0x2A, 0x2A), false);
-        Assert.IsNull(reason);
+        Expect.Accepted(reason);
         CollectionAssert.AreEqual(new[] { 15, 12 }, code!.Instructions[1].Targets.ToArray());
         Assert.AreEqual(14, code.Instructions[1].Next);
 
         (code, reason) = ProgramDecoder.Decode(Fat(0x13, 4, 0x02, 0x13, 0x05, 0x2A), true);
-        Assert.IsNull(reason);
+        Expect.Accepted(reason);
         Assert.AreEqual(3, code!.MaxStack);
         Assert.AreEqual((ProgramOp.Stloc, 5L), (code.Instructions[1].Op, code.Instructions[1].Operand));
         Assert.AreEqual(0x11000001, ProgramDecoder.LocalsToken(Fat(0x13, 1, 0x2A)));
@@ -1442,7 +1416,7 @@ public sealed class ProgramExtractorTests
         Refused("has a catch without a type; the runtime does not run such a method", Fat(0x1B, 1, 0x2A, 0, 0, 0, 0x01, 16, 0, 0, 0, 0, 0, 0, 1, 2, 0, 1, 0, 0, 0, 0));
         Refused("flag that ECMA-335 does not know", Fat(0x17, 1, 0x2A));
         Refused("SkipLocalsInit", Fat(0x03, 1, 0x2A), locals: true);
-        Assert.IsNull(ProgramDecoder.Decode(Fat(0x03, 1, 0x2A), false).Reason, "Without local variables there is nothing to initialize.");
+        Expect.Accepted(ProgramDecoder.Decode(Fat(0x03, 1, 0x2A), false).Reason, "Without local variables there is nothing to initialize.");
         Refused("names 2 bytes of code, the body has 1", Fat(0x13, 2, 0x2A));
         Refused("opcode 0x8C at IL offset 1", Tiny(0x02, 0x8C, 0, 0, 0, 0));
         Refused("opcode 0xFE1C at IL offset 0", Tiny(0xFE, 0x1C));
@@ -1457,18 +1431,18 @@ public sealed class ProgramExtractorTests
     /// <summary>Damaged bodies that decode are refused by the check of the stack, as <c>Program.valid</c> in Lean does.</summary>
     [TestMethod]
     [DataRow("the stack is deeper than the method header allows", new byte[] { 0x16, 0x16, 0x16, 0x16, 0x16, 0x16, 0x16, 0x16, 0x16, 0x2A })]
-    [DataRow("no instruction starts here", new byte[] { 0x2B, 0x01, 0x2A })]
-    [DataRow("no instruction starts here", new byte[] { 0x16 }, DisplayName = "end without ret")]
+    [DataRow("no instruction starts here (IL offset 3)", new byte[] { 0x2B, 0x01, 0x2A })]
+    [DataRow("no instruction starts here (IL offset 1)", new byte[] { 0x16 }, DisplayName = "end without ret")]
     [DataRow("finds other values than it needs", new byte[] { 0x65, 0x2A }, DisplayName = "empty stack")]
     [DataRow("finds other values than it needs", new byte[] { 0x14, 0x2A }, DisplayName = "null as an integer")]
     [DataRow("finds other values than it needs", new byte[] { 0x07, 0x2A }, DisplayName = "local variable that does not exist")]
-    [DataRow("different values on the stack", new byte[] { 0x02, 0x2C, 0x01, 0x16, 0x2B, 0xFE })]
+    [DataRow("paths meet here with different values on the stack (IL offset 4)", new byte[] { 0x02, 0x2C, 0x01, 0x16, 0x2B, 0xFE })]
     public void StackThatDoesNotFitIsRefused(string reason, byte[] il)
     {
         var body = Tiny(il);
         var code = ProgramDecoder.Decode(body, false).Code!;
         var method = new ProgramMethod(0x06000001, 0x02000002, true, false, [ProgramKind.Int32], ProgramKind.Int32, 0, [], body, code, "T::M");
-        StringAssert.Contains(ProgramPaths.Analyze(new ProgramImage(method.Token, [method], [], [], [], [], [])).Invalid, reason);
+        Expect.Refused(reason, ProgramPaths.Analyze(new ProgramImage(method.Token, [method], [], [], [], [], [])).Invalid);
     }
 
     /// <summary>Every instruction that takes values is refused on an empty stack, and every operation on two values for two different ones.</summary>
@@ -1515,9 +1489,8 @@ public sealed class ProgramExtractorTests
         foreach (var optimization in new[] { OptimizationLevel.Release, OptimizationLevel.Debug })
         {
             var image = Compile(members, optimization: optimization);
-            var extraction = ProgramExtractor.Extract(image, Token(image, "T", "M"), [], foreign);
-            Assert.IsNull(extraction.Unsupported);
-            var program = extraction.Image!;
+            var extraction = ProgramExtractor.Extract(image, TestImage.Method(image), [], foreign);
+            var program = Expect.Image(extraction);
             var described = program.Methods.Where(m => program.Optionals.Contains(m.Owner)).ToList();
             CollectionAssert.IsSubsetOf(expected, described.Select(m => m.Name[(m.Name.LastIndexOf(':') + 1)..]).ToList());
             Assert.IsNotEmpty(program.Optionals);
@@ -1532,9 +1505,9 @@ public sealed class ProgramExtractorTests
         const string types = Types + "public class Slot { public int? N; public DayOfWeek? D; }";
         var image = Compile("public static void M(Slot s) { s.N = null; }", types);
         var value = new FieldName("System.Nullable`1<System.Int32>", "value");
-        var extraction = ProgramExtractor.Extract(image, Token(image, "T", "M"), [new FieldName("Slot", "N"), value]);
+        var extraction = ProgramExtractor.Extract(image, TestImage.Method(image), [new FieldName("Slot", "N"), value]);
 
-        Assert.IsNull(extraction.Unsupported);
+        Expect.Accepted(extraction.Unsupported);
         var type = extraction.Image!.Classes.Single(c => ProgramOptional.IsClass(c.Token));
         Assert.AreEqual("System.Nullable`1<System.Int32>", type.Name);
         Assert.AreEqual(ProgramOptional.Field(type.Token).Token, extraction.Named[value]);
@@ -1550,13 +1523,13 @@ public sealed class ProgramExtractorTests
     [DataRow("static int S(ref int a) => a; public static int M(int a) => S(ref a);", "uses the address of a variable or a field (IL offset 0)", DisplayName = "reference to a parameter")]
     [DataRow("public static object M(int? a) => a;", "opcode 0x8C", DisplayName = "boxed")]
     [DataRow("public static int M(int? a, int b) => a.GetValueOrDefault(b + 1);", "uses the address of a variable or a field (IL offset 0)", DisplayName = "a calculation as the argument")]
-    [DataRow("public static TimeSpan M() { TimeSpan t = default; return t; }", "invalid path", DisplayName = "initobj of another struct")]
+    [DataRow("public static TimeSpan M() { TimeSpan t = default; return t; }", "finds other values than it needs, or one of a type outside the profile (IL offset 2)", DisplayName = "initobj of another struct")]
     [DataRow("public static void M(ref int? a) { a = null; }", "uses the address of a variable or a field (IL offset 1)", DisplayName = "initobj behind something else than an address")]
     public void OtherUsesOfAddressesAreRefused(string members, string reason)
     {
         var extraction = Extract(members);
         Assert.IsNull(extraction.Image);
-        StringAssert.Contains(extraction.Unsupported, reason.Replace("a field (IL", "a field for something else than reading a struct of the assembly or a Nullable<T> of an integer type, bool or an enum, asking a BigInteger for IsZero or IsOne, or making a decimal (IL", StringComparison.Ordinal));
+        Expect.Refused(reason.Replace("a field (IL", "a field for something else than reading a struct of the assembly or a Nullable<T> of an integer type, bool or an enum, asking a BigInteger for IsZero or IsOne, or making a decimal (IL", StringComparison.Ordinal), extraction.Unsupported);
     }
 
     /// <summary>In the model a Nullable is a reference; valid code never uses it as one. Lean refuses the same (ConformanceExamples.lean).</summary>
@@ -1575,8 +1548,8 @@ public sealed class ProgramExtractorTests
             return ProgramPaths.Analyze(new ProgramImage(method.Token, [method], [], [], [], [], []));
         }
 
-        StringAssert.Contains(Analyze(0x02000002).Invalid, "finds other values than it needs");
-        Assert.IsNull(Analyze(type).Invalid, "The described methods themselves look into it.");
+        Expect.Refused("finds other values than it needs", Analyze(0x02000002).Invalid);
+        Expect.Accepted(Analyze(type).Invalid, "The described methods themselves look into it.");
     }
 
     /* Structs of the assembly (ADR-23) */
@@ -1609,10 +1582,8 @@ public sealed class ProgramExtractorTests
         foreach (var optimization in new[] { OptimizationLevel.Release, OptimizationLevel.Debug })
         {
             var image = Compile(members, StructTypes, optimization);
-            var extraction = ProgramExtractor.Extract(image, Token(image, "T", "M"), []);
-            Assert.IsNull(extraction.Unsupported);
-            Assert.IsNull(extraction.Uncovered);
-            var program = extraction.Image!;
+            var extraction = ProgramExtractor.Extract(image, TestImage.Method(image), []);
+            var program = Expect.Covered(extraction);
             var type = program.Classes.Single(c => c.IsStruct);
             CollectionAssert.AreEqual(new[] { type.Token }, program.Structs.ToArray());
             Assert.AreEqual(called, program.Methods.Count(m => m.Owner == type.Token));
@@ -1624,7 +1595,7 @@ public sealed class ProgramExtractorTests
     }
 
     [TestMethod]
-    [DataRow("public static int M(Loose l) { l.A = 1; return l.A; }", "T::M has an invalid path", DisplayName = "written by the method")]
+    [DataRow("public static int M(Loose l) { l.A = 1; return l.A; }", "The method T::M has an invalid path: the instruction finds other values than it needs, or one of a type outside the profile (IL offset 3)", DisplayName = "written by the method")]
     [DataRow("public static int M(Loose l) => l.Set();", "Loose::Set has an invalid path", DisplayName = "written by its own method")]
     [DataRow("public static int M(Loose l) { l.Reset(); return l.A; }", "Loose::Reset returns nothing; such a method of a struct is outside the profile.")]
     [DataRow("public static int M(Loose l) { l.Nothing(); return l.A; }", "Loose::Nothing returns nothing")]
@@ -1633,19 +1604,19 @@ public sealed class ProgramExtractorTests
     [DataRow("public static Pair M(Holder h) => h.P;", "one of a type outside the profile", DisplayName = "in a field, taken whole")]
     [DataRow("public static Pair M(Holder h) => h.All[0];", "opcode 0xA3", DisplayName = "in an array")]
     [DataRow("public static object M(Pair p) => p;", "opcode 0x8C", DisplayName = "boxed")]
-    [DataRow("static int S(ref Pair p) => p.A; public static int M(Pair p) => S(ref p);", "invalid path", DisplayName = "passed by reference")]
+    [DataRow("static int S(ref Pair p) => p.A; public static int M(Pair p) => S(ref p);", "finds other values than it needs, or one of a type outside the profile (IL offset 2)", DisplayName = "passed by reference")]
     [DataRow("public static int M(Generic1<int> g) => g.A;", "uses a field of a generic type", DisplayName = "generic")]
     [DataRow("public static int M(Union u) => u.A;", "Union is not an ordinary class", DisplayName = "explicit layout")]
     [DataRow("public static int M(CUnion u) => u.B;", "CUnion is not an ordinary class", DisplayName = "extended layout, fields that share their bytes")]
     [DataRow("public static int M(CStruct u) => u.B;", "CStruct is not an ordinary class", DisplayName = "extended layout, fields one after the other")]
     [DataRow("public static int M(Counted c) => c.A;", "Counted is not an ordinary class", DisplayName = "static constructor")]
-    [DataRow("public static int M(Pair p, Pair q) => p.Plus(p = q);", "invalid path", DisplayName = "stored while its address is in use")]
+    [DataRow("public static int M(Pair p, Pair q) => p.Plus(p = q);", "finds other values than it needs, or one of a type outside the profile (IL offset 4)", DisplayName = "stored while its address is in use")]
     public void StructOutsideTheModelIsRefused(string members, string reason)
     {
         var image = Compile(members, StructTypes);
-        var extraction = ProgramExtractor.Extract(image, Token(image, "T", "M"), []);
+        var extraction = ProgramExtractor.Extract(image, TestImage.Method(image), []);
         Assert.IsNull(extraction.Image);
-        StringAssert.Contains(extraction.Unsupported, reason);
+        Expect.Refused(reason, extraction.Unsupported);
     }
 
     /// <summary>The runtime starts a local variable with zeros; in the model there would be none. C# does not compile such code.</summary>
@@ -1669,7 +1640,7 @@ public sealed class ProgramExtractorTests
     [DataRow("public static int M() { Nil n; return n.Seven(); }", "The method T::M reads a struct in a local variable that it has not set on every path (IL offset 0).", DisplayName = "not set")]
     [DataRow("public static int M() { Nil n = default; return n.Seven(); }", null, DisplayName = "set")]
     public void StructWithoutFieldsIsSetBeforeItIsReadAsWell(string method, string? reason)
-        => Assert.AreEqual(reason, Reason(Compile(method, "public readonly struct Nil { public int Seven() => 7; }")));
+        => Assert.AreEqual(reason, TestAssemblies.Refusal(Compile(method, "public readonly struct Nil { public int Seven() => 7; }"), []));
 
     /* A constructor in place that throws (issue 140) */
 
@@ -1688,13 +1659,13 @@ public sealed class ProgramExtractorTests
     public void VariableAConstructorHasLeftHalfWrittenIsNotRead(string method, string changes, string what, int offset)
     {
         var image = Compile(method, Halves);
-        Assert.IsNull(Reason(image));
+        Expect.Accepted(TestAssemblies.Refusal(image, []));
         foreach (var change in changes.Split(' '))
         {
-            image = TestAssemblies.WithCode(image, Token(image, "T", "M"), change[..4], change[5..]);
+            image = TestAssemblies.WithCode(image, TestImage.Method(image), change[..4], change[5..]);
         }
 
-        Assert.AreEqual($"The method T::M reads a struct in {what} (IL offset {offset}).", Reason(image));
+        Assert.AreEqual($"The method T::M reads a struct in {what} (IL offset {offset}).", TestAssemblies.Refusal(image, []));
     }
 
     /// <summary>C# writes in place in a <c>try</c> only where nobody can see the variable after an exception; otherwise it makes the value and stores it.</summary>
@@ -1710,9 +1681,8 @@ public sealed class ProgramExtractorTests
         foreach (var (optimization, inPlace) in new[] { (OptimizationLevel.Release, release), (OptimizationLevel.Debug, debug) })
         {
             var image = Compile("public static int M" + method, Halves, optimization);
-            var extraction = ProgramExtractor.Extract(image, Token(image, "T", "M"), []);
-            Assert.IsNull(extraction.Unsupported);
-            Assert.IsNull(extraction.Uncovered);
+            var extraction = ProgramExtractor.Extract(image, TestImage.Method(image), []);
+            Expect.Covered(extraction);
             Assert.AreEqual(inPlace, extraction.Image!.Methods[0].Code.Instructions.Any(i => i.Op == ProgramOp.Unset), optimization.ToString());
         }
     }
@@ -1773,7 +1743,7 @@ public sealed class ProgramExtractorTests
     private static ProgramExtraction Texts(string members, string types = Types, Func<string, long>? number = null)
     {
         var image = Compile(members, types);
-        return ProgramExtractor.Extract(image, Token(image, "T", "M"), [], texts: number ?? IrText.Number);
+        return ProgramExtractor.Extract(image, TestImage.Method(image), [], texts: number ?? IrText.Number);
     }
 
     /// <summary>A comparison of two strings adds its paths once (ADR-38), so what stands before or behind it does not matter. An own comparison that returns a number multiplies them.</summary>
@@ -1788,7 +1758,7 @@ public sealed class ProgramExtractorTests
         var extraction = Texts("public class P { public string? A, B, C, D, E, F; public int N, M, K; } static int Order(string? x, string? y) => x == y ? 0 : 1; " +
             "public static bool M(P a, P? b) => b != null && " + comparison + ";");
 
-        Assert.IsNull(extraction.Unsupported);
+        Expect.Accepted(extraction.Unsupported);
         Assert.IsNotNull(extraction.Image, "The search for counterexamples needs it.");
         Assert.AreEqual(reason, extraction.Uncovered);
     }
@@ -1813,7 +1783,7 @@ public sealed class ProgramExtractorTests
     public void StringsAreDescribed(string members, string? method)
     {
         var extraction = Texts(members);
-        Assert.IsNull(extraction.Unsupported);
+        Expect.Accepted(extraction.Unsupported);
         Assert.IsTrue(extraction.Image!.HasTexts);
         Assert.AreEqual(method is not null, extraction.Image.Methods.Any(m => m.Name == "System.String::" + method));
         StringAssert.Contains(ProgramText.Section(extraction, "M"), "  text := some 0x7B000001\n");
@@ -1828,7 +1798,7 @@ public sealed class ProgramExtractorTests
         CollectionAssert.AreEquivalent(new[] { IrText.Number("high"), IrText.Number("low") }, literals.Select(l => l.Code.Instructions[0].Operand).ToArray());
         CollectionAssert.AreEquivalent(new long[] { 4, 3 }, literals.Select(l => l.Code.Instructions[1].Operand).ToArray(), "The length is known, too.");
         Assert.DoesNotContain(i => image.Texts.ContainsKey((int)i.Operand), image.Methods.SelectMany(m => m.Code.Instructions).Where(i => i.Op == ProgramOp.Ldstr));
-        StringAssert.Contains(Texts("public static bool M(string a) => a == \"high\" || a == \"low\";", number: _ => 1).Unsupported, "have the same number");
+        Expect.Refused("have the same number", Texts("public static bool M(string a) => a == \"high\" || a == \"low\";", number: _ => 1).Unsupported);
     }
 
     /* Tokens of the model (ADR-29) */
@@ -1848,7 +1818,7 @@ public sealed class ProgramExtractorTests
             for (var before = 0; before < 5; before++)
             {
                 var extraction = Texts($"public static Price M(string code, int cents) {{ {body} }}", Before(before));
-                Assert.IsNull(extraction.Unsupported, $"{before} types before the struct: {body}");
+                Expect.Accepted(extraction.Unsupported, $"{before} types before the struct: {body}");
                 var names = extraction.Image!.Methods.ToDictionary(m => m.Token, m => m.Name);
                 Assert.AreEqual("Price::initobj", names[ProgramStruct.Zero(0x02000002 + before)]);
                 Assert.AreEqual("System.String::.ctor", names[ProgramStrings.Made.Token]);
@@ -1863,7 +1833,7 @@ public sealed class ProgramExtractorTests
         for (var before = 0; before < 5; before++)
         {
             var extraction = Texts(members, Before(before));
-            Assert.IsNull(extraction.Unsupported);
+            Expect.Accepted(extraction.Unsupported);
             var image = extraction.Image!;
             var made = image.Methods.Select(m => (m.Token, m.Name)).Concat(image.Externals.Select(e => (e.Token, e.Name))).Concat(image.Fields.Select(f => (f.Token, f.Name))).Concat(image.Classes.Select(c => (c.Token, c.Name)))
                 .Where(t => t.Token >= SyntheticTokens.Literals).ToList();
@@ -1887,7 +1857,7 @@ public sealed class ProgramExtractorTests
     [DataRow("static bool S(object a, object b) => a == b; public static bool M(string a, string b) => S(a, b);", DisplayName = "passed as objects")]
     [DataRow("public static bool M(string a) { System.Func<string, bool> f = x => x == \"y\"; return f(a); }", DisplayName = "through a delegate")]
     [DataRow("static string N(int a) => \"x\"; public static bool M(string a) { System.Func<int, object> f = N; object g = f(1); return g == f(2) || a == \"y\"; }", DisplayName = "as the result of a delegate")]
-    public void StringIsNoObjectForTheCheckOfTheStack(string members) => StringAssert.Contains(Texts(members).Unsupported, "invalid path");
+    public void StringIsNoObjectForTheCheckOfTheStack(string members) => Expect.Refused("finds other values than it needs, or one of a type outside the profile", Texts(members).Unsupported);
 
     [TestMethod]
     [DataRow("public static string M(string a, object c) => string.Concat((object)a, c);", "System.String::Concat", DisplayName = "objects")]
@@ -1898,7 +1868,7 @@ public sealed class ProgramExtractorTests
     [DataRow("public static bool M(string a) => a.Contains(\"x\", System.StringComparison.Ordinal);", "System.String::Contains")]
     [DataRow("public static bool M(string a) => a.Contains('x');", "System.String::Contains", DisplayName = "contains a character")]
     [DataRow("public static int M(string a) => a.IndexOf('x');", "System.String::IndexOf")]
-    public void OtherMethodsOfStringStayOutside(string members, string name) => StringAssert.Contains(Texts(members).Unsupported, name + ", which is not part of the assembly");
+    public void OtherMethodsOfStringStayOutside(string members, string name) => Expect.Refused(name + ", which is not part of the assembly", Texts(members).Unsupported);
 
     /// <summary>A search at the start or the end of a string (issue 116, ADR-60).</summary>
     [TestMethod]
@@ -1912,7 +1882,7 @@ public sealed class ProgramExtractorTests
     public void SearchAtTheStartOrTheEndIsDescribed(string members, string method, int[] characters)
     {
         var extraction = Texts(members);
-        Assert.IsNull(extraction.Unsupported);
+        Expect.Accepted(extraction.Unsupported);
         Assert.Contains(m => m.Name == "System.String::" + method, extraction.Image!.Methods);
         CollectionAssert.AreEquivalent(characters, extraction.Image.Externals.Where(e => e.Kind == ExternalKind.Character).Select(e => e.Index).ToArray());
     }
@@ -1922,15 +1892,14 @@ public sealed class ProgramExtractorTests
     [DataRow("a.EndsWith(\"x\", System.StringComparison.OrdinalIgnoreCase)", DisplayName = "without the case")]
     [DataRow("a.EndsWith(\"x\", (System.StringComparison)c)", DisplayName = "a comparison that is no constant")]
     public void SearchForSomethingElseThanAConstantTextIsRefused(string search) // issue 116
-        => StringAssert.Contains(Texts($"public static bool M(string a, string b, int c) => {search};").Unsupported,
-            "with something else than a constant text of up to 256 characters and StringComparison.Ordinal (IL offset ");
+        => Expect.Refused("with something else than a constant text of up to 256 characters and StringComparison.Ordinal (IL offset ", Texts($"public static bool M(string a, string b, int c) => {search};").Unsupported);
 
     [TestMethod]
     public void SearchForATextIsDescribedUpToItsLongestLength() // issue 116
     {
         string Code(int length) => $"public static bool M(string a) => a.StartsWith(\"{new string('x', length)}\", System.StringComparison.Ordinal);";
-        Assert.IsNull(Texts(Code(ProgramStrings.MaxSought)).Unsupported);
-        StringAssert.Contains(Texts(Code(ProgramStrings.MaxSought + 1)).Unsupported, "constant text of up to 256 characters");
+        Expect.Accepted(Texts(Code(ProgramStrings.MaxSought)).Unsupported);
+        Expect.Refused("constant text of up to 256 characters", Texts(Code(ProgramStrings.MaxSought + 1)).Unsupported);
     }
 
     /// <summary>A search asks a question like a comparison does, so its answers meet again (ADR-38).</summary>
@@ -1939,15 +1908,15 @@ public sealed class ProgramExtractorTests
     {
         var members = $"public static bool M(string a) => {string.Join(" || ", Enumerable.Range(0, 12).Select(i => $"a.EndsWith(\"x{i}yz\", System.StringComparison.Ordinal)"))};";
         var extraction = Texts(members);
-        Assert.IsNull(extraction.Uncovered, extraction.Uncovered);
+        Expect.Covered(extraction);
     }
 
     [TestMethod]
     public void AssemblyWithAStringOfItsOwnIsRefusedAndOneWithAnotherNamespaceIsNot()
     {
         const string code = "public static bool M(string a) => a == \"x\";";
-        StringAssert.Contains(Texts(code, Types + " namespace System { public class String { public long value; } }").Unsupported, "a type System.String of its own");
-        Assert.IsNull(Texts(code, Types + " namespace Another { public class String { public long value; } }").Unsupported);
+        Expect.Refused("a type System.String of its own", Texts(code, Types + " namespace System { public class String { public long value; } }").Unsupported);
+        Expect.Accepted(Texts(code, Types + " namespace Another { public class String { public long value; } }").Unsupported);
     }
 
     /* Joined texts (ADR-31) */
@@ -1962,7 +1931,7 @@ public sealed class ProgramExtractorTests
     public void JoinOfTwoToFourStringsIsDescribed(string members, int[] parts)
     {
         var extraction = Texts(members);
-        Assert.IsNull(extraction.Unsupported);
+        Expect.Accepted(extraction.Unsupported);
         var joins = extraction.Image!.Externals.Where(e => e.Kind == ExternalKind.Join).ToList();
         CollectionAssert.AreEquivalent(parts, joins.Select(e => e.Parameters.Count).ToArray());
         Assert.IsTrue(joins.All(e => e.Name == "System.String::Concat" && !e.OnlyBeforeThrow && e.Returns == ProgramKind.Of(ProgramStrings.Class)));
@@ -1979,7 +1948,7 @@ public sealed class ProgramExtractorTests
     public void JoinOfAnArrayIsDescribed(string members)
     {
         var extraction = Texts(members);
-        Assert.IsNull(extraction.Unsupported);
+        Expect.Accepted(extraction.Unsupported);
         var join = extraction.Image!.Externals.Single();
         Assert.AreEqual(ExternalKind.JoinAll, join.Kind);
         CollectionAssert.AreEqual(new[] { ProgramKind.ArrayOf(ProgramKind.Of(ProgramStrings.Class)) }, join.Parameters.ToArray());
@@ -1991,14 +1960,14 @@ public sealed class ProgramExtractorTests
     [DataRow("public static string M(string a, char c) => a + c;", "uses System.ReadOnlySpan`1::.ctor, but its type is a struct in .NET", DisplayName = "a character")]
     [DataRow("public static string M(int n) => $\"{n}\";", "builds a text with AppendFormatted ", DisplayName = "a number in a hole")]
     [DataRow("public static string M(string s) => $\"{s,5}\";", "builds a text with AppendFormatted ", DisplayName = "an alignment")]
-    [DataRow("public static string M(string a, string b) => string.Join(\"-\", a, b);", "is outside the profile", DisplayName = "string.Join")]
+    [DataRow("public static string M(string a, string b) => string.Join(\"-\", a, b);", "The opcode 0x51 at IL offset 22 is outside the profile", DisplayName = "string.Join")]
     [DataRow("public static string M(string a, string b) => string.Concat((System.Collections.Generic.IEnumerable<string>)new[] { a, b });", "System.String::Concat", DisplayName = "a sequence")]
-    [DataRow("public static string M(string a, string b) => string.Concat(a, b, a, b, a);", "is outside the profile", DisplayName = "five arguments, which C# hands over as a span")]
+    [DataRow("public static string M(string a, string b) => string.Concat(a, b, a, b, a);", "The opcode 0x51 at IL offset 17 is outside the profile", DisplayName = "five arguments, which C# hands over as a span")]
     public void OtherWaysToPutATextTogetherStayOutside(string members, string reason)
     {
         var extraction = Texts(members);
         Assert.IsNull(extraction.Image);
-        StringAssert.Contains(extraction.Unsupported, reason);
+        Expect.Refused(reason, extraction.Unsupported);
     }
 
     [TestMethod]
@@ -2007,7 +1976,7 @@ public sealed class ProgramExtractorTests
         var image = Texts("public static int M(int a, string b) { if (a < 0) throw new System.ArgumentException(\"bad \" + b.GetType()); return a; }".Replace("b.GetType()", "nameof(a)", StringComparison.Ordinal)).Image!;
         Assert.IsTrue(image.HasTexts, "The parameter is a string.");
         var thrown = Compile("static string N() => null; public static int M(int a) { if (a < 0) throw new System.ArgumentException(\"bad \" + N()); return a; }");
-        var program = ProgramExtractor.Extract(thrown, Token(thrown, "T", "M"), [], texts: IrText.Number).Image!;
+        var program = ProgramExtractor.Extract(thrown, TestImage.Method(thrown), [], texts: IrText.Number).Image!;
         Assert.IsFalse(program.HasTexts);
         Assert.AreEqual(ExternalKind.Opaque, program.Externals.Single(e => e.Name == "System.String::Concat").Kind);
     }
@@ -2062,29 +2031,29 @@ public sealed class ProgramExtractorTests
     [DataRow("public static bool M(string a, int i) => a[i] == 'x';", DisplayName = "a variable")]
     [DataRow("public static bool M(string a) => a[256] == 'x';", DisplayName = "too far behind")]
     [DataRow("public static bool M(string a) => a[-1] == 'x';", DisplayName = "in front of the text")]
-    public void CharacterAtAnotherIndexStaysOutside(string members) => StringAssert.Contains(Texts(members).Unsupported, "at an index that is no constant from 0 to 255");
+    public void CharacterAtAnotherIndexStaysOutside(string members) => Expect.Refused("at an index that is no constant from 0 to 255", Texts(members).Unsupported);
 
     [TestMethod]
     [DataRow("public static bool M(string a) => a[255] == 'x';")]
     [DataRow("public static bool M(string a) => a[0] == 'x';")]
-    public void CharacterAtTheFirstAndTheLastIndexIsDescribed(string members) => Assert.IsNull(Texts(members).Unsupported);
+    public void CharacterAtTheFirstAndTheLastIndexIsDescribed(string members) => Expect.Accepted(Texts(members).Unsupported);
 
     [TestMethod]
     [DataRow("public static bool M(string a, bool b) => (b ? \"x\" : null) == a;", DisplayName = "null second")]
     [DataRow("public static bool M(string a, bool b) => (b ? null : \"x\") == a;", DisplayName = "null first")]
     [DataRow("static bool N(Cell c, int n) => c == null; public static bool M(Cell a, bool b) => N(b ? a : null, 1);", DisplayName = "an object")]
-    public void NullMeetsAReferenceOnTheStack(string members) => Assert.IsNull(Texts(members).Unsupported);
+    public void NullMeetsAReferenceOnTheStack(string members) => Expect.Accepted(Texts(members).Unsupported);
 
     [TestMethod]
     public void StringStaysAnObjectWhereNothingComparesIt()
     {
         var image = Compile("public static int M(int a) { if (a < 0) throw new System.ArgumentException(\"a\" + a.GetType()); return a; }".Replace(" + a.GetType()", "", StringComparison.Ordinal));
-        Assert.IsFalse(ProgramExtractor.Extract(image, Token(image, "T", "M"), [], texts: IrText.Number).Image!.HasTexts);
+        Assert.IsFalse(ProgramExtractor.Extract(image, TestImage.Method(image), [], texts: IrText.Number).Image!.HasTexts);
         var compared = Compile("public static bool M(string a) => a == \"x\";");
-        StringAssert.Contains(ProgramExtractor.Extract(compared, Token(compared, "T", "M"), []).Unsupported, "a string", "Without numbers nothing is known about strings.");
+        Expect.Refused("The method T::M uses a string (IL offset 1).", ProgramExtractor.Extract(compared, TestImage.Method(compared), []).Unsupported); // Without numbers nothing is known about strings.
         Assert.IsTrue(Texts("public static int M(string a) { if (a == \"x\") throw new System.ArgumentException(\"message\", nameof(a)); return 1; }").Image!.HasTexts, "A string is an object for an exception.");
         var list = Compile("public static bool M(string[] a, string b) => b == \"x\";");
-        Assert.AreEqual(ProgramStrings.Class, ProgramExtractor.Extract(list, Token(list, "T", "M"), [], texts: IrText.Number).Image!.Methods[0].Parameters[0].Class, "An array of strings (ADR-29).");
+        Assert.AreEqual(ProgramStrings.Class, ProgramExtractor.Extract(list, TestImage.Method(list), [], texts: IrText.Number).Image!.Methods[0].Parameters[0].Class, "An array of strings (ADR-29).");
     }
 
     /// <summary>Lean runs a literal in front of another argument only where strings are described; the literals at the end it skips (ADR-12). A join has a meaning only there as well (ADR-31).</summary>
@@ -2100,7 +2069,7 @@ public sealed class ProgramExtractorTests
     {
         // A string in the signature would ask for them anyway.
         var image = Compile("public static int M(Named n, int a) { if (a < 0) throw new System.ArgumentException" + arguments + "; return a; }", "public sealed class Named { public string Text; }");
-        ProgramExtraction Extract(Func<string, long>? texts, bool throws) => ProgramExtractor.Extract(image, Token(image, "T", "M"), [], texts: texts, throws: throws);
+        ProgramExtraction Extract(Func<string, long>? texts, bool throws) => ProgramExtractor.Extract(image, TestImage.Method(image), [], texts: texts, throws: throws);
         Assert.AreEqual(described, Extract(IrText.Number, true).Image!.HasTexts);
         Assert.IsFalse(Extract(IrText.Number, false).Image!.HasTexts, "Without Spec.Throws the path has to be excluded anyway.");
         Assert.IsFalse(Extract(null, true).Image!.HasTexts);
@@ -2110,8 +2079,8 @@ public sealed class ProgramExtractorTests
     public void TextsAreNotDescribedWhereTheMethodWouldBeOutsideTheModelThen()
     {
         var image = Compile("static bool N(object o) => o == null; public static int M(Named n, int a) { if (a < 0) throw new System.ArgumentException(\"none\", n.Text); return N(n.Text) ? 1 : a; }", "public sealed class Named { public string Text; }");
-        var extraction = ProgramExtractor.Extract(image, Token(image, "T", "M"), [], texts: IrText.Number, throws: true);
-        Assert.IsNull(extraction.Unsupported);
+        var extraction = ProgramExtractor.Extract(image, TestImage.Method(image), [], texts: IrText.Number, throws: true);
+        Expect.Accepted(extraction.Unsupported);
         Assert.IsFalse(extraction.Image!.HasTexts, "A described string is no object of the program.");
     }
 
@@ -2126,7 +2095,7 @@ public sealed class ProgramExtractorTests
     public void ReadonlyFieldWithAConstantIsRead(string members)
     {
         var extraction = Texts(members, Types + "public static class Limits { public static readonly int Most = 9; public static readonly string Name = null; }");
-        Assert.IsNull(extraction.Unsupported);
+        Expect.Accepted(extraction.Unsupported);
         Assert.Contains(m => m.Token >> 24 == 0x04 && m.Parameters.Count == 0, extraction.Image!.Methods);
         Assert.DoesNotContain(i => i.Op == ProgramOp.Ldsfld, extraction.Image.Methods.SelectMany(m => m.Code.Instructions));
     }
@@ -2140,7 +2109,7 @@ public sealed class ProgramExtractorTests
     [DataRow("[System.ThreadStatic] static readonly int F = 7; public static int M(int a) => F;", DisplayName = "one for every thread")]
     [DataRow("public static int M(int a) => Late.F;", DisplayName = "with a static constructor in the source")]
     public void OtherStaticFieldStaysOutside(string members)
-        => StringAssert.Contains(Texts(members, Types + "public static class Late { public static readonly int F = 7; static Late() { } }").Unsupported, "::F; outside the profile is every static field but a readonly one");
+        => Expect.Refused("::F; outside the profile is every static field but a readonly one", Texts(members, Types + "public static class Late { public static readonly int F = 7; static Late() { } }").Unsupported);
 
     /* Objects in static fields (ADR-30) */
 
@@ -2166,7 +2135,7 @@ public sealed class ProgramExtractorTests
     private static ProgramExtraction Constants(string members, OptimizationLevel optimization)
     {
         var image = Compile(members, Kept, optimization);
-        return ProgramExtractor.Extract(image, Token(image, "T", "M"), [], texts: IrText.Number);
+        return ProgramExtractor.Extract(image, TestImage.Method(image), [], texts: IrText.Number);
     }
 
     /// <summary>What may stand next to a constant. None of it can throw or run code that reads the constant.</summary>
@@ -2190,7 +2159,7 @@ public sealed class ProgramExtractorTests
         foreach (var optimization in new[] { OptimizationLevel.Release, OptimizationLevel.Debug })
         {
             var extraction = Constants($"public static readonly int F = 7; {others} static readonly long After = -7; public static long M(int a) => F + After;", optimization);
-            Assert.IsNull(extraction.Unsupported);
+            Expect.Accepted(extraction.Unsupported);
             CollectionAssert.AreEqual(new[] { "0A1D2A", "121FF96A2A" }, extraction.Image!.Methods.Where(m => m.Token >> 24 == 0x04).OrderBy(m => m.Token).Select(m => Convert.ToHexString([.. m.Body])).ToArray(), string.Join(" ", extraction.Image.Methods.Select(m => Convert.ToHexString([.. m.Body]))));
             Assert.IsEmpty(extraction.Image.Statics);
         }
@@ -2257,7 +2226,7 @@ public sealed class ProgramExtractorTests
         foreach (var optimization in new[] { OptimizationLevel.Release, OptimizationLevel.Debug })
         {
             var extraction = Constants(members, optimization);
-            Assert.IsNull(extraction.Unsupported);
+            Expect.Accepted(extraction.Unsupported);
             var kept = extraction.Image!.Statics.Single();
             Assert.AreEqual<(int, string?)>((0, type), (kept.Method, extraction.Image.Classes.SingleOrDefault(c => c.Token == kept.Class)?.Name));
             var labels = new TokenLabels(extraction.Image);
@@ -2291,17 +2260,10 @@ public sealed class ProgramExtractorTests
     public void StaticConstructorInTheSourceIsReadToo(string members, string? reason)
     {
         var image = Compile("public static int M(int a) => S.F;", $"{Kept} public static class S {{ {members} }}");
-        StringAssert.Contains(ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported, ": its type has a static constructor in the source, or is not marked beforefieldinit.");
+        Expect.Refused(": its type has a static constructor in the source, or is not marked beforefieldinit.", ProgramExtractor.Extract(image, TestImage.Method(image), []).Unsupported);
         var marked = TestAssemblies.WithTypeFlag(image, "S", TypeAttributes.BeforeFieldInit);
-        var unsupported = ProgramExtractor.Extract(marked, Token(marked, "T", "M"), []).Unsupported;
-        if (reason is null)
-        {
-            Assert.IsNull(unsupported);
-        }
-        else
-        {
-            StringAssert.Contains(unsupported, reason);
-        }
+        var unsupported = ProgramExtractor.Extract(marked, TestImage.Method(marked), []).Unsupported;
+        Expect.Answer(reason, unsupported);
     }
 
     private const string Layouts = """
@@ -2331,7 +2293,7 @@ public sealed class ProgramExtractorTests
     private static string? Next(string field, string owner = "", string types = "", string constant = "public static readonly int F = 5;")
     {
         var image = Compile("public static int M(int a) => O.F;", $"{Layouts} {types} public {(owner.Length == 0 ? "class" : owner)} O {{ {constant} {field} }}");
-        return ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported;
+        return ProgramExtractor.Extract(image, TestImage.Method(image), []).Unsupported;
     }
 
     /// <summary>C# compiles types the runtime refuses to load. The first use of one throws, also next to a constant.</summary>
@@ -2380,14 +2342,7 @@ public sealed class ProgramExtractorTests
     public void TypeThatMayNotLoadSpoilsTheConstantsNextToIt(string field, string? reason)
     {
         var unsupported = Next(field);
-        if (reason is null)
-        {
-            Assert.IsNull(unsupported);
-        }
-        else
-        {
-            StringAssert.Contains(unsupported, reason);
-        }
+        Expect.Answer(reason, unsupported);
     }
 
     private const string Declared = """
@@ -2400,33 +2355,33 @@ public sealed class ProgramExtractorTests
 
     /// <summary>C# refuses to call a method marked for native callers, but only if the attribute is the one of .NET. The runtime throws for every one of that name.</summary>
     [TestMethod]
-    [DataRow("[UnmanagedCallersOnly(\"x\")] static int S() => 1; public static int M(int a) => S();", false, DisplayName = "a call")]
-    [DataRow("[UnmanagedCallersOnly(\"x\")] public static int M(int a) => a;", false, DisplayName = "the method itself")]
-    [DataRow("class C { public int V; [UnmanagedCallersOnly(\"x\")] public C() { V = 1; } } public static int M(int a) => new C().V;", false, DisplayName = "a constructor")]
-    [DataRow("public static int M(int a) { Func<int> f = [UnmanagedCallersOnly(\"x\")] () => 5; return f(); }", false, DisplayName = "a lambda")]
-    [DataRow("[UnmanagedCallersOnly(\"x\")] static int S() => 1; public static int M(int a) { Func<int> f = S; return f(); }", false, DisplayName = "a method group")]
-    [DataRow("class C { [UnmanagedCallersOnly(\"x\")] public C() { } } class O { public static readonly int F = 5; static readonly C G = new C(); } public static int M(int a) => O.F;", false, DisplayName = "a constructor in an initializer")]
-    [DataRow("[UnmanagedCallersOnly(\"x\")] static int S() => 1; public static int M(int a) => a;", true, DisplayName = "a method nobody calls")]
-    [DataRow("[Other.UnmanagedCallersOnly] static int S() => 1; public static int M(int a) => S();", true, DisplayName = "the name in another namespace")]
-    [DataRow("[Outside.UnmanagedCallersOnly] static int S() => 1; public static int M(int a) => S();", true, DisplayName = "the name in another class")]
-    [DataRow("class O { public static readonly int F = 5; static readonly Marked G = Marked.B; } public static int M(int a) => O.F;", false, DisplayName = "an enum marked as a ref struct")]
-    [DataRow("class O { public static readonly int F = 5; static Marked G; } public static int M(int a) => O.F;", false, DisplayName = "the same, never set")]
-    [DataRow("class O { public static readonly int F = 5; static readonly Marked[] G = null; } public static int M(int a) => O.F;", false, DisplayName = "an array of it")]
-    [DataRow("class O { public static readonly int F = 5; static readonly object G = new Dictionary<Marked, int>(); } public static int M(int a) => O.F;", false, DisplayName = "a dictionary of it")]
-    [DataRow("class O { public static readonly int F = 5; Marked G; } public static int M(int a) => O.F;", false, DisplayName = "in an object")]
-    [DataRow("[IsByRefLike(\"x\")] struct O { public static readonly int F = 5; static readonly O[] G = null; } public static int M(int a) => O.F;", false, DisplayName = "the type of the field in its own initializer")]
-    [DataRow("class O { public static readonly int F = 5; static Held? G; } public static int M(int a) => O.F;", false, DisplayName = "a marked struct in a struct of .NET")]
-    [DataRow("struct W { (Held, int) G; } class O { public static readonly int F = 5; W G; } public static int M(int a) => O.F;", false, DisplayName = "the same in a struct of an object")]
-    [DataRow("class O : List<Held> { public static readonly int F = 5; } public static int M(int a) => O.F;", false, DisplayName = "in the base class")]
-    [DataRow("class O : List<Free> { public static readonly int F = 5; static Free? G; } public static int M(int a) => O.F;", true, DisplayName = "structs without the mark")]
-    [DataRow("class O { public static readonly int F = 5; static readonly Plain G = Plain.B; static readonly Plain[] H = null; } public static int M(int a) => O.F;", true, DisplayName = "an enum marked in another namespace")]
-    public void AttributeThatTheRuntimeReadsCountsWhoeverDeclaresIt(string members, bool accepted)
+    [DataRow("[UnmanagedCallersOnly(\"x\")] static int S() => 1; public static int M(int a) => S();", "T::S is generic, synchronized or has another special form", DisplayName = "a call")]
+    [DataRow("[UnmanagedCallersOnly(\"x\")] public static int M(int a) => a;", "T::M is generic, synchronized or has another special form", DisplayName = "the method itself")]
+    [DataRow("class C { public int V; [UnmanagedCallersOnly(\"x\")] public C() { V = 1; } } public static int M(int a) => new C().V;", "T/C::.ctor is generic, synchronized or has another special form", DisplayName = "a constructor")]
+    [DataRow("public static int M(int a) { Func<int> f = [UnmanagedCallersOnly(\"x\")] () => 5; return f(); }", "T/<>c::<M>b__0_0 is generic, synchronized or has another special form", DisplayName = "a lambda")]
+    [DataRow("[UnmanagedCallersOnly(\"x\")] static int S() => 1; public static int M(int a) { Func<int> f = S; return f(); }", "T::S is generic, synchronized or has another special form", DisplayName = "a method group")]
+    [DataRow("class C { [UnmanagedCallersOnly(\"x\")] public C() { } } class O { public static readonly int F = 5; static readonly C G = new C(); } public static int M(int a) => O.F;", "create an object with T/C::.ctor, and T/C::.ctor does more than fill the new object", DisplayName = "a constructor in an initializer")]
+    [DataRow("[UnmanagedCallersOnly(\"x\")] static int S() => 1; public static int M(int a) => a;", null, DisplayName = "a method nobody calls")]
+    [DataRow("[Other.UnmanagedCallersOnly] static int S() => 1; public static int M(int a) => S();", null, DisplayName = "the name in another namespace")]
+    [DataRow("[Outside.UnmanagedCallersOnly] static int S() => 1; public static int M(int a) => S();", null, DisplayName = "the name in another class")]
+    [DataRow("class O { public static readonly int F = 5; static readonly Marked G = Marked.B; } public static int M(int a) => O.F;", "its type needs T/O, a type that may not load", DisplayName = "an enum marked as a ref struct")]
+    [DataRow("class O { public static readonly int F = 5; static Marked G; } public static int M(int a) => O.F;", "its type needs T/O, a type that may not load", DisplayName = "the same, never set")]
+    [DataRow("class O { public static readonly int F = 5; static readonly Marked[] G = null; } public static int M(int a) => O.F;", "use stsfld (IL offset 7)", DisplayName = "an array of it")]
+    [DataRow("class O { public static readonly int F = 5; static readonly object G = new Dictionary<Marked, int>(); } public static int M(int a) => O.F;", "use System.Collections.Generic.Dictionary`2::.ctor (IL offset 6)", DisplayName = "a dictionary of it")]
+    [DataRow("class O { public static readonly int F = 5; Marked G; } public static int M(int a) => O.F;", "its type needs T/O, a type that may not load", DisplayName = "in an object")]
+    [DataRow("[IsByRefLike(\"x\")] struct O { public static readonly int F = 5; static readonly O[] G = null; } public static int M(int a) => O.F;", "use stsfld (IL offset 7)", DisplayName = "the type of the field in its own initializer")]
+    [DataRow("class O { public static readonly int F = 5; static Held? G; } public static int M(int a) => O.F;", "its type needs Held, a type that may not load", DisplayName = "a marked struct in a struct of .NET")]
+    [DataRow("struct W { (Held, int) G; } class O { public static readonly int F = 5; W G; } public static int M(int a) => O.F;", "its type needs Held, a type that may not load", DisplayName = "the same in a struct of an object")]
+    [DataRow("class O : List<Held> { public static readonly int F = 5; } public static int M(int a) => O.F;", "its type needs Held, a type that may not load", DisplayName = "in the base class")]
+    [DataRow("class O : List<Free> { public static readonly int F = 5; static Free? G; } public static int M(int a) => O.F;", null, DisplayName = "structs without the mark")]
+    [DataRow("class O { public static readonly int F = 5; static readonly Plain G = Plain.B; static readonly Plain[] H = null; } public static int M(int a) => O.F;", null, DisplayName = "an enum marked in another namespace")]
+    public void AttributeThatTheRuntimeReadsCountsWhoeverDeclaresIt(string members, string? reason)
     {
         foreach (var optimization in new[] { OptimizationLevel.Release, OptimizationLevel.Debug })
         {
             var image = Compile(members, "using System; using System.Collections.Generic; using System.Runtime.InteropServices; using System.Runtime.CompilerServices;\n" + Declared, optimization);
-            var unsupported = ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported;
-            Assert.AreEqual(accepted, unsupported is null, unsupported);
+            var unsupported = ProgramExtractor.Extract(image, TestImage.Method(image), []).Unsupported;
+            Expect.Answer(reason, unsupported);
         }
     }
 
@@ -2435,30 +2390,30 @@ public sealed class ProgramExtractorTests
     public void RefStructMayHoldAConstant(string types)
     {
         var image = Compile("public static int M(int a) => O.F;", "using System;\n" + types);
-        Assert.IsNull(ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported);
+        Expect.Accepted(ProgramExtractor.Extract(image, TestImage.Method(image), []).Unsupported);
     }
 
     /// <summary>What a simple class is: the classes an initializer may create.</summary>
     [TestMethod]
-    [DataRow("public class C { public int A; public string S; public object O; public C Next; public D Other; public Level L; public int P { get; set; } public virtual int V() => 1; public C(int a) { A = a; } } public class D : E { public override int V() => 3; } public abstract class E { public abstract int V(); } public class F : E { public override int V() => 2; }", "new C(1)", true)]
-    [DataRow("public enum Level { Low } public static class Outer { public const int K = 3; public class In { } public delegate int Of(In a); }", "new Outer.In()", true, DisplayName = "nested")]
-    [DataRow("public class C : System.IDisposable { public void Dispose() { } }", "new C()", false, DisplayName = "an interface")]
-    [DataRow("public class C { void X<U>() { } }", "new C()", false, DisplayName = "a generic method")]
-    [DataRow("public class C { void X<U>() where U : IEquatable<int[,]> { } }", "new C()", false, DisplayName = "an array with two dimensions in a constraint")]
-    [DataRow("public class C { public List<int> L; }", "new C()", true, DisplayName = "a list in a field")]
-    [DataRow("public class C { public int[] A; public Action<C> B; public System.IDisposable D; }", "new C()", true, DisplayName = "an array and types of .NET in fields")]
-    [DataRow("public class C { public int[,] A; }", "new C()", false, DisplayName = "an array with two dimensions in a field")]
-    [DataRow("public class C { public int? A; }", "new C()", false, DisplayName = "a struct of .NET in a field")]
-    [DataRow("public class B { } [StructLayout(LayoutKind.Sequential)] public class C : B { }", "new C()", false, DisplayName = "a sequential class on an ordinary one")]
-    [DataRow("[StructLayout(LayoutKind.Sequential)] public class C { }", "new C()", false, DisplayName = "a sequential class")]
-    [DataRow("public record C(int A);", "new C(1)", false, DisplayName = "a record")]
-    [DataRow("[System.Runtime.InteropServices.WindowsRuntime.WindowsRuntimeImport] public class C { }", "new C()", false, DisplayName = "a type of the Windows Runtime")]
-    [DataRow("public class Outer { Mixed M; public enum In { A } }", "new List<Outer.In>()", false, DisplayName = "an enum in a class that does not load")]
-    public void InitializerCreatesOnlySimpleClasses(string types, string created, bool accepted)
+    [DataRow("public class C { public int A; public string S; public object O; public C Next; public D Other; public Level L; public int P { get; set; } public virtual int V() => 1; public C(int a) { A = a; } } public class D : E { public override int V() => 3; } public abstract class E { public abstract int V(); } public class F : E { public override int V() => 2; }", "new C(1)", null)]
+    [DataRow("public enum Level { Low } public static class Outer { public const int K = 3; public class In { } public delegate int Of(In a); }", "new Outer.In()", null, DisplayName = "nested")]
+    [DataRow("public class C : System.IDisposable { public void Dispose() { } }", "new C()", "create an object with C::.ctor, which needs C, a type that is not simple", DisplayName = "an interface")]
+    [DataRow("public class C { void X<U>() { } }", "new C()", "create an object with C::.ctor, which needs C, a type that is not simple", DisplayName = "a generic method")]
+    [DataRow("public class C { void X<U>() where U : IEquatable<int[,]> { } }", "new C()", "create an object with C::.ctor, which needs C, a type that is not simple", DisplayName = "an array with two dimensions in a constraint")]
+    [DataRow("public class C { public List<int> L; }", "new C()", null, DisplayName = "a list in a field")]
+    [DataRow("public class C { public int[] A; public Action<C> B; public System.IDisposable D; }", "new C()", null, DisplayName = "an array and types of .NET in fields")]
+    [DataRow("public class C { public int[,] A; }", "new C()", "create an object with C::.ctor, which needs a type that is not simple", DisplayName = "an array with two dimensions in a field")]
+    [DataRow("public class C { public int? A; }", "new C()", "create an object with C::.ctor, which needs a type that is not simple", DisplayName = "a struct of .NET in a field")]
+    [DataRow("public class B { } [StructLayout(LayoutKind.Sequential)] public class C : B { }", "new C()", "create an object with C::.ctor, which needs C, a type that is not simple", DisplayName = "a sequential class on an ordinary one")]
+    [DataRow("[StructLayout(LayoutKind.Sequential)] public class C { }", "new C()", "create an object with C::.ctor, which needs C, a type that is not simple", DisplayName = "a sequential class")]
+    [DataRow("public record C(int A);", "new C(1)", "create an object with C::.ctor, which needs C, a type that is not simple", DisplayName = "a record")]
+    [DataRow("[System.Runtime.InteropServices.WindowsRuntime.WindowsRuntimeImport] public class C { }", "new C()", "create an object with C::.ctor, which needs C, a type that is not simple", DisplayName = "a type of the Windows Runtime")]
+    [DataRow("public class Outer { Mixed M; public enum In { A } }", "new List<Outer.In>()", "use System.Collections.Generic.List`1::.ctor (IL offset 6)", DisplayName = "an enum in a class that does not load")]
+    public void InitializerCreatesOnlySimpleClasses(string types, string created, string? reason)
     {
         const string attribute = "namespace System.Runtime.InteropServices.WindowsRuntime { class WindowsRuntimeImportAttribute : Attribute { } }";
         var unsupported = Next($"static readonly object G = {created};", types: types.Replace("public Level L;", "public Outer2.Level L;", StringComparison.Ordinal) + " public static class Outer2 { public enum Level { Low } } " + attribute);
-        Assert.AreEqual(accepted, unsupported is null, unsupported);
+        Expect.Answer(reason, unsupported);
     }
 
     /// <summary>The type with the fields may be any other one, as long as nothing speaks against it.</summary>
@@ -2469,40 +2424,33 @@ public sealed class ProgramExtractorTests
     [DataRow("[StructLayout(LayoutKind.Sequential, Size = 64)] class O { %; }", null, DisplayName = "sequential")]
     [DataRow("struct O { %; public O(int a) { } static O P; static O? Q; }", null, DisplayName = "a struct that holds itself")]
     [DataRow("static class O { %; static void X<U, V>() where U : Pair2, IEquatable<U> where V : U { } }", null, DisplayName = "constraints")]
-    [DataRow("class O : Under { %; }", "OfMixed")]
-    [DataRow("class O : OfHuge { %; }", "OfHuge")]
-    [DataRow("class O { %; OfS4 A; static S4 B; }", "S4")]
-    [DataRow("class O { %; static Many B; }", "Many")]
-    [DataRow("class O { %; Locked B; }", "Locked")]
-    [DataRow("class O { %; static void X<U>() where U : Shared { } }", "Shared")]
-    [DataRow("class O : Wide1 { %; public override Shared X() => null; }", "Shared")]
-    [DataRow("class O : Result { %; public override Action<object> Go() => null; }", "OfMixed")]
-    [DataRow("class O { %; [MethodImpl(MethodCodeType = MethodCodeType.Runtime)] extern void X(); }", "O")]
-    [DataRow("class O { %; [MethodImpl(MethodImplOptions.InternalCall)] static extern void X<U>(); }", "O")]
-    [DataRow("[StructLayout(LayoutKind.Sequential)] class O : Pair2 { %; }", "O")]
-    [DataRow("class O : I<A<int>> { %; }", "a generic type of the assembly")]
-    [DataRow("class O { %; void X<U>() where U : IEquatable<int[,]> { } }", "O")]
+    [DataRow("class O : Under { %; }", "OfMixed, a type that may not load")]
+    [DataRow("class O : OfHuge { %; }", "OfHuge, a type that may not load")]
+    [DataRow("class O { %; OfS4 A; static S4 B; }", "S4, a type that may not load")]
+    [DataRow("class O { %; static Many B; }", "Many, a type that may not load")]
+    [DataRow("class O { %; Locked B; }", "Locked, a type that may not load")]
+    [DataRow("class O { %; static void X<U>() where U : Shared { } }", "Shared, a type that may not load")]
+    [DataRow("class O : Wide1 { %; public override Shared X() => null; }", "Shared, a type that may not load")]
+    [DataRow("class O : Result { %; public override Action<object> Go() => null; }", "OfMixed, a type that may not load")]
+    [DataRow("class O { %; [MethodImpl(MethodCodeType = MethodCodeType.Runtime)] extern void X(); }", "O, a type that may not load")]
+    [DataRow("class O { %; [MethodImpl(MethodImplOptions.InternalCall)] static extern void X<U>(); }", "O, a type that may not load")]
+    [DataRow("[StructLayout(LayoutKind.Sequential)] class O : Pair2 { %; }", "O, a type that may not load")]
+    [DataRow("class O : I<A<int>> { %; }", "a generic type of the assembly, which may not load")]
+    [DataRow("class O { %; void X<U>() where U : IEquatable<int[,]> { } }", "O, a type that may not load")]
     public void OwnerOfAConstantIsCheckedAsFarAsItGoes(string owner, string? reason)
     {
         var image = Compile("public static int M(int a) => O.F;", $"{Layouts} {(owner[0] == '[' ? owner[..(owner.IndexOf(']', StringComparison.Ordinal) + 1)] + " public" + owner[(owner.IndexOf(']', StringComparison.Ordinal) + 1)..] : "public " + owner).Replace("%;", "public static readonly int F = 5;", StringComparison.Ordinal)}");
-        var unsupported = ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported;
-        if (reason is null)
-        {
-            Assert.IsNull(unsupported);
-        }
-        else
-        {
-            StringAssert.Contains(unsupported, "its type needs " + reason);
-        }
+        var unsupported = ProgramExtractor.Extract(image, TestImage.Method(image), []).Unsupported;
+        Expect.Answer(reason is null ? null : "its type needs " + reason, unsupported);
     }
 
     [TestMethod]
     public void OwnerThatMayNotLoadIsRefused()
     {
-        StringAssert.Contains(Next("[FieldOffset(0)] public object A; [FieldOffset(0)] public int B;", "partial class",
-            "[StructLayout(LayoutKind.Explicit)] public partial class O { }"), "its type needs O, a type that may not load");
-        Assert.IsNull(Next("public object A; public int B;"));
-        Assert.IsNull(Next("public O(int a) { }", "struct"), "Neighbouring case: a struct.");
+        Expect.Refused("its type needs O, a type that may not load", Next("[FieldOffset(0)] public object A; [FieldOffset(0)] public int B;", "partial class",
+            "[StructLayout(LayoutKind.Explicit)] public partial class O { }"));
+        Expect.Accepted(Next("public object A; public int B;"));
+        Expect.Accepted(Next("public O(int a) { }", "struct"), "Neighbouring case: a struct.");
     }
 
     /// <summary>The runtime knows both attributes by their names, also when the assembly declares them itself.</summary>
@@ -2516,14 +2464,7 @@ public sealed class ProgramExtractorTests
     public void AttributeCountsByItsName(string types, string constant, string? reason)
     {
         var unsupported = Next("", "class", types, constant);
-        if (reason is null)
-        {
-            Assert.IsNull(unsupported);
-        }
-        else
-        {
-            StringAssert.Contains(unsupported, reason);
-        }
+        Expect.Answer(reason, unsupported);
     }
 
     private const string StoredOtherwise = "outside the profile is every static field but a readonly one with a constant or a new object: not exactly one instruction of the assembly stores to it, or something can take its address.";
@@ -2544,9 +2485,9 @@ public sealed class ProgramExtractorTests
         {
             var type = field.Split(' ')[0];
             var image = Compile($"public static {type} M(int a) => O.F; {method}", $"{Types} public class Kept {{ }} public class O {{ public static readonly {field}; }}");
-            Assert.IsNull(Unsupported(image, "M"), "Neighbouring case: the method names another field.");
+            Expect.Accepted(TestAssemblies.Refusal(image, [], texts: IrText.Number), "Neighbouring case: the method names another field.");
 
-            var unsupported = Unsupported(TestAssemblies.WithInstruction(image, Token(image, "T", "P"), code, code, Field(image, "O", "F")), "M");
+            var unsupported = TestAssemblies.Refusal(TestAssemblies.WithInstruction(image, TestImage.Method(image, "P"), code, code, TestImage.Field(image, "F", "O")), [], texts: IrText.Number);
             Assert.AreEqual(accepted ? null : "T::M uses the static field O::F; " + StoredOtherwise, unsupported, field);
         }
     }
@@ -2571,7 +2512,7 @@ public sealed class ProgramExtractorTests
     {
         foreach (var library in new[] { "Facade", "Extract" })
         {
-            Assert.AreEqual(refused ? $"T::M uses the static field {type.Replace("O.", "O/", StringComparison.Ordinal)}::F; {StoredOtherwise}" : null, Unsupported(Forwarded(statement, type, library), "M"), library);
+            Assert.AreEqual(refused ? $"T::M uses the static field {type.Replace("O.", "O/", StringComparison.Ordinal)}::F; {StoredOtherwise}" : null, TestAssemblies.Refusal(Forwarded(statement, type, library), [], texts: IrText.Number), library);
         }
     }
 
@@ -2586,11 +2527,11 @@ public sealed class ProgramExtractorTests
         byte[] Image(string type)
         {
             var image = Forwarded($"Lib::Its.{type}.F = 9;", "Its.O", "Facade");
-            return TestAssemblies.WithInstruction(image, Token(image, "T", "P"), ILOpCode.Stsfld, to);
+            return TestAssemblies.WithInstruction(image, TestImage.Method(image, "P"), ILOpCode.Stsfld, to);
         }
 
-        Assert.AreEqual("T::M uses the static field Its.O::F; " + StoredOtherwise, Unsupported(Image("O"), "M"));
-        Assert.IsNull(Unsupported(Image("P"), "M"), "Neighbouring case: a field of another type.");
+        Assert.AreEqual("T::M uses the static field Its.O::F; " + StoredOtherwise, TestAssemblies.Refusal(Image("O"), [], texts: IrText.Number));
+        Expect.Accepted(TestAssemblies.Refusal(Image("P"), [], texts: IrText.Number), "Neighbouring case: a field of another type.");
     }
 
     /// <summary>Behind a reference can also stand a type of the assembly itself or a specification of one that is not generic. What it means is not looked at.</summary>
@@ -2598,7 +2539,7 @@ public sealed class ProgramExtractorTests
     public void ReferenceWithAnotherParentIsAStore()
     {
         var image = Forwarded("Its.Cube<int>.F = new int[a, a].Length;", "Its.O", "Facade");
-        Assert.IsNull(Unsupported(image, "M"), "Neighbouring case: the parent is a generic type.");
+        Expect.Accepted(TestAssemblies.Refusal(image, [], texts: IrText.Number), "Neighbouring case: the parent is a generic type.");
 
         using var pe = new PEReader(new MemoryStream(image, writable: false));
         var md = pe.GetMetadataReader();
@@ -2607,7 +2548,7 @@ public sealed class ProgramExtractorTests
             .Single(t => md.GetBlobReader(md.GetTypeSpecification(t).Signature).ReadSignatureTypeCode() == SignatureTypeCode.Array);
         foreach (var parent in new EntityHandle[] { type, array })
         {
-            Assert.AreEqual("T::M uses the static field Its.O::F; " + StoredOtherwise, Unsupported(TestAssemblies.WithParent(image, "F", parent), "M"));
+            Assert.AreEqual("T::M uses the static field Its.O::F; " + StoredOtherwise, TestAssemblies.Refusal(TestAssemblies.WithParent(image, "F", parent), [], texts: IrText.Number));
         }
     }
 
@@ -2618,10 +2559,10 @@ public sealed class ProgramExtractorTests
     public void CacheOfALambdaThatAnotherMethodCanWriteIsRefused(string field)
     {
         var image = Compile("public static int M(int a) { Func<int, int> f = x => x + 1; return f(a); } static void P(Cell c) { c.Next = null; }", Types);
-        Assert.IsNull(Unsupported(image, "M"), "Neighbouring case: the method writes a field of an object.");
+        Expect.Accepted(TestAssemblies.Refusal(image, [], texts: IrText.Number), "Neighbouring case: the method writes a field of an object.");
         Assert.AreEqual($"T::M uses the static field T/<>c::{field}; outside the profile is every static field but a readonly one with a constant or a new object: "
             + (field == "<>9" ? "not exactly one instruction of the assembly stores to it, or something can take its address." : "it is not readonly."),
-            Unsupported(TestAssemblies.WithInstruction(image, Token(image, "T", "P"), ILOpCode.Stfld, ILOpCode.Stfld, Field(image, "<>c", field)), "M"));
+            TestAssemblies.Refusal(TestAssemblies.WithInstruction(image, TestImage.Method(image, "P"), ILOpCode.Stfld, ILOpCode.Stfld, TestImage.Field(image, field, "<>c")), [], texts: IrText.Number));
     }
 
     /// <summary>
@@ -2641,13 +2582,13 @@ public sealed class ProgramExtractorTests
         {
             var written = "public static " + string.Format(System.Globalization.CultureInfo.InvariantCulture, method, name);
             var image = Compile(name == "M" ? written : $"public static int M({(type == "Point" ? type : "int")} a) => P(a); {written}", types);
-            Assert.IsNull(Unsupported(image, "M"), "Neighbouring case: every object has the field.");
+            Expect.Accepted(TestAssemblies.Refusal(image, [], texts: IrText.Number), "Neighbouring case: every object has the field.");
 
             // The instruction the row is about is really there.
-            var token = Field(image, type, field);
-            _ = TestAssemblies.WithInstruction(image, Token(image, "T", name), code, code, token);
+            var token = TestImage.Field(image, field, type);
+            _ = TestAssemblies.WithInstruction(image, TestImage.Method(image, name), code, code, token);
             Assert.AreEqual($"T::{name} uses the static field {type}::{field} as a field of an object; that is outside the profile.",
-                Unsupported(TestAssemblies.WithFieldFlag(image, token, FieldAttributes.Static), "M"));
+                TestAssemblies.Refusal(TestAssemblies.WithFieldFlag(image, token, FieldAttributes.Static), [], texts: IrText.Number));
         }
     }
 
@@ -2663,8 +2604,8 @@ public sealed class ProgramExtractorTests
     public void FieldOfAnObjectIsNoStaticField(string method, string type, string field, string refused)
     {
         var image = Compile(method, Types + $"public class O {{ public static readonly int F = 5; {(method.Contains("O.F", StringComparison.Ordinal) ? "static readonly Func<int, int> G = x => x + 1;" : "")} }}");
-        Assert.IsNull(Unsupported(image, "M"), "Neighbouring case: a static field.");
-        Assert.AreEqual(refused, Unsupported(TestAssemblies.WithFieldFlag(image, Field(image, type, field), FieldAttributes.Static), "M"));
+        Expect.Accepted(TestAssemblies.Refusal(image, [], texts: IrText.Number), "Neighbouring case: a static field.");
+        Assert.AreEqual(refused, TestAssemblies.Refusal(TestAssemblies.WithFieldFlag(image, TestImage.Field(image, field, type), FieldAttributes.Static), [], texts: IrText.Number));
     }
 
     /// <summary>An assembly with the type <paramref name="type"/> and its field F, whose other method uses a library that has the type as well.</summary>
@@ -2683,115 +2624,100 @@ public sealed class ProgramExtractorTests
             """, references: lib);
     }
 
-    /// <param name="libraries">What lies next to the DLL.</param>
-    private static string? Unsupported(byte[] image, string method, params byte[][] libraries)
-    {
-        using var directory = TestAssemblies.Beside(libraries);
-        return ProgramExtractor.Extract(image, Token(image, "T", method), [], texts: IrText.Number, beside: directory.Path).Unsupported;
-    }
-
-    private static int Field(byte[] image, string type, string field)
-    {
-        using var pe = new PEReader(new MemoryStream(image, writable: false));
-        var md = pe.GetMetadataReader();
-        return MetadataTokens.GetToken(md.TypeDefinitions.Select(md.GetTypeDefinition).Single(t => md.GetString(t.Name) == type)
-            .GetFields().Single(f => md.GetString(md.GetFieldDefinition(f).Name) == field));
-    }
-
     /// <summary>What a library declares is in another file; only its enums are read there.</summary>
     [TestMethod]
-    [DataRow("static Lib.Bad G;")]
-    [DataRow("static readonly object G = new Holds(); class Holds { Lib.Bad B; }")]
-    [DataRow("static readonly object G = new Child(); class Child : Lib.Base { }")]
-    [DataRow("static readonly object G = new Has(); class Has : Lib.IBase { }")]
-    [DataRow("static readonly object G = new Takes(null); class Takes { public Takes(Lib.Base b) { } }")]
-    [DataRow("static readonly List<Lib.Base> G = new();")]
-    [DataRow("static readonly Lib.Base G = null;")]
-    [DataRow("static readonly Func<Lib.Bad> G = () => default;")]
-    [DataRow("static readonly object G = new Asks(); class Asks { void X<U>() where U : Lib.Base { } }")]
-    [DataRow("static readonly object G = new Names(); class Names { Lib.Base B; }", DisplayName = "a field that nobody writes")]
-    [DataRow("static readonly Lib.Tone G = Lib.Tone.High; static Lib.Base B; static Lib.Tone C;", true, DisplayName = "a constant of an enum, and a field that nobody writes")]
-    [DataRow("static readonly List<Lib.Tone> G = new();", DisplayName = "a list of an enum, with a type around it that is not known")]
-    public void TypeOfALibraryIsNotKnownToLoad(string field, bool accepted = false)
+    [DataRow("static Lib.Bad G;", "its type needs a type of a library outside of .NET, which may not load")]
+    [DataRow("static readonly object G = new Holds(); class Holds { Lib.Bad B; }", "create an object with O/Holds::.ctor, which needs a type that is not simple")]
+    [DataRow("static readonly object G = new Child(); class Child : Lib.Base { }", "create an object with O/Child::.ctor, which needs O/Child, a type that is not simple")]
+    [DataRow("static readonly object G = new Has(); class Has : Lib.IBase { }", "create an object with O/Has::.ctor, which needs O/Has, a type that is not simple")]
+    [DataRow("static readonly object G = new Takes(null); class Takes { public Takes(Lib.Base b) { } }", "create an object with O/Takes::.ctor, and O/Takes::.ctor needs a type that is not simple")]
+    [DataRow("static readonly List<Lib.Base> G = new();", "use System.Collections.Generic.List`1::.ctor (IL offset 6)")]
+    [DataRow("static readonly Lib.Base G = null;", "use stsfld (IL offset 7)")]
+    [DataRow("static readonly Func<Lib.Bad> G = () => default;", "use O/<>c::<>9 before it has its value (IL offset 6)")]
+    [DataRow("static readonly object G = new Asks(); class Asks { void X<U>() where U : Lib.Base { } }", "create an object with O/Asks::.ctor, which needs O/Asks, a type that is not simple")]
+    [DataRow("static readonly object G = new Names(); class Names { Lib.Base B; }", "create an object with O/Names::.ctor, which needs a type that is not simple", DisplayName = "a field that nobody writes")]
+    [DataRow("static readonly Lib.Tone G = Lib.Tone.High; static Lib.Base B; static Lib.Tone C;", null, DisplayName = "a constant of an enum, and a field that nobody writes")]
+    [DataRow("static readonly List<Lib.Tone> G = new();", "use System.Collections.Generic.List`1::.ctor (IL offset 6)", DisplayName = "a list of an enum, with a type around it that is not known")]
+    public void TypeOfALibraryIsNotKnownToLoad(string field, string? reason)
     {
         var library = TestAssemblies.Compile("Lib", "namespace Lib { public class Base { } public interface IBase { } public struct Bad { public int V; } public enum Tone { Low, High } }");
         var image = TestAssemblies.Compile("App", $"using System; using System.Collections.Generic; public static class T {{ public static int M(int a) => O.F; }} public class O {{ public static readonly int F = 5; {field} }}", references: library);
         using var directory = TestAssemblies.Beside(library);
-        var unsupported = ProgramExtractor.Extract(image, Token(image, "T", "M"), [], new Dictionary<string, ProgramKind> { ["Lib.Tone"] = ProgramKind.Int32 }, beside: directory.Path).Unsupported;
-        Assert.AreEqual(accepted, unsupported is null, unsupported);
+        var unsupported = ProgramExtractor.Extract(image, TestImage.Method(image), [], new Dictionary<string, ProgramKind> { ["Lib.Tone"] = ProgramKind.Int32 }, beside: directory.Path).Unsupported;
+        Expect.Answer(reason, unsupported);
     }
 
     [TestMethod]
-    [DataRow(100, true)]
-    [DataRow(101, false)]
-    public void TypeArgumentsStandInEachOtherOnlySoDeep(int depth, bool accepted)
+    [DataRow(100, null)]
+    [DataRow(101, "use stsfld (IL offset 7)")]
+    public void TypeArgumentsStandInEachOtherOnlySoDeep(int depth, string? reason)
     {
         var unsupported = Next($"static readonly {string.Concat(Enumerable.Repeat("List<", depth))}int{new string('>', depth)} G = null;");
-        Assert.AreEqual(accepted, unsupported is null, unsupported);
+        Expect.Answer(reason, unsupported);
     }
 
     /// <summary>What a struct of .NET takes is not known here; it counts as 128 bytes, and 64 more for its place.</summary>
     [TestMethod]
-    [DataRow(166, true)]
-    [DataRow(167, false)]
-    public void StructsOfTheFrameworkCountAsLarge(int fields, bool accepted)
+    [DataRow(166, null)]
+    [DataRow(167, "its type needs Wide2, a type that may not load")]
+    public void StructsOfTheFrameworkCountAsLarge(int fields, string? reason)
     {
         var unsupported = Next("static Wide2 G;", types: $"public struct Wide2 {{ {string.Concat(Enumerable.Range(0, fields).Select(i => $"System.Text.Rune R{i};"))} }}");
-        Assert.AreEqual(accepted, unsupported is null, unsupported);
+        Expect.Answer(reason, unsupported);
     }
 
     [TestMethod]
-    [DataRow(100, 1, true)]
-    [DataRow(101, 1, false)]
-    [DataRow(1, 6000, true)]
-    [DataRow(1, 7000, false, DisplayName = "21 000 instructions")]
-    public void CodeBeyondTheLimitsOfTheRuntimeIsRefused(int parameters, int objects, bool accepted)
+    [DataRow(100, 1, null)]
+    [DataRow(101, 1, "create an object with Much::.ctor, and Much::.ctor does more than fill the new object")]
+    [DataRow(1, 6000, null)]
+    [DataRow(1, 7000, "use jumps, protected regions, local variables or a special form", DisplayName = "21 000 instructions")]
+    public void CodeBeyondTheLimitsOfTheRuntimeIsRefused(int parameters, int objects, string? reason)
     {
         var arguments = string.Join(", ", Enumerable.Repeat("1", parameters));
         var unsupported = Next(string.Concat(Enumerable.Range(0, objects).Select(i => $"static readonly object G{i} = new Much({arguments});")),
             types: $"public class Much {{ public Much({string.Join(", ", Enumerable.Range(0, parameters).Select(i => "int p" + i))}) {{ }} }}");
-        Assert.AreEqual(accepted, unsupported is null, unsupported);
+        Expect.Answer(reason, unsupported);
     }
 
     /// <summary>The runtime takes only so many members, and a long chain of base classes ends its process.</summary>
     [TestMethod]
-    [DataRow(1, 99, true)]
-    [DataRow(1, 100, false, DisplayName = "101 classes in a row")]
-    [DataRow(4000, 1, true)]
-    [DataRow(4000, 2, false, DisplayName = "12 000 fields in three classes")]
-    public void TypeWithMoreThanACompilerIsMeantForIsRefused(int fields, int bases, bool accepted)
+    [DataRow(1, 99, null)]
+    [DataRow(1, 100, "create an object with C100::.ctor, which needs C0, a type that is not simple", DisplayName = "101 classes in a row")]
+    [DataRow(4000, 1, null)]
+    [DataRow(4000, 2, "create an object with C2::.ctor, which needs C0, a type that is not simple", DisplayName = "12 000 fields in three classes")]
+    public void TypeWithMoreThanACompilerIsMeantForIsRefused(int fields, int bases, string? reason)
     {
         var body = string.Concat(Enumerable.Range(0, fields).Select(i => $"static int V{i};"));
         var chain = string.Join("\n", Enumerable.Range(0, bases + 1).Select(i => $"public class C{i} {(i == 0 ? "" : ": C" + (i - 1))} {{ {body} }}"));
         var unsupported = Next($"static readonly object G = new C{bases}();", types: chain);
-        Assert.AreEqual(accepted, unsupported is null, unsupported);
+        Expect.Answer(reason, unsupported);
     }
 
     /// <summary>All lambdas without captured variables of a class stand in one class of the compiler; one can keep it from loading.</summary>
     [TestMethod]
-    [DataRow("MethodImplOptions.InternalCall", false)]
-    [DataRow("MethodImplOptions.Unmanaged", false)]
-    [DataRow("MethodImplOptions.NoInlining", true)]
-    public void AnotherLambdaCanSpoilTheClassOfALambda(string option, bool accepted)
+    [DataRow("MethodImplOptions.InternalCall", "it is not readonly")]
+    [DataRow("MethodImplOptions.Unmanaged", "it is not readonly")]
+    [DataRow("MethodImplOptions.NoInlining", null)]
+    public void AnotherLambdaCanSpoilTheClassOfALambda(string option, string? reason)
     {
         var image = Compile($"public static int M(int a) {{ Func<int, int> f = x => x + 1; return f(a); }} static object Z() {{ Func<int> g = [MethodImpl({option})] () => 7; return g; }}", Layouts);
-        var unsupported = ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported;
-        Assert.AreEqual(accepted, unsupported is null, unsupported);
+        var unsupported = ProgramExtractor.Extract(image, TestImage.Method(image), []).Unsupported;
+        Expect.Answer(reason, unsupported);
     }
 
     /// <summary>.NET hands out the fields in which C# keeps delegates as well; their names are known.</summary>
     [TestMethod]
-    [DataRow("Name = \"<>9__0_0\"", "UnsafeAccessorKind.StaticField", false)]
-    [DataRow("Name = \"<>9\"", "UnsafeAccessorKind.StaticField", false, DisplayName = "the object of the lambdas")]
-    [DataRow("Name = \".cctor\"", "UnsafeAccessorKind.StaticMethod", false, DisplayName = "the static constructor")]
-    [DataRow("Name = \"Other\"", "UnsafeAccessorKind.StaticField", false, DisplayName = "another static field")]
-    [DataRow("Name = \"<>9__0_0\\0x\"", "UnsafeAccessorKind.StaticField", false, DisplayName = "a name that the runtime reads only in part")]
-    [DataRow("Name = \"_target\"", "UnsafeAccessorKind.Field", true, DisplayName = "a field of an object")]
-    public void CacheOfADelegateThatAnAccessorReachesIsRefused(string name, string kind, bool accepted)
+    [DataRow("Name = \"<>9__0_0\"", "UnsafeAccessorKind.StaticField", "it is not readonly")]
+    [DataRow("Name = \"<>9\"", "UnsafeAccessorKind.StaticField", "it is not readonly", DisplayName = "the object of the lambdas")]
+    [DataRow("Name = \".cctor\"", "UnsafeAccessorKind.StaticMethod", "it is not readonly", DisplayName = "the static constructor")]
+    [DataRow("Name = \"Other\"", "UnsafeAccessorKind.StaticField", "it is not readonly", DisplayName = "another static field")]
+    [DataRow("Name = \"<>9__0_0\\0x\"", "UnsafeAccessorKind.StaticField", "it is not readonly", DisplayName = "a name that the runtime reads only in part")]
+    [DataRow("Name = \"_target\"", "UnsafeAccessorKind.Field", null, DisplayName = "a field of an object")]
+    public void CacheOfADelegateThatAnAccessorReachesIsRefused(string name, string kind, string? reason)
     {
         var image = Compile($"public static int M(int a) {{ Func<int, int> f = x => x + 1; return f(a); }} [UnsafeAccessor({kind}, {name})] extern static ref Func<int, int> A([UnsafeAccessorType(\"T+<>c\")] object o);", Layouts);
-        var unsupported = ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported;
-        Assert.AreEqual(accepted, unsupported is null, unsupported);
+        var unsupported = ProgramExtractor.Extract(image, TestImage.Method(image), []).Unsupported;
+        Expect.Answer(reason, unsupported);
     }
 
     /* Types that do not load (ADR-30, issue 130) */
@@ -2801,77 +2727,76 @@ public sealed class ProgramExtractorTests
     /// among others, as in the rule that was proven although it is false.
     /// </summary>
     [TestMethod]
-    [DataRow("class H { public Mixed V; public int N; } static int R() => new H().N;", false, "H", DisplayName = "a struct in a new object")]
-    [DataRow("class H { public Pair V; public int N; } static int R() => new H().N;", true, null, DisplayName = "the same with a struct that loads")]
-    [DataRow("class H : OfMixed { public int N; } static int R() => new H().N;", false, "OfMixed", DisplayName = "in the base class")]
-    [DataRow("static int R() { Mixed m = default; return m.I; }", false, "Mixed", DisplayName = "a variable")]
-    [DataRow("static int S(Mixed m) => m.I; static int R() => S(default);", false, "Mixed", DisplayName = "a parameter")]
-    [DataRow("static Mixed S() => default; static int R() => S().I;", false, "Mixed", DisplayName = "a result")]
-    [DataRow("class H { public static Mixed V; public static int N() => 0; } static int R() => H.N();", false, "Mixed", DisplayName = "a static field of the class with the method")]
-    [DataRow("class H { public static void X<U>() where U : Shared { } public static int N() => 0; } static int R() => H.N();", false, "Shared", DisplayName = "a constraint in the class with the method")]
-    [DataRow("class H { [MethodImpl(MethodImplOptions.InternalCall)] static extern void X<U>(); public static int N() => 0; } static int R() => H.N();", false, "H", DisplayName = "a generic method of the runtime beside it")]
-    [DataRow("class H : Wide1 { public override Shared X() => null; public int N; } static int R() => new H().N;", false, "Shared", DisplayName = "a covariant result")]
-    [DataRow("class H : Wide1 { public override Pair2 X() => null; public int N; } static int R() => new H().N;", true, null, DisplayName = "one that loads")]
-    [DataRow("[StructLayout(LayoutKind.Sequential)] class H : Pair2 { public int N; } static int R() => new H().N;", false, "H", DisplayName = "a sequential class on an ordinary one")]
-    [DataRow("class H { public Huge A, B, C; public int N; } static int R() => new H().N;", false, "H", DisplayName = "a size of a gigabyte")]
-    [DataRow("class H { public Many A; public int N; } static int R() => new H().N;", false, "H", DisplayName = "an inline array")]
-    [DataRow("class H { public Locked A; public int N; } static int R() => new H().N;", false, "Locked", DisplayName = "a synchronized method in a struct")]
-    [DataRow("class H { public class In { public int N; } Mixed M; } static int R() => new H.In().N;", false, "H", DisplayName = "the class around the class")]
-    [DataRow("class H : I<A<int>> { public int N; } static int R() => new H().N;", false, "A`1", DisplayName = "an endless generic interface")]
-    [DataRow("static int R() => new Shared[3].Length - 3;", false, "Shared", DisplayName = "a new array of a class")]
-    [DataRow("static int R() => new Pair2[3].Length - 3;", true, null, DisplayName = "one of a class that loads")]
-    [DataRow("static int R() => Array.Empty<Shared>().Length;", false, "Shared", DisplayName = "an empty array of a class")]
-    [DataRow("static int R() => Array.Empty<Pair2>().Length;", true, null, DisplayName = "an empty one of a class that loads")]
-    [DataRow("struct Q<X> { public X A, B, C, D; } static int R() => Array.Empty<Q<Q<Q<Q<Q<Q<Q<Q<int>>>>>>>>[]>().Length;", false, "large", DisplayName = "an array of a generic struct in itself")]
-    [DataRow("[InlineArray(12)] struct Q<X> { X v; } class H { Q<Q<Q<Q<Q<Q<Q<Q<int>>>>>>>> V; public int N; } static int R() => new H().N;", false, "H", DisplayName = "a field with a generic inline array in itself")]
-    [DataRow("struct Q<X> { public X A, B, C, D, E, F, G, H; } static int S(Q<Q<Q<Q<int>>>> a, Q<Q<Q<Q<int>>>> b, Q<Q<Q<Q<int>>>> c, Q<Q<Q<Q<int>>>> d, Q<Q<Q<Q<int>>>> e) => 0; static int R() => S(default, default, default, default, default);", false, "large", DisplayName = "arguments of a generic struct in itself")]
-    [DataRow("struct Q<X> { public X A, B; } class H { Q<Q<Q<int>>> V; public int N; } static int R() => new H().N;", true, null, DisplayName = "a small generic struct in itself")]
-    [DataRow("static int R() { object o = null; return o is Shared ? 1 : 0; }", false, "Shared", DisplayName = "a test for a class")]
-    [DataRow("static int R() { Func<int> f = () => { Mixed m = default; return m.I; }; return f(); }", false, "Mixed", DisplayName = "a variable of a lambda")]
-    [DataRow("class H { public Shared S; public List<Mixed> L; public int N; } static int R() => new H().N;", true, null, DisplayName = "classes in fields that nobody touches")]
-    [DataRow("class B<X> : IEquatable<B<X>> { public X V; public B<X> Next; public bool Equals(B<X> o) => true; } struct P<X> { public X V; public X W; } class H : IEquatable<B<int>> { public P<long> Q; public B<int> C; public int[,] A; public int N; public bool Equals(B<int> o) => o == null; } static int S(B<string> b) => 0; static int R() => new H().N + S(null);", true, null, DisplayName = "generic types of the assembly that need no others")]
-    [DataRow("class B<X> : IEquatable<B<List<X>>> { public bool Equals(B<List<X>> o) => true; } class H : B<int> { public int N; } static int R() => new H().N;", false, "B`1", DisplayName = "a generic class that grows")]
-    [DataRow("class B<X> { public X V; } class C<K, V> : B<KeyValuePair<K, V>> where V : IEquatable<List<K>> { } class E : IEquatable<List<int>> { public bool Equals(List<int> o) => true; } class D : C<int, E> { public static int N() => 0; } static int S(D d) => d == null ? 0 : 1; static int R() => D.N() + S(null);", true, null, DisplayName = "a generic class that puts an argument together once")]
-    [DataRow("interface IK<X> { } struct A<X> : IK<X[]> { X[] v; } struct H { A<H> a; public int N; } static int S(H h) => h.N; static int R() => S(default);", true, null, DisplayName = "a struct with such an interface")]
-    [DataRow("class A<X> : IEquatable<B<X[]>> { public int N; public bool Equals(B<X[]> o) => true; } class B<X> : IEquatable<A<X>> { public bool Equals(A<X> o) => true; } static int S(A<int> a) => 0; static int R() => S(null);", false, "`1", DisplayName = "two generic classes that grow by way of each other")]
-    [DataRow("unsafe struct Ptr<X> where X : unmanaged { X* p; delegate*<X, void> f; } unsafe struct H { Ptr<H> a; Ptr<H> b; public int N; } static int S(H h) => h.N; static int R() => S(default);", true, null, DisplayName = "a struct with addresses of itself")]
-    [DataRow("unsafe struct Ptr<X> where X : unmanaged { X* p; } struct H { Ptr<Q> a; public int N; } struct Q { Ptr<H> a; } static int S(H h) => h.N; static int R() => S(default);", false, "H", DisplayName = "two structs with addresses of each other")]
-    [DataRow("class B<X> where X : List<Mixed> { } class H : B<List<Mixed>> { public int N; } static int R() => new H().N;", false, "Mixed", DisplayName = "a constraint of a generic class")]
-    [DataRow("struct P<X> { public X V; } class H { public P<Mixed> Q; public int N; } static int R() => new H().N;", false, "H", DisplayName = "a type argument")]
-    [DataRow("struct A<X> { X[] v; } struct H { A<H?> a; public int N; } static int S(H h) => h.N; static int R() => S(default);", false, "H", DisplayName = "a struct that holds itself as a type argument")]
-    [DataRow("struct A<X> { X[] v; } struct H { A<Q> a; public int N; } struct Q { H h; } static int S(H h) => h.N; static int R() => S(default);", false, "H", DisplayName = "by way of another struct")]
-    [DataRow("struct A<X> { X[] v; } struct G<X> { A<G<int>> f; } class H { G<long> g; public int N; } static int R() => new H().N;", false, "G`1", DisplayName = "a generic struct with an instance of itself")]
-    [DataRow("struct A<X> { X[] v; } struct H { A<H> a; A<H[]> b; List<H?> c; static A<H?> d; public int N; } static int S(H h) => h.N; static int R() => S(default);", true, null, DisplayName = "a struct that holds itself without harm")]
-    [DataRow("interface I2<out X> { static void Of<U>(U x) where U : X { } } class H : I2<object> { public int N; } static int R() => new H().N;", false, "I2`1", DisplayName = "a constraint with a variant type parameter")]
-    [DataRow("interface I2<X> { static void Of<U>(U x) where U : X { } } class H : I2<object> { public int N; } static int R() => new H().N;", true, null, DisplayName = "one that is not variant")]
-    [DataRow("unsafe struct B { fixed byte b[30000]; } static int S(B a, B b, B c, B d) => 0; static int R() => S(default, default, default, default);", false, "arguments of more than 32000 bytes", DisplayName = "arguments of 120 000 bytes")]
-    [DataRow("static int[] Table = { 1, 2, 3, 4, 5 }; static int S(object o) => o switch { null => 0, Pair2 => 1 }; static int R() => S(null);", true, null, DisplayName = "a switch without a default next to a table")]
-    [DataRow("abstract record E<X>(X Id); sealed record H(int Id, int N) : E<int>(Id); static int S(H h) => h is null ? 0 : h.N; static int R() => S(null);", true, null, DisplayName = "a record with a generic base")]
-    [DataRow("struct Opt<X> { public X V; public bool Has; } class Cache<X> { public X V; } class H { Cache<Opt<Opt<int>>> A; Opt<KeyValuePair<string, (int, int)>> B; (int, (int, (int, int))) C; public int N; } static int R() => new H().N;", true, null, DisplayName = "generic types with structs in them")]
-    [DataRow("[StructLayout(LayoutKind.Explicit)] struct Color { [FieldOffset(0)] public uint All; [FieldOffset(3)] public byte Alpha; } [InlineArray(4)] struct Four { int a; } class H { Color C; Four F; public int N; } static int R() => new H().N;", true, null, DisplayName = "numbers that share their bytes, and a small inline array")]
-    [DataRow("struct Kids { ReadOnlyMemory<Kids> K; } class H { ReadOnlyMemory<Pair> M; Kids K; public int N; } static int R() => new H().N;", true, null, DisplayName = "structs of .NET")]
-    [DataRow("class X : InvalidOperationException { public Mixed M; } static int S(int a) { try { if (a > 0) throw new InvalidOperationException(); return 0; } catch (X) { return 1; } catch (InvalidOperationException) { return 0; } } static int R() => S(1);", false, "T/X", DisplayName = "the type of a catch")]
-    [DataRow("class X : InvalidOperationException { public Mixed M; } static int S(int a) { try { if (a > 0) throw new InvalidOperationException(); return 0; } catch (Exception e) when (e is X) { return 1; } catch (InvalidOperationException) { return 0; } } static int R() => S(1);", false, "T/X", DisplayName = "a type in a filter")]
-    [DataRow("class X : InvalidOperationException { public Pair M; } static int S(int a) { try { if (a > 0) throw new InvalidOperationException(); return 0; } catch (X) when (a > 1) { return 1; } catch (InvalidOperationException) { return 0; } } static int R() => S(1);", true, null, DisplayName = "a catch of a type that loads")]
-    [DataRow("class Pool<X> { [StructLayout(LayoutKind.Explicit)] public struct Tag { [FieldOffset(0)] public long All; [FieldOffset(0)] public int Index; } } static int S(List<Pool<int>.Tag> t) => 0; static int R() => S(null);", false, "Pool`1/Tag", DisplayName = "an explicit layout in a generic type")]
-    [DataRow("unsafe struct B { fixed byte b[31000]; } static int S(Func<B, B, B, B, int> f) => f == null ? 0 : f(default, default, default, default); static int R() => S(null);", false, "arguments of more than 32000 bytes", DisplayName = "arguments of a delegate")]
-    [DataRow("interface ISpec<in X> { ISpec<U> And<U>(ISpec<U> o) where U : X; } static int S(ISpec<string> s) => 0; static int R() => S(null);", true, null, DisplayName = "a constraint of an instance method with a variant type parameter")]
-    [DataRow("[StructLayout(LayoutKind.Explicit)] unsafe struct Union { [FieldOffset(0)] public float F; [FieldOffset(0)] public int I; [FieldOffset(8)] public Guid G; [FieldOffset(8)] public void* P; [FieldOffset(8)] public Two T; } struct Two { public double A; public nint B; } unsafe struct Tree { Tree** Kids; Union U; delegate* unmanaged<void*, int> F; } class H { Tree T; public int N; } static int R() => new H().N;", true, null, DisplayName = "structs for native code")]
-    [DataRow("ref struct Ref { public int V; } static int S(Func<Ref, int> f) => 0; static int R() => S(null);", true, null, DisplayName = "a ref struct as the argument of a delegate")]
-    [DataRow("class Cache<X> { X V; } struct Money { TimeSpan A; Range? B; Index C; string D; } class H { Cache<Money> A; Cache<Range?> B; Cache<(Money, Half?)> C; public int N; } static int R() => new H().N;", true, null, DisplayName = "small structs of .NET in generic types")]
-    [DataRow("class H { public static int N(int[,] a) => 0; } static int R() => H.N(null);", true, null, DisplayName = "an array with two dimensions")]
-    [DataRow("class H { void X<U>() where U : IEquatable<int[,]> { } public int N; } static int R() => new H().N;", false, "H", DisplayName = "one in a constraint")]
-    [DataRow("class H : IComparable<H> { public int CompareTo(H o) => 0; public DateTime D; public int? Q; public (int, long) T; public int N; } static int R() => new H().N;", true, null, DisplayName = "an ordinary class")]
-    public void MethodThatNeedsATypeTheRuntimeDoesNotLoadIsRefused(string members, bool accepted, string? missing)
+    [DataRow("class H { public Mixed V; public int N; } static int R() => new H().N;", "needs T/H, a type that may not load", DisplayName = "a struct in a new object")]
+    [DataRow("class H { public Pair V; public int N; } static int R() => new H().N;", null, DisplayName = "the same with a struct that loads")]
+    [DataRow("class H : OfMixed { public int N; } static int R() => new H().N;", "needs OfMixed, a type that may not load", DisplayName = "in the base class")]
+    [DataRow("static int R() { Mixed m = default; return m.I; }", "Mixed is not an ordinary class without type parameters", DisplayName = "a variable")]
+    [DataRow("static int S(Mixed m) => m.I; static int R() => S(default);", "needs Mixed, a type that may not load", DisplayName = "a parameter")]
+    [DataRow("static Mixed S() => default; static int R() => S().I;", "Mixed is not an ordinary class without type parameters", DisplayName = "a result")]
+    [DataRow("class H { public static Mixed V; public static int N() => 0; } static int R() => H.N();", "needs Mixed, a type that may not load", DisplayName = "a static field of the class with the method")]
+    [DataRow("class H { public static void X<U>() where U : Shared { } public static int N() => 0; } static int R() => H.N();", "needs Shared, a type that may not load", DisplayName = "a constraint in the class with the method")]
+    [DataRow("class H { [MethodImpl(MethodImplOptions.InternalCall)] static extern void X<U>(); public static int N() => 0; } static int R() => H.N();", "T/H::X has metadata flags the model does not know (0x1000)", DisplayName = "a generic method of the runtime beside it")]
+    [DataRow("class H : Wide1 { public override Shared X() => null; public int N; } static int R() => new H().N;", "needs Shared, a type that may not load", DisplayName = "a covariant result")]
+    [DataRow("class H : Wide1 { public override Pair2 X() => null; public int N; } static int R() => new H().N;", null, DisplayName = "one that loads")]
+    [DataRow("[StructLayout(LayoutKind.Sequential)] class H : Pair2 { public int N; } static int R() => new H().N;", "needs T/H, a type that may not load", DisplayName = "a sequential class on an ordinary one")]
+    [DataRow("class H { public Huge A, B, C; public int N; } static int R() => new H().N;", "needs T/H, a type that may not load", DisplayName = "a size of a gigabyte")]
+    [DataRow("class H { public Many A; public int N; } static int R() => new H().N;", "needs T/H, a type that may not load", DisplayName = "an inline array")]
+    [DataRow("class H { public Locked A; public int N; } static int R() => new H().N;", "Locked::X has metadata flags the model does not know (0x20)", DisplayName = "a synchronized method in a struct")]
+    [DataRow("class H { public class In { public int N; } Mixed M; } static int R() => new H.In().N;", "needs T/H, a type that may not load", DisplayName = "the class around the class")]
+    [DataRow("class H : I<A<int>> { public int N; } static int R() => new H().N;", "needs A`1, a type that may not load", DisplayName = "an endless generic interface")]
+    [DataRow("static int R() => new Shared[3].Length - 3;", "needs Shared, a type that may not load", DisplayName = "a new array of a class")]
+    [DataRow("static int R() => new Pair2[3].Length - 3;", null, DisplayName = "one of a class that loads")]
+    [DataRow("static int R() => Array.Empty<Shared>().Length;", "needs Shared, a type that may not load", DisplayName = "an empty array of a class")]
+    [DataRow("static int R() => Array.Empty<Pair2>().Length;", null, DisplayName = "an empty one of a class that loads")]
+    [DataRow("struct Q<X> { public X A, B, C, D; } static int R() => Array.Empty<Q<Q<Q<Q<Q<Q<Q<Q<int>>>>>>>>[]>().Length;", "needs a generic type of the assembly with a type argument that is large or may not load", DisplayName = "an array of a generic struct in itself")]
+    [DataRow("[InlineArray(12)] struct Q<X> { X v; } class H { Q<Q<Q<Q<Q<Q<Q<Q<int>>>>>>>> V; public int N; } static int R() => new H().N;", "needs T/H, a type that may not load", DisplayName = "a field with a generic inline array in itself")]
+    [DataRow("struct Q<X> { public X A, B, C, D, E, F, G, H; } static int S(Q<Q<Q<Q<int>>>> a, Q<Q<Q<Q<int>>>> b, Q<Q<Q<Q<int>>>> c, Q<Q<Q<Q<int>>>> d, Q<Q<Q<Q<int>>>> e) => 0; static int R() => S(default, default, default, default, default);", "needs a generic type of the assembly with a type argument that is large or may not load", DisplayName = "arguments of a generic struct in itself")]
+    [DataRow("struct Q<X> { public X A, B; } class H { Q<Q<Q<int>>> V; public int N; } static int R() => new H().N;", null, DisplayName = "a small generic struct in itself")]
+    [DataRow("static int R() { object o = null; return o is Shared ? 1 : 0; }", "The fields of Shared have an explicit or extended layout", DisplayName = "a test for a class")]
+    [DataRow("static int R() { Func<int> f = () => { Mixed m = default; return m.I; }; return f(); }", "Mixed is not an ordinary class without type parameters", DisplayName = "a variable of a lambda")]
+    [DataRow("class H { public Shared S; public List<Mixed> L; public int N; } static int R() => new H().N;", null, DisplayName = "classes in fields that nobody touches")]
+    [DataRow("class B<X> : IEquatable<B<X>> { public X V; public B<X> Next; public bool Equals(B<X> o) => true; } struct P<X> { public X V; public X W; } class H : IEquatable<B<int>> { public P<long> Q; public B<int> C; public int[,] A; public int N; public bool Equals(B<int> o) => o == null; } static int S(B<string> b) => 0; static int R() => new H().N + S(null);", null, DisplayName = "generic types of the assembly that need no others")]
+    [DataRow("class B<X> : IEquatable<B<List<X>>> { public bool Equals(B<List<X>> o) => true; } class H : B<int> { public int N; } static int R() => new H().N;", "needs T/B`1, a type that may not load", DisplayName = "a generic class that grows")]
+    [DataRow("class B<X> { public X V; } class C<K, V> : B<KeyValuePair<K, V>> where V : IEquatable<List<K>> { } class E : IEquatable<List<int>> { public bool Equals(List<int> o) => true; } class D : C<int, E> { public static int N() => 0; } static int S(D d) => d == null ? 0 : 1; static int R() => D.N() + S(null);", null, DisplayName = "a generic class that puts an argument together once")]
+    [DataRow("interface IK<X> { } struct A<X> : IK<X[]> { X[] v; } struct H { A<H> a; public int N; } static int S(H h) => h.N; static int R() => S(default);", null, DisplayName = "a struct with such an interface")]
+    [DataRow("class A<X> : IEquatable<B<X[]>> { public int N; public bool Equals(B<X[]> o) => true; } class B<X> : IEquatable<A<X>> { public bool Equals(A<X> o) => true; } static int S(A<int> a) => 0; static int R() => S(null);", "needs T/A`1, a type that may not load", DisplayName = "two generic classes that grow by way of each other")]
+    [DataRow("unsafe struct Ptr<X> where X : unmanaged { X* p; delegate*<X, void> f; } unsafe struct H { Ptr<H> a; Ptr<H> b; public int N; } static int S(H h) => h.N; static int R() => S(default);", null, DisplayName = "a struct with addresses of itself")]
+    [DataRow("unsafe struct Ptr<X> where X : unmanaged { X* p; } struct H { Ptr<Q> a; public int N; } struct Q { Ptr<H> a; } static int S(H h) => h.N; static int R() => S(default);", "needs T/H, a type that may not load", DisplayName = "two structs with addresses of each other")]
+    [DataRow("class B<X> where X : List<Mixed> { } class H : B<List<Mixed>> { public int N; } static int R() => new H().N;", "needs Mixed, a type that may not load", DisplayName = "a constraint of a generic class")]
+    [DataRow("struct P<X> { public X V; } class H { public P<Mixed> Q; public int N; } static int R() => new H().N;", "needs T/H, a type that may not load", DisplayName = "a type argument")]
+    [DataRow("struct A<X> { X[] v; } struct H { A<H?> a; public int N; } static int S(H h) => h.N; static int R() => S(default);", "needs T/H, a type that may not load", DisplayName = "a struct that holds itself as a type argument")]
+    [DataRow("struct A<X> { X[] v; } struct H { A<Q> a; public int N; } struct Q { H h; } static int S(H h) => h.N; static int R() => S(default);", "needs T/H, a type that may not load", DisplayName = "by way of another struct")]
+    [DataRow("struct A<X> { X[] v; } struct G<X> { A<G<int>> f; } class H { G<long> g; public int N; } static int R() => new H().N;", "needs T/G`1, a type that may not load", DisplayName = "a generic struct with an instance of itself")]
+    [DataRow("struct A<X> { X[] v; } struct H { A<H> a; A<H[]> b; List<H?> c; static A<H?> d; public int N; } static int S(H h) => h.N; static int R() => S(default);", null, DisplayName = "a struct that holds itself without harm")]
+    [DataRow("interface I2<out X> { static void Of<U>(U x) where U : X { } } class H : I2<object> { public int N; } static int R() => new H().N;", "needs T/I2`1, a type that may not load", DisplayName = "a constraint with a variant type parameter")]
+    [DataRow("interface I2<X> { static void Of<U>(U x) where U : X { } } class H : I2<object> { public int N; } static int R() => new H().N;", null, DisplayName = "one that is not variant")]
+    [DataRow("unsafe struct B { fixed byte b[30000]; } static int S(B a, B b, B c, B d) => 0; static int R() => S(default, default, default, default);", "has or passes arguments of more than 32000 bytes together", DisplayName = "arguments of 120 000 bytes")]
+    [DataRow("static int[] Table = { 1, 2, 3, 4, 5 }; static int S(object o) => o switch { null => 0, Pair2 => 1 }; static int R() => S(null);", null, DisplayName = "a switch without a default next to a table")]
+    [DataRow("abstract record E<X>(X Id); sealed record H(int Id, int N) : E<int>(Id); static int S(H h) => h is null ? 0 : h.N; static int R() => S(null);", null, DisplayName = "a record with a generic base")]
+    [DataRow("struct Opt<X> { public X V; public bool Has; } class Cache<X> { public X V; } class H { Cache<Opt<Opt<int>>> A; Opt<KeyValuePair<string, (int, int)>> B; (int, (int, (int, int))) C; public int N; } static int R() => new H().N;", null, DisplayName = "generic types with structs in them")]
+    [DataRow("[StructLayout(LayoutKind.Explicit)] struct Color { [FieldOffset(0)] public uint All; [FieldOffset(3)] public byte Alpha; } [InlineArray(4)] struct Four { int a; } class H { Color C; Four F; public int N; } static int R() => new H().N;", null, DisplayName = "numbers that share their bytes, and a small inline array")]
+    [DataRow("struct Kids { ReadOnlyMemory<Kids> K; } class H { ReadOnlyMemory<Pair> M; Kids K; public int N; } static int R() => new H().N;", null, DisplayName = "structs of .NET")]
+    [DataRow("class X : InvalidOperationException { public Mixed M; } static int S(int a) { try { if (a > 0) throw new InvalidOperationException(); return 0; } catch (X) { return 1; } catch (InvalidOperationException) { return 0; } } static int R() => S(1);", "needs T/X, a type that may not load", DisplayName = "the type of a catch")]
+    [DataRow("class X : InvalidOperationException { public Mixed M; } static int S(int a) { try { if (a > 0) throw new InvalidOperationException(); return 0; } catch (Exception e) when (e is X) { return 1; } catch (InvalidOperationException) { return 0; } } static int R() => S(1);", "needs T/X, a type that may not load", DisplayName = "a type in a filter")]
+    [DataRow("class X : InvalidOperationException { public Pair M; } static int S(int a) { try { if (a > 0) throw new InvalidOperationException(); return 0; } catch (X) when (a > 1) { return 1; } catch (InvalidOperationException) { return 0; } } static int R() => S(1);", null, DisplayName = "a catch of a type that loads")]
+    [DataRow("class Pool<X> { [StructLayout(LayoutKind.Explicit)] public struct Tag { [FieldOffset(0)] public long All; [FieldOffset(0)] public int Index; } } static int S(List<Pool<int>.Tag> t) => 0; static int R() => S(null);", "needs T/Pool`1/Tag, a type that may not load", DisplayName = "an explicit layout in a generic type")]
+    [DataRow("unsafe struct B { fixed byte b[31000]; } static int S(Func<B, B, B, B, int> f) => f == null ? 0 : f(default, default, default, default); static int R() => S(null);", "has or passes arguments of more than 32000 bytes together", DisplayName = "arguments of a delegate")]
+    [DataRow("interface ISpec<in X> { ISpec<U> And<U>(ISpec<U> o) where U : X; } static int S(ISpec<string> s) => 0; static int R() => S(null);", null, DisplayName = "a constraint of an instance method with a variant type parameter")]
+    [DataRow("[StructLayout(LayoutKind.Explicit)] unsafe struct Union { [FieldOffset(0)] public float F; [FieldOffset(0)] public int I; [FieldOffset(8)] public Guid G; [FieldOffset(8)] public void* P; [FieldOffset(8)] public Two T; } struct Two { public double A; public nint B; } unsafe struct Tree { Tree** Kids; Union U; delegate* unmanaged<void*, int> F; } class H { Tree T; public int N; } static int R() => new H().N;", null, DisplayName = "structs for native code")]
+    [DataRow("ref struct Ref { public int V; } static int S(Func<Ref, int> f) => 0; static int R() => S(null);", null, DisplayName = "a ref struct as the argument of a delegate")]
+    [DataRow("class Cache<X> { X V; } struct Money { TimeSpan A; Range? B; Index C; string D; } class H { Cache<Money> A; Cache<Range?> B; Cache<(Money, Half?)> C; public int N; } static int R() => new H().N;", null, DisplayName = "small structs of .NET in generic types")]
+    [DataRow("class H { public static int N(int[,] a) => 0; } static int R() => H.N(null);", null, DisplayName = "an array with two dimensions")]
+    [DataRow("class H { void X<U>() where U : IEquatable<int[,]> { } public int N; } static int R() => new H().N;", "needs T/H, a type that may not load", DisplayName = "one in a constraint")]
+    [DataRow("class H : IComparable<H> { public int CompareTo(H o) => 0; public DateTime D; public int? Q; public (int, long) T; public int N; } static int R() => new H().N;", null, DisplayName = "an ordinary class")]
+    public void MethodThatNeedsATypeTheRuntimeDoesNotLoadIsRefused(string members, string? reason)
     {
         foreach (var optimization in new[] { OptimizationLevel.Release, OptimizationLevel.Debug })
         {
             var image = Compile($"{members} public static int M(int a) => a == 7 ? R() : 0;", Layouts, optimization);
-            var unsupported = ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported;
-            Assert.AreEqual(accepted, unsupported is null, unsupported);
-            StringAssert.Contains(unsupported ?? "", missing ?? "");
-            var method = System.Reflection.Assembly.Load(image).GetType("T")!.GetMethod("M")!;
-            if (accepted)
+            var unsupported = ProgramExtractor.Extract(image, TestImage.Method(image), []).Unsupported;
+            Expect.Answer(reason, unsupported);
+            var method = TestImage.Load(image).GetType("T")!.GetMethod("M")!;
+            if (reason is null)
             {
                 Assert.AreEqual(0, method.Invoke(null, [7]));
             }
@@ -2890,17 +2815,17 @@ public sealed class ProgramExtractorTests
 
     /// <summary>C# sees no cycle, because an immutable array holds its entries behind a reference. The runtime loads the first two and not the third, in which the entry is put together.</summary>
     [TestMethod]
-    [DataRow("public struct H { ImmutableArray<H> A; public int N; }", true)]
-    [DataRow("public struct H { P<H> A; } public struct P<X> { X[] A; }", true)]
-    [DataRow("public struct H { P<H> A; } public struct P<X> { ImmutableArray<KeyValuePair<string, X>> A; }", false)]
-    public void StructThatHoldsItselfBehindAReferenceLoadsOnlyInSomeForms(string types, bool accepted)
+    [DataRow("public struct H { ImmutableArray<H> A; public int N; }", null)]
+    [DataRow("public struct H { P<H> A; } public struct P<X> { X[] A; }", null)]
+    [DataRow("public struct H { P<H> A; } public struct P<X> { ImmutableArray<KeyValuePair<string, X>> A; }", "needs H, a type that may not load")]
+    public void StructThatHoldsItselfBehindAReferenceLoadsOnlyInSomeForms(string types, string? reason)
     {
         var image = TestAssemblies.Compile("Kept", $"using System.Collections.Generic; using System.Collections.Immutable; {types} public static class T {{ static int S(List<H> t) => 0; static int R() => S(null); public static int M(int a) => a == 7 ? R() : 0; }}",
             references: File.ReadAllBytes(typeof(System.Collections.Immutable.ImmutableArray).Assembly.Location));
-        var unsupported = ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported;
-        Assert.AreEqual(accepted, unsupported is null, unsupported);
-        var method = System.Reflection.Assembly.Load(image).GetType("T")!.GetMethod("M")!;
-        if (accepted)
+        var unsupported = ProgramExtractor.Extract(image, TestImage.Method(image), []).Unsupported;
+        Expect.Answer(reason, unsupported);
+        var method = TestImage.Load(image).GetType("T")!.GetMethod("M")!;
+        if (reason is null)
         {
             Assert.AreEqual(0, method.Invoke(null, [7]));
         }
@@ -2912,17 +2837,17 @@ public sealed class ProgramExtractorTests
 
     /// <summary>What grows a second time, by more than twice, or in the field of a struct is refused without need: how large its instances get is not followed.</summary>
     [TestMethod]
-    [DataRow("class B<X> { } class C<X> : B<List<X>> { } class H : C<int> { public static int N() => 0; }", true)]
-    [DataRow("class B<X> { } class C<X> : B<List<X>> { } class D<X> : C<List<X>> { } class H : D<int> { public static int N() => 0; }", false)]
-    [DataRow("class B<X> { } class C<X> : B<(X, X, X)> { } class H : C<int> { public static int N() => 0; }", false)]
-    [DataRow("struct B<X> { X V; } struct C<X> { B<(X, X)> V; } class H { C<int> V; public static int N() => 0; }", false)]
-    [DataRow("class A<X> { } class B<X> { } class C<X> : B<A<List<X>>> { } class H : C<int> { public static int N() => 0; }", false)]
-    public void TypeThatPutsAnArgumentTogetherPassesOnlyOnce(string types, bool accepted)
+    [DataRow("class B<X> { } class C<X> : B<List<X>> { } class H : C<int> { public static int N() => 0; }", null)]
+    [DataRow("class B<X> { } class C<X> : B<List<X>> { } class D<X> : C<List<X>> { } class H : D<int> { public static int N() => 0; }", "needs T/D`1, a type that may not load")]
+    [DataRow("class B<X> { } class C<X> : B<(X, X, X)> { } class H : C<int> { public static int N() => 0; }", "needs T/C`1, a type that may not load")]
+    [DataRow("struct B<X> { X V; } struct C<X> { B<(X, X)> V; } class H { C<int> V; public static int N() => 0; }", "needs T/H, a type that may not load")]
+    [DataRow("class A<X> { } class B<X> { } class C<X> : B<A<List<X>>> { } class H : C<int> { public static int N() => 0; }", "needs T/C`1, a type that may not load")]
+    public void TypeThatPutsAnArgumentTogetherPassesOnlyOnce(string types, string? reason)
     {
         var image = Compile($"{types} public static int M(int a) => a == 7 ? H.N() : 0;", Layouts);
-        var unsupported = ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported;
-        Assert.AreEqual(accepted, unsupported is null, unsupported);
-        Assert.AreEqual(0, System.Reflection.Assembly.Load(image).GetType("T")!.GetMethod("M")!.Invoke(null, [7]));
+        var unsupported = ProgramExtractor.Extract(image, TestImage.Method(image), []).Unsupported;
+        Expect.Answer(reason, unsupported);
+        Assert.AreEqual("0", TestAssemblies.Run(image, [], 7));
     }
 
     /// <summary>
@@ -2946,15 +2871,15 @@ public sealed class ProgramExtractorTests
             : $"interface N{i}<{names}> : {Next(i, "int")}, {Next(i, "string")} {{ }} "));
         var first = $"N0<{string.Join(", ", Enumerable.Repeat("byte", levels + 1))}>";
         var image = Compile($"{types} {kind} N{levels}<{names}> {{ }} static int S({first}[] p) => p == null ? 5 : 1; public static int M(int a) => S(null);", Layouts);
-        var unsupported = ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported;
+        var unsupported = ProgramExtractor.Extract(image, TestImage.Method(image), []).Unsupported;
         if (accepted)
         {
-            Assert.IsNull(unsupported);
-            Assert.AreEqual(5, System.Reflection.Assembly.Load(image).GetType("T")!.GetMethod("M")!.Invoke(null, [7]));
+            Expect.Accepted(unsupported);
+            Assert.AreEqual("5", TestAssemblies.Run(image, [], 7));
         }
         else
         {
-            StringAssert.Contains(unsupported, "too many instances of generic types");
+            Expect.Refused("too many instances of generic types", unsupported);
         }
     }
 
@@ -2972,15 +2897,15 @@ public sealed class ProgramExtractorTests
         var swapped = string.Join(", ", names.Skip(2).Prepend(names[0]).Prepend(names[1]));
         var turned = string.Join(", ", names.Skip(1).Append(names[0]));
         var image = Compile($"struct S<{string.Join(", ", names)}> {{ static S<{swapped}>? A; static S<{turned}>? B; }} static int F(S<{string.Join(", ", names.Select(_ => "int"))}>[] p) => p == null ? 5 : 1; public static int M(int a) => F(null);", Layouts);
-        var unsupported = ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported;
+        var unsupported = ProgramExtractor.Extract(image, TestImage.Method(image), []).Unsupported;
         if (accepted)
         {
-            Assert.IsNull(unsupported);
-            Assert.AreEqual(5, System.Reflection.Assembly.Load(image).GetType("T")!.GetMethod("M")!.Invoke(null, [7]));
+            Expect.Accepted(unsupported);
+            Assert.AreEqual("5", TestAssemblies.Run(image, [], 7));
         }
         else
         {
-            StringAssert.Contains(unsupported, "too many instances of generic types");
+            Expect.Refused("too many instances of generic types", unsupported);
         }
     }
 
@@ -2989,8 +2914,8 @@ public sealed class ProgramExtractorTests
     public void FieldWithAnArgumentPutTogetherIsRefusedThoughItLoads()
     {
         var image = Compile("struct Option<X> { X V; } class Cache<K, V> { Option<(K, V)> Last; } static int S(Cache<int, string> p) => p == null ? 5 : 1; public static int M(int a) => S(new Cache<int, string>()); public static int N(int a) => S(null);", Layouts);
-        StringAssert.Contains(ProgramExtractor.Extract(image, Token(image, "T", "N"), []).Unsupported, "a type that may not load");
-        Assert.AreEqual(1, System.Reflection.Assembly.Load(image).GetType("T")!.GetMethod("M")!.Invoke(null, [7]));
+        Expect.Refused("needs T/Cache`2, a type that may not load", ProgramExtractor.Extract(image, TestImage.Method(image, "N"), []).Unsupported);
+        Assert.AreEqual("1", TestAssemblies.Run(image, [], 7));
     }
 
     /// <summary>The same instance again does not count, however many ways lead to it: here 2 to the power of 14.</summary>
@@ -3001,8 +2926,8 @@ public sealed class ProgramExtractorTests
     {
         var types = string.Concat(Enumerable.Range(0, 14).Select(i => $"struct N{i}<X, Y> {{ static N{i + 1}<Y, int> A; static N{i + 1}<Y, {other}> B; }} "));
         var image = Compile($"{types} struct N14<X, Y> {{ }} static int S(N0<byte, byte>[] p) => p == null ? 5 : 1; public static int M(int a) => S(null);", Layouts);
-        Assert.IsNull(ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported);
-        Assert.AreEqual(5, System.Reflection.Assembly.Load(image).GetType("T")!.GetMethod("M")!.Invoke(null, [7]));
+        Expect.Accepted(ProgramExtractor.Extract(image, TestImage.Method(image), []).Unsupported);
+        Assert.AreEqual("5", TestAssemblies.Run(image, [], 7));
     }
 
     /// <summary>Forty structs, each with two fields that name the one before as a type argument. Without the sizes found so far, that is 2 to the power of 40 ways.</summary>
@@ -3011,8 +2936,8 @@ public sealed class ProgramExtractorTests
     {
         var types = string.Concat(Enumerable.Range(1, 40).Select(i => $"struct S{i} {{ A<S{i - 1}> X; A<S{i - 1}> Y; }} "));
         var image = Compile($"struct A<X> {{ X[] V; }} struct S0 {{ }} {types} static int S(List<S40> p) => 0; public static int M(int a) => S(null);", Layouts);
-        Assert.IsNull(ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported);
-        Assert.AreEqual(0, System.Reflection.Assembly.Load(image).GetType("T")!.GetMethod("M")!.Invoke(null, [7]));
+        Expect.Accepted(ProgramExtractor.Extract(image, TestImage.Method(image), []).Unsupported);
+        Assert.AreEqual("0", TestAssemblies.Run(image, [], 7));
     }
 
     /// <summary>Each struct names the next one twice with other type arguments, so that there are more sizes than anybody can measure. None of them loads, and that is known without the sizes.</summary>
@@ -3027,27 +2952,23 @@ public sealed class ProgramExtractorTests
         var types = string.Concat(Enumerable.Range(0, Parameters).Select(i => $"struct S{i}<{names}> {{ E<S{i + 1}<{rest}, {first}>> A; E<S{i + 1}<{rest}, {second}>> B; }} "));
         var arguments = string.Join(", ", Enumerable.Repeat("int", Parameters));
         var image = Compile($"struct E<X> {{ }} {types} struct S{Parameters}<{names}> {{ }} static int S(List<S0<{arguments}>> p) => 0; public static int M(int a) => S(null);", Layouts);
-        StringAssert.Contains(ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported, "a type that may not load");
+        Expect.Refused("needs T/S0`40, a type that may not load", ProgramExtractor.Extract(image, TestImage.Method(image), []).Unsupported);
     }
 
     /// <summary>An argument takes eight bytes on the stack, however small it is. The runtime compiles no method that passes 8198 of them.</summary>
     [TestMethod]
-    [DataRow("struct E { }", 4000, true)]
-    [DataRow("struct E { }", 4001, false)]
-    [DataRow("struct E { byte V; }", 4001, false)]
-    [DataRow("struct E { }", 8198, false)]
-    public void SmallArgumentsCountWithTheirPlaceOnTheStack(string type, int count, bool accepted)
+    [DataRow("struct E { }", 4000, null)]
+    [DataRow("struct E { }", 4001, "has or passes arguments of more than 32000 bytes together")]
+    [DataRow("struct E { byte V; }", 4001, "has or passes arguments of more than 32000 bytes together")]
+    [DataRow("struct E { }", 8198, "has or passes arguments of more than 32000 bytes together")]
+    public void SmallArgumentsCountWithTheirPlaceOnTheStack(string type, int count, string? reason)
     {
         var parameters = string.Join(", ", Enumerable.Range(0, count).Select(i => "E p" + i));
         var image = Compile($"{type} delegate int D({parameters}); static int S(D d) {{ E e = default; return d != null ? d({string.Join(", ", Enumerable.Repeat("e", count))}) : 5; }} public static int M(int a) => S(null);", Layouts);
-        var unsupported = ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported;
-        Assert.AreEqual(accepted, unsupported is null, unsupported);
-        if (!accepted)
-        {
-            StringAssert.Contains(unsupported, "arguments of more than 32000 bytes");
-        }
+        var unsupported = ProgramExtractor.Extract(image, TestImage.Method(image), []).Unsupported;
+        Expect.Answer(reason, unsupported);
 
-        var method = System.Reflection.Assembly.Load(image).GetType("T")!.GetMethod("M")!;
+        var method = TestImage.Load(image).GetType("T")!.GetMethod("M")!;
         if (count > 8000)
         {
             Assert.IsInstanceOfType<InvalidProgramException>(Assert.ThrowsExactly<System.Reflection.TargetInvocationException>(() => method.Invoke(null, [7])).InnerException);
@@ -3064,32 +2985,32 @@ public sealed class ProgramExtractorTests
     {
         var image = TestAssemblies.Compile("Kept", "using System.Collections.Generic; using System.Collections.Immutable; public struct H { Items<H> A; } public struct Items<X> { ImmutableArray<X> A; } public static class T { static int S(List<H> t) => 0; public static int M(int a) => S(null); }",
             references: File.ReadAllBytes(typeof(System.Collections.Immutable.ImmutableArray).Assembly.Location));
-        StringAssert.Contains(ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported, "H, a type that may not load");
-        Assert.AreEqual(0, System.Reflection.Assembly.Load(image).GetType("T")!.GetMethod("M")!.Invoke(null, [7]));
+        Expect.Refused("H, a type that may not load", ProgramExtractor.Extract(image, TestImage.Method(image), []).Unsupported);
+        Assert.AreEqual("0", TestAssemblies.Run(image, [], 7));
     }
 
     /// <summary>The limits ADR-30 names: the runtime loads all of these, the refused ones are only not on a list.</summary>
     [TestMethod]
-    [DataRow("[StructLayout(LayoutKind.Explicit)] struct H { [FieldOffset(0)] long A; [FieldOffset(8)] Guid B; }", "List<H>", true)]
-    [DataRow("[StructLayout(LayoutKind.Explicit)] struct H { [FieldOffset(0)] long A; [FieldOffset(8)] System.Runtime.InteropServices.ComTypes.FILETIME B; }", "List<H>", false)]
-    [DataRow("[StructLayout(LayoutKind.Explicit)] struct H { [FieldOffset(0)] long A; [FieldOffset(8)] Range B; }", "List<H>", false)]
-    [DataRow("struct Id<X> : IEquatable<Id<X>> { public bool Equals(Id<X> o) => true; }", "List<Id<int>>", true)]
-    [DataRow("interface IValue<X> { } struct Id<X> : IValue<Id<X>> { }", "List<Id<int>>", false)]
-    [DataRow("ref struct Ref { int V; }", "Action<Ref>", true)]
-    [DataRow("ref struct Ref { int V; }", "Predicate<Ref>", false)]
-    [DataRow("ref struct Ref { int V; } class G<X> where X : allows ref struct { }", "G<Ref>", false)]
-    [DataRow("ref struct Ref : IEquatable<Ref> { public bool Equals(Ref o) => true; }", "Ref", false)]
-    [DataRow("class Page<X> { X V; } struct Order { decimal F0; decimal F1; decimal F2; decimal F3; decimal F4; decimal F5; decimal F6; decimal F7; decimal F8; decimal F9; decimal F10; decimal F11; }", "Page<Order>", true, DisplayName = "12 decimals")]
-    [DataRow("class Page<X> { X V; } struct Order { decimal F0; decimal F1; decimal F2; decimal F3; decimal F4; decimal F5; decimal F6; decimal F7; decimal F8; decimal F9; decimal F10; decimal F11; decimal F12; }", "Page<Order>", false, DisplayName = "13 decimals")]
-    [DataRow("class Page<X> { X V; } struct Order { decimal F0; decimal F1; decimal F2; decimal F3; decimal F4; decimal F5; decimal F6; decimal F7; decimal F8; decimal F9; decimal F10; decimal F11; decimal F12; }", "List<Order>", true, DisplayName = "13 decimals in a list")]
-    [DataRow("class Page<X> { X V; } struct Order { int F0; int F1; int F2; int F3; int F4; int F5; int F6; int F7; int F8; int F9; int F10; int F11; int F12; int F13; int F14; int F15; int F16; int F17; int F18; int F19; int F20; int F21; int F22; int F23; int F24; int F25; int F26; int F27; int F28; int F29; int F30; int F31; int F32; int F33; int F34; int F35; int F36; int F37; int F38; int F39; int F40; int F41; int F42; int F43; int F44; int F45; int F46; int F47; int F48; int F49; int F50; int F51; int F52; int F53; int F54; int F55; int F56; int F57; int F58; int F59; int F60; int F61; int F62; }", "Page<Order>", true, DisplayName = "63 numbers")]
-    [DataRow("class Page<X> { X V; } struct Order { int F0; int F1; int F2; int F3; int F4; int F5; int F6; int F7; int F8; int F9; int F10; int F11; int F12; int F13; int F14; int F15; int F16; int F17; int F18; int F19; int F20; int F21; int F22; int F23; int F24; int F25; int F26; int F27; int F28; int F29; int F30; int F31; int F32; int F33; int F34; int F35; int F36; int F37; int F38; int F39; int F40; int F41; int F42; int F43; int F44; int F45; int F46; int F47; int F48; int F49; int F50; int F51; int F52; int F53; int F54; int F55; int F56; int F57; int F58; int F59; int F60; int F61; int F62; int F63; }", "Page<Order>", false, DisplayName = "64 numbers")]
-    public void SomeTypesThatLoadAreRefused(string types, string parameter, bool accepted)
+    [DataRow("[StructLayout(LayoutKind.Explicit)] struct H { [FieldOffset(0)] long A; [FieldOffset(8)] Guid B; }", "List<H>", null)]
+    [DataRow("[StructLayout(LayoutKind.Explicit)] struct H { [FieldOffset(0)] long A; [FieldOffset(8)] System.Runtime.InteropServices.ComTypes.FILETIME B; }", "List<H>", "needs T/H, a type that may not load")]
+    [DataRow("[StructLayout(LayoutKind.Explicit)] struct H { [FieldOffset(0)] long A; [FieldOffset(8)] Range B; }", "List<H>", "needs T/H, a type that may not load")]
+    [DataRow("struct Id<X> : IEquatable<Id<X>> { public bool Equals(Id<X> o) => true; }", "List<Id<int>>", null)]
+    [DataRow("interface IValue<X> { } struct Id<X> : IValue<Id<X>> { }", "List<Id<int>>", "needs T/Id`1, a type that may not load")]
+    [DataRow("ref struct Ref { int V; }", "Action<Ref>", null)]
+    [DataRow("ref struct Ref { int V; }", "Predicate<Ref>", "needs T/Ref, a type that may not load")]
+    [DataRow("ref struct Ref { int V; } class G<X> where X : allows ref struct { }", "G<Ref>", "needs T/Ref, a type that may not load")]
+    [DataRow("ref struct Ref : IEquatable<Ref> { public bool Equals(Ref o) => true; }", "Ref", "needs T/Ref, a type that may not load")]
+    [DataRow("class Page<X> { X V; } struct Order { decimal F0; decimal F1; decimal F2; decimal F3; decimal F4; decimal F5; decimal F6; decimal F7; decimal F8; decimal F9; decimal F10; decimal F11; }", "Page<Order>", null, DisplayName = "12 decimals")]
+    [DataRow("class Page<X> { X V; } struct Order { decimal F0; decimal F1; decimal F2; decimal F3; decimal F4; decimal F5; decimal F6; decimal F7; decimal F8; decimal F9; decimal F10; decimal F11; decimal F12; }", "Page<Order>", "needs a generic type of the assembly with a type argument that is large or may not load", DisplayName = "13 decimals")]
+    [DataRow("class Page<X> { X V; } struct Order { decimal F0; decimal F1; decimal F2; decimal F3; decimal F4; decimal F5; decimal F6; decimal F7; decimal F8; decimal F9; decimal F10; decimal F11; decimal F12; }", "List<Order>", null, DisplayName = "13 decimals in a list")]
+    [DataRow("class Page<X> { X V; } struct Order { int F0; int F1; int F2; int F3; int F4; int F5; int F6; int F7; int F8; int F9; int F10; int F11; int F12; int F13; int F14; int F15; int F16; int F17; int F18; int F19; int F20; int F21; int F22; int F23; int F24; int F25; int F26; int F27; int F28; int F29; int F30; int F31; int F32; int F33; int F34; int F35; int F36; int F37; int F38; int F39; int F40; int F41; int F42; int F43; int F44; int F45; int F46; int F47; int F48; int F49; int F50; int F51; int F52; int F53; int F54; int F55; int F56; int F57; int F58; int F59; int F60; int F61; int F62; }", "Page<Order>", null, DisplayName = "63 numbers")]
+    [DataRow("class Page<X> { X V; } struct Order { int F0; int F1; int F2; int F3; int F4; int F5; int F6; int F7; int F8; int F9; int F10; int F11; int F12; int F13; int F14; int F15; int F16; int F17; int F18; int F19; int F20; int F21; int F22; int F23; int F24; int F25; int F26; int F27; int F28; int F29; int F30; int F31; int F32; int F33; int F34; int F35; int F36; int F37; int F38; int F39; int F40; int F41; int F42; int F43; int F44; int F45; int F46; int F47; int F48; int F49; int F50; int F51; int F52; int F53; int F54; int F55; int F56; int F57; int F58; int F59; int F60; int F61; int F62; int F63; }", "Page<Order>", "needs a generic type of the assembly with a type argument that is large or may not load", DisplayName = "64 numbers")]
+    public void SomeTypesThatLoadAreRefused(string types, string parameter, string? reason)
     {
         var image = Compile($"{types} static int S({parameter} p) => 0; public static int M(int a) => a == 7 ? S(default) : 0;", Layouts);
-        var unsupported = ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported;
-        Assert.AreEqual(accepted, unsupported is null, unsupported);
-        Assert.AreEqual(0, System.Reflection.Assembly.Load(image).GetType("T")!.GetMethod("M")!.Invoke(null, [7]));
+        var unsupported = ProgramExtractor.Extract(image, TestImage.Method(image), []).Unsupported;
+        Expect.Answer(reason, unsupported);
+        Assert.AreEqual("0", TestAssemblies.Run(image, [], 7));
     }
 
     /// <summary>Eight structs in each other with seven fields each have millions of ways from the outermost to the innermost.</summary>
@@ -3098,7 +3019,7 @@ public sealed class ProgramExtractorTests
     {
         var types = string.Concat(Enumerable.Range(0, 9).Select(i => $"struct S{i} {{ {(i == 0 ? "public int V;" : string.Concat(Enumerable.Range(0, 7).Select(f => $"S{i - 1} F{f};")))} }} "));
         var image = Compile($"{types} [StructLayout(LayoutKind.Explicit)] struct U {{ [FieldOffset(0)] S8 A; }} static int S(List<U> u) => 0; public static int M(int a) => S(null);", Layouts);
-        StringAssert.Contains(ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported, "a type that may not load");
+        Expect.Refused("needs T/U, a type that may not load", ProgramExtractor.Extract(image, TestImage.Method(image), []).Unsupported);
     }
 
     /// <summary>A type of a library has to be in its DLL. That the runtime loads it then is an assumption (A28).</summary>
@@ -3108,9 +3029,9 @@ public sealed class ProgramExtractorTests
         const string source = "namespace Lib { public class Base { } public struct Value { public int V; } }";
         var library = TestAssemblies.Compile("Lib", source);
         var image = TestAssemblies.Compile("App", "public class H { public Lib.Value V; public Lib.Base B; public int N; } public static class T { public static int M(int a, Lib.Base b) => new H().N; }", references: library);
-        Assert.IsNull(Unsupported(image, "M", library));
-        Assert.AreEqual("T::M needs Lib.Base, which Lib.dll does not have; that is outside the profile.", Unsupported(image, "M", TestAssemblies.Compile("Lib", source.Replace("public class Base { }", "", StringComparison.Ordinal))));
-        Assert.AreEqual("T::M needs Lib.Base, but Lib.dll is neither next to the DLL nor part of .NET; that is outside the profile.", Unsupported(image, "M"));
+        Expect.Accepted(TestAssemblies.Refusal(image, [library], texts: IrText.Number));
+        Assert.AreEqual("T::M needs Lib.Base, which Lib.dll does not have; that is outside the profile.", TestAssemblies.Refusal(image, [TestAssemblies.Compile("Lib", source.Replace("public class Base { }", "", StringComparison.Ordinal))], texts: IrText.Number));
+        Assert.AreEqual("T::M needs Lib.Base, but Lib.dll is neither next to the DLL nor part of .NET; that is outside the profile.", TestAssemblies.Refusal(image, [], texts: IrText.Number));
     }
 
     /* Protected regions (ADR-26) */
@@ -3131,7 +3052,7 @@ public sealed class ProgramExtractorTests
     public void ProtectedRegionsAreAPartOfTheProgram(string members, int regions)
     {
         var extraction = Extract(members);
-        Assert.IsNull(extraction.Unsupported);
+        Expect.Accepted(extraction.Unsupported);
         var image = extraction.Image!;
         Assert.AreEqual(regions, image.Methods.Sum(m => m.Code.Regions.Count));
         Assert.Contains(i => i.Op is ProgramOp.Leave or ProgramOp.Endfinally, image.Methods.SelectMany(m => m.Code.Instructions));
@@ -3179,8 +3100,8 @@ public sealed class ProgramExtractorTests
         foreach (var optimization in new[] { OptimizationLevel.Release, OptimizationLevel.Debug })
         {
             var image = Compile($"public static int M(int a) {{ if (a > 3) {thrown}; return a; }}", OwnFaults, optimization);
-            var extraction = ProgramExtractor.Extract(image, Token(image, "T", "M"), [], texts: IrText.Number);
-            Assert.IsNull(extraction.Unsupported, extraction.Unsupported);
+            var extraction = ProgramExtractor.Extract(image, TestImage.Method(image), [], texts: IrText.Number);
+            Expect.Accepted(extraction.Unsupported);
             var calls = extraction.Image!.Methods.Where(m => m.Token >> 24 == 0x0A).ToList();
             Assert.HasCount(described, calls);
             foreach (var call in calls)
@@ -3203,7 +3124,7 @@ public sealed class ProgramExtractorTests
         foreach (var optimization in new[] { OptimizationLevel.Release, OptimizationLevel.Debug })
         {
             var image = Compile("public static int M(int a) { if (a > 3) throw new Odd(\"x\"); return a; }", Types + own, optimization, Library);
-            StringAssert.StartsWith(Reason(image, Library), $"The method Odd::.ctor uses {called}, which is not part of the assembly (IL offset ");
+            StringAssert.StartsWith(TestAssemblies.Refusal(image, [Library]), $"The method Odd::.ctor uses {called}, which is not part of the assembly (IL offset ");
         }
     }
 
@@ -3212,7 +3133,7 @@ public sealed class ProgramExtractorTests
     public void DescribedCallsOfOneImageHaveDifferentTokens()
     {
         var image = Compile("public static int M(string s, int? n) { if (n.Value > 3) throw new Fault(\"x\"); return s[0]; }", OwnFaults);
-        var program = ProgramExtractor.Extract(image, Token(image, "T", "M"), [], texts: IrText.Number).Image!;
+        var program = ProgramExtractor.Extract(image, TestImage.Method(image), [], texts: IrText.Number).Image!;
         var made = program.Externals.Where(e => e.Kind == ExternalKind.Exception && e.Token >> 24 == 0x7C).ToList();
         CollectionAssert.AreEquivalent(new[] { "invalidOperation", "indexOutOfRange", "nullReference" }, made.Select(e => e.Exception).ToArray());
         var tokens = program.Methods.Select(m => m.Token).Concat(program.Externals.Select(e => e.Token)).ToList();
@@ -3230,7 +3151,7 @@ public sealed class ProgramExtractorTests
     private static ProgramExtraction Filtered(string members, bool debug)
     {
         var image = Compile(members, Failures, debug ? OptimizationLevel.Debug : OptimizationLevel.Release);
-        return ProgramExtractor.Extract(image, Token(image, "T", "M"), []);
+        return ProgramExtractor.Extract(image, TestImage.Method(image), []);
     }
 
     [TestMethod]
@@ -3247,7 +3168,7 @@ public sealed class ProgramExtractorTests
         foreach (var debug in new[] { false, true })
         {
             var extraction = Filtered("public static int M(int a) { try { return checked(a + 1); } " + clauses + " }", debug);
-            Assert.IsNull(extraction.Unsupported, extraction.Unsupported);
+            Expect.Accepted(extraction.Unsupported);
             var code = extraction.Image!.Methods[0].Code;
             Assert.AreEqual(filters, code.Regions.Count(r => r.Filter is not null));
             Assert.AreEqual(filters, code.Instructions.Count(i => i.Op == ProgramOp.Endfilter));
@@ -3337,10 +3258,10 @@ public sealed class ProgramExtractorTests
     public void ClauseThatNamesNoTypeIsRefused(int token, Type runtime, string reason)
     {
         var image = Compile("public static int M(int a) { try { return checked(a + 1); } catch (OverflowException) { return -1; } }");
-        Assert.IsNull(ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported);
+        Expect.Accepted(ProgramExtractor.Extract(image, TestImage.Method(image), []).Unsupported);
         using (var pe = new PEReader(new MemoryStream(image, writable: false)))
         {
-            var method = pe.GetMetadataReader().GetMethodDefinition((MethodDefinitionHandle)MetadataTokens.EntityHandle(Token(image, "T", "M")));
+            var method = pe.GetMetadataReader().GetMethodDefinition((MethodDefinitionHandle)MetadataTokens.EntityHandle(TestImage.Method(image)));
             var body = pe.GetMethodBody(method.RelativeVirtualAddress);
             Assert.IsTrue(pe.PEHeaders.TryGetDirectoryOffset(new DirectoryEntry(method.RelativeVirtualAddress, body.Size), out var at));
             // The type stands in the last four bytes of the only clause.
@@ -3348,8 +3269,8 @@ public sealed class ProgramExtractorTests
             BitConverter.TryWriteBytes(image.AsSpan(at + body.Size - 4), token);
         }
 
-        StringAssert.Contains(ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported, reason);
-        var run = System.Reflection.Assembly.Load(image).GetType("T")!.GetMethod("M")!.CreateDelegate<Func<int, int>>();
+        Expect.Refused(reason, ProgramExtractor.Extract(image, TestImage.Method(image), []).Unsupported);
+        var run = TestImage.Load(image).GetType("T")!.GetMethod("M")!.CreateDelegate<Func<int, int>>();
         Assert.IsInstanceOfType(Assert.Throws<Exception>(() => run(1)), runtime);
     }
 
@@ -3390,8 +3311,8 @@ public sealed class ProgramExtractorTests
             return ProgramPaths.Analyze(new ProgramImage(method.Token, [method], [], [], [], [], []));
         }
 
-        Assert.IsNull(Paths(2, 2).Invalid);
-        StringAssert.Contains(Paths(1, 2).Invalid, "the test of the type at the start of a filter needs two places on the stack");
+        Expect.Accepted(Paths(2, 2).Invalid);
+        Expect.Refused("the test of the type at the start of a filter needs two places on the stack", Paths(1, 2).Invalid);
     }
 
     private const string Resources = Types + """
@@ -3409,8 +3330,8 @@ public sealed class ProgramExtractorTests
     public void UsingCallsDisposeOfTheAssembly(string members)
     {
         var image = Compile(members, Resources);
-        var extraction = ProgramExtractor.Extract(image, Token(image, "T", "M"), []);
-        Assert.IsNull(extraction.Unsupported, extraction.Unsupported);
+        var extraction = ProgramExtractor.Extract(image, TestImage.Method(image), []);
+        Expect.Accepted(extraction.Unsupported);
         Assert.Contains(m => m.Name.EndsWith("::Dispose", StringComparison.Ordinal), extraction.Image!.Methods);
     }
 
@@ -3418,18 +3339,12 @@ public sealed class ProgramExtractorTests
     public void UsingWithAnExplicitDisposeIsRefused()
     {
         var image = Compile("public static int M(Hidden p) { using (p) { return p.N; } }", Resources);
-        StringAssert.Contains(ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported, "Hidden implements IDisposable.Dispose explicitly");
+        Expect.Refused("Hidden implements IDisposable.Dispose explicitly", ProgramExtractor.Extract(image, TestImage.Method(image), []).Unsupported);
         var open = Compile("public static int M(Plain p) { using (p) { return p.N; } }", Resources);
-        StringAssert.Contains(ProgramExtractor.Extract(open, Token(open, "T", "M"), []).Unsupported, "Dispose, which a derived class can override");
+        Expect.Refused("Dispose, which a derived class can override", ProgramExtractor.Extract(open, TestImage.Method(open), []).Unsupported);
     }
 
     /* Tokens that name something else, or nothing. No C# compiler writes them. */
-
-    private static int TokenOf(byte[] image, Func<MetadataReader, EntityHandle> handle)
-    {
-        using var pe = new PEReader(new MemoryStream(image, writable: false));
-        return MetadataTokens.GetToken(handle(pe.GetMetadataReader()));
-    }
 
     /// <summary>The offset of a literal in the heap of strings. In front of its characters stands one byte with the length.</summary>
     private static int Text(byte[] image, string text)
@@ -3463,16 +3378,16 @@ public sealed class ProgramExtractorTests
     public void LiteralWithATokenThatNamesNoStringIsRefused(string what)
     {
         var image = Compile(Literals);
-        var method = Token(image, "T", "M");
+        var method = TestImage.Method(image);
         ProgramExtraction Extract(byte[] image, bool described) => ProgramExtractor.Extract(image, method, [], texts: described ? IrText.Number : null);
-        Assert.IsNull(Extract(image, true).Unsupported);
-        Assert.IsNull(Extract(TestAssemblies.WithToken(image, method, ProgramOp.Ldstr, _ => 0x70000000 | Text(image, "")), true).Unsupported, "The empty string is one.");
+        Expect.Accepted(Extract(image, true).Unsupported);
+        Expect.Accepted(Extract(TestAssemblies.WithToken(image, method, ProgramOp.Ldstr, _ => 0x70000000 | Text(image, "")), true).Unsupported, "The empty string is one.");
 
         var token = what switch
         {
-            "method" => Token(image, "T", "Name"),
+            "method" => TestImage.Method(image, "Name"),
             "other" => 0x0A000001,
-            "field" => TokenOf(image, md => md.FieldDefinitions.Single(f => md.StringComparer.Equals(md.GetFieldDefinition(f).Name, "Next"))),
+            "field" => TestImage.Field(image, "Next", "Cell"),
             "zero" => 0x70000000,
             "inside" => 0x70000000 | (Text(image, "paid") + 2),
             "long" => 0x70000000 | (Text(image, "y\uFFFF") + 1),
@@ -3493,9 +3408,9 @@ public sealed class ProgramExtractorTests
     public void ConstantIsRefusedNextToALiteralThatIsNone(string other, string type, string method, string reason)
     {
         var image = Compile($"public static readonly int F = 7; {other} public static int M(int a) => F;", Kept);
-        ProgramExtraction Extract(byte[] image) => ProgramExtractor.Extract(image, Token(image, "T", "M"), [], texts: IrText.Number);
-        Assert.IsNull(Extract(image).Unsupported);
-        StringAssert.Contains(Extract(TestAssemblies.WithToken(image, Token(image, type, method), ProgramOp.Ldstr, t => t + 2)).Unsupported, "the initializers of its type " + reason + ", so they may throw or run other code.");
+        ProgramExtraction Extract(byte[] image) => ProgramExtractor.Extract(image, TestImage.Method(image), [], texts: IrText.Number);
+        Expect.Accepted(Extract(image).Unsupported);
+        Expect.Refused("the initializers of its type " + reason + ", so they may throw or run other code.", Extract(TestAssemblies.WithToken(image, TestImage.Method(image, method, type), ProgramOp.Ldstr, t => t + 2)).Unsupported);
     }
 
     /// <summary>A constant field is in the table of methods, and a call of <c>Array.Empty</c> in that of static fields, each under its own token.</summary>
@@ -3505,10 +3420,10 @@ public sealed class ProgramExtractorTests
     public void LoadOfAStaticFieldWithTheTokenOfSomethingElseIsRefused(string what)
     {
         var image = Compile("static readonly Loner F = new Loner(); static object Name() => new Loner(); static object Empty() => Array.Empty<int>(); static object Read() => F; public static bool M(int a) => Name() != null && Empty() != null && Read() != null;");
-        ProgramExtraction Extract(byte[] image) => ProgramExtractor.Extract(image, Token(image, "T", "M"), []);
-        Assert.IsNull(Extract(image).Unsupported);
-        var token = what == "Name" ? Token(image, "T", what) : 0x2B000001;
-        var changed = TestAssemblies.WithToken(image, Token(image, "T", "Read"), ProgramOp.Ldsfld, _ => token);
+        ProgramExtraction Extract(byte[] image) => ProgramExtractor.Extract(image, TestImage.Method(image), []);
+        Expect.Accepted(Extract(image).Unsupported);
+        var token = what == "Name" ? TestImage.Method(image, what) : 0x2B000001;
+        var changed = TestAssemblies.WithToken(image, TestImage.Method(image, "Read"), ProgramOp.Ldsfld, _ => token);
         Assert.AreEqual("T::Read uses a static field of a generic type or of another assembly; that is outside the profile.", Extract(changed).Unsupported);
     }
 
@@ -3539,8 +3454,8 @@ public sealed class ProgramExtractorTests
     public void InstructionWithATokenThatNamesNothingIsRefused(ProgramOp op, int token, string reason)
     {
         var image = Compile(EveryToken);
-        var method = Token(image, "T", "M");
-        Assert.IsNull(ProgramExtractor.Extract(image, method, []).Unsupported);
+        var method = TestImage.Method(image);
+        Expect.Accepted(ProgramExtractor.Extract(image, method, []).Unsupported);
         var unsupported = ProgramExtractor.Extract(TestAssemblies.WithToken(image, method, op, _ => token), method, []).Unsupported;
         StringAssert.StartsWith(unsupported, $"T::M uses the token {ProgramText.Token(token)} (IL offset ");
         StringAssert.EndsWith(unsupported, $"), which {reason}; that is not valid code.");
@@ -3552,19 +3467,18 @@ public sealed class ProgramExtractorTests
     public void OtherPlacesWithATokenThatNamesSomethingElseAreRefused(int token)
     {
         var image = Compile(EveryToken);
-        var method = Token(image, "T", "M");
-        string Reason(byte[] changed) => ProgramExtractor.Extract(changed, method, []).Unsupported!;
-        StringAssert.Contains(Reason(TestAssemblies.WithToken(image, method, ProgramOp.Isinst, _ => token)), "T::M asks for a type that is no ordinary class of the assembly");
-        Assert.AreEqual($"The header of T::M names its local variables with the token {ProgramText.Token(token)}, which names no signature; that is not valid code.", Reason(TestAssemblies.WithLocals(image, method, token)));
+        var method = TestImage.Method(image);
+        Expect.Refused("T::M asks for a type that is no ordinary class of the assembly", TestAssemblies.Refusal(TestAssemblies.WithToken(image, method, ProgramOp.Isinst, _ => token), []));
+        Assert.AreEqual($"The header of T::M names its local variables with the token {ProgramText.Token(token)}, which names no signature; that is not valid code.", TestAssemblies.Refusal(TestAssemblies.WithLocals(image, method, token), []));
 
         // The delegate of a lambda: what makes it, the method behind it, and the object it is called on.
         var lambda = Compile("public static int M(int a) { Func<int, int> f = x => x; return f(a); }");
-        method = Token(lambda, "T", "M");
-        Assert.IsNull(ProgramExtractor.Extract(lambda, method, []).Unsupported);
-        StringAssert.Contains(Reason(TestAssemblies.WithToken(lambda, method, ProgramOp.Newobj, _ => token)), "makes a delegate of another type than Action, Func or one of the assembly");
-        StringAssert.Contains(Reason(TestAssemblies.WithToken(lambda, Token(lambda, "<>c", ".cctor"), ProgramOp.Newobj, _ => token)), "uses the static field T/<>c::<>9__0_0");
-        StringAssert.Contains(Reason(TestAssemblies.WithToken(lambda, Token(lambda, "<>c", ".ctor"), ProgramOp.Call, _ => token)), "uses the static field T/<>c::<>9__0_0");
-        StringAssert.Contains(Reason(TestAssemblies.WithToken(lambda, method, ProgramOp.Ldftn, _ => 0x7A000004)), "makes a delegate of another type than Action, Func or one of the assembly");
+        method = TestImage.Method(lambda);
+        Expect.Accepted(ProgramExtractor.Extract(lambda, method, []).Unsupported);
+        Expect.Refused("makes a delegate of another type than Action, Func or one of the assembly", TestAssemblies.Refusal(TestAssemblies.WithToken(lambda, method, ProgramOp.Newobj, _ => token), []));
+        Expect.Refused("uses the static field T/<>c::<>9__0_0", TestAssemblies.Refusal(TestAssemblies.WithToken(lambda, TestImage.Method(lambda, ".cctor", "<>c"), ProgramOp.Newobj, _ => token), []));
+        Expect.Refused("uses the static field T/<>c::<>9__0_0", TestAssemblies.Refusal(TestAssemblies.WithToken(lambda, TestImage.Method(lambda, ".ctor", "<>c"), ProgramOp.Call, _ => token), []));
+        Expect.Refused("makes a delegate of another type than Action, Func or one of the assembly", TestAssemblies.Refusal(TestAssemblies.WithToken(lambda, method, ProgramOp.Ldftn, _ => 0x7A000004), []));
     }
 
     /// <summary>The tables behind the tokens can hold as much nonsense as a body.</summary>
@@ -3573,10 +3487,10 @@ public sealed class ProgramExtractorTests
     {
         // The native method gives the assembly a row for a module, which a reference to a member can name.
         var image = Compile("[System.Runtime.InteropServices.DllImport(\"x\")] public static extern void Native(); public static int M(System.Collections.Generic.List<int> all, Loner one) => 1; public static int N(int a, int b) => Math.Max(a, b); public static int O(Square s) => s.Area();");
-        string? Reason(byte[] changed, string method, string type = "T") => ProgramExtractor.Extract(changed, Token(image, type, method), []).Unsupported;
-        Assert.IsNull(Reason(image, "M"));
-        Assert.IsNull(Reason(image, "N")); // issue 353: the valid Math.Max reference is now described.
-        Assert.IsNull(Reason(image, "O"));
+        string? Reason(byte[] changed, string method, string type = "T") => ProgramExtractor.Extract(changed, TestImage.Method(image, method, type), []).Unsupported;
+        Expect.Accepted(Reason(image, "M"));
+        Expect.Accepted(Reason(image, "N")); // issue 353: the valid Math.Max reference is now described.
+        Expect.Accepted(Reason(image, "O"));
 
         // In the signature of M (ECMA-335 II.23.2) stands List<int>, then Loner. The other one has List without a type argument, then Loner[][][].
         var at = image.AsSpan().IndexOf<byte>([0x00, 0x02, 0x08, 0x15, 0x12]) + 3;
@@ -3603,15 +3517,8 @@ public sealed class ProgramExtractorTests
     private static byte[] AsIn(byte[] image, ProgramOp op)
     {
         var operand = 0;
-        TestAssemblies.WithToken(image, Token(image, "T", "D"), op, token => operand = token);
-        return TestAssemblies.WithToken(image, Token(image, "T", "M"), op, _ => operand);
-    }
-
-    /// <param name="libraries">What lies next to the DLL.</param>
-    private static string? Reason(byte[] image, params byte[][] libraries)
-    {
-        using var directory = TestAssemblies.Beside(libraries);
-        return ProgramExtractor.Extract(image, Token(image, "T", "M"), [], beside: directory.Path).Unsupported;
+        TestAssemblies.WithToken(image, TestImage.Method(image, "D"), op, token => operand = token);
+        return TestAssemblies.WithToken(image, TestImage.Method(image), op, _ => operand);
     }
 
     /// <summary>It writes as many zeros as its type is long. Of an <c>int?</c> that a <c>byte?</c> clears the value stays, and a rule that says 0 was proven.</summary>
@@ -3630,8 +3537,8 @@ public sealed class ProgramExtractorTests
     public void InitobjOfAnotherTypeThanTheVariableIsRefused(string method, string other, int offset)
     {
         var image = Compile($"{method} public static void D({other} x) {{ x = default; }}", Lengths);
-        Assert.IsNull(Reason(image));
-        Assert.AreEqual($"T::M clears a variable with an initobj for another type (IL offset {offset}); that is outside the profile.", Reason(AsIn(image, ProgramOp.Initobj)));
+        Expect.Accepted(TestAssemblies.Refusal(image, []));
+        Assert.AreEqual($"T::M clears a variable with an initobj for another type (IL offset {offset}); that is outside the profile.", TestAssemblies.Refusal(AsIn(image, ProgramOp.Initobj), []));
     }
 
     /// <summary>An enum is the integer behind it, and <c>initobj</c> writes as many zeros for one as for the other.</summary>
@@ -3642,13 +3549,13 @@ public sealed class ProgramExtractorTests
     public void InitobjOfATypeWithTheSameValuesIsAccepted(string method, string other)
     {
         var image = Compile($"{method} public static void D({other} x) {{ x = default; }}", Lengths);
-        Assert.IsNull(Reason(image));
-        Assert.IsNull(Reason(AsIn(image, ProgramOp.Initobj)));
+        Expect.Accepted(TestAssemblies.Refusal(image, []));
+        Expect.Accepted(TestAssemblies.Refusal(AsIn(image, ProgramOp.Initobj), []));
     }
 
     [TestMethod]
     public void InitobjOfAStructInAFieldKeepsItsReason()
-        => StringAssert.StartsWith(Reason(Compile("public static void M(Places p) { p.S = default; }", Lengths)), "The method T::M has an invalid path: the instruction finds other values than it needs");
+        => StringAssert.StartsWith(TestAssemblies.Refusal(Compile("public static void M(Places p) { p.S = default; }", Lengths), []), "The method T::M has an invalid path: the instruction finds other values than it needs");
 
     /// <summary>
     /// Lean knows that a value is a <c>Nullable</c> or a struct, and not which one. The runtime reads and copies as many bytes as the type has: false rules about an empty <c>int?</c>
@@ -3669,8 +3576,8 @@ public sealed class ProgramExtractorTests
     public void NullableOrStructInThePlaceOfAnotherIsRefused(ProgramOp op, int offset, string members)
     {
         var image = Compile(members, Lengths);
-        Assert.IsNull(Reason(image));
-        var extraction = ProgramExtractor.Extract(AsIn(image, op), Token(image, "T", "M"), []);
+        Expect.Accepted(TestAssemblies.Refusal(image, []));
+        var extraction = ProgramExtractor.Extract(AsIn(image, op), TestImage.Method(image), []);
         Assert.AreEqual($"The method T::M uses a Nullable or a struct as one of another type (IL offset {offset}); that is outside the profile.", extraction.Unsupported);
         Assert.IsNull(extraction.Image);
     }
@@ -3685,9 +3592,9 @@ public sealed class ProgramExtractorTests
     {
         var image = Compile($"static int I(int? x, int y) => y; static int U(uint? x, int y) => y; static int S(Small x, int y) => y; static int O(object x, int y) => y; static int RunI(OfInt f, int y) => f(null, y); static int RunU(OfUInt f, int y) => f(null, y); "
             + $"public static int M(int a) {{ {body} }} public static int D(int a) {{ {other} }}", Lengths);
-        Assert.IsNull(Reason(image));
-        var reason = Reason(AsIn(image, op));
-        StringAssert.Contains(reason, op == ProgramOp.Call ? "The method T::RunU calls a delegate, and the program makes one of T::I, which takes another Nullable or struct (IL offset " : "The method T::M calls a delegate, and the program makes one of T::");
+        Expect.Accepted(TestAssemblies.Refusal(image, []));
+        var reason = TestAssemblies.Refusal(AsIn(image, op), []);
+        Expect.Refused(op == ProgramOp.Call ? "The method T::RunU calls a delegate, and the program makes one of T::I, which takes another Nullable or struct (IL offset " : "The method T::M calls a delegate, and the program makes one of T::", reason);
         StringAssert.EndsWith(reason, "); the model does not tell the two apart.");
     }
 
@@ -3709,15 +3616,15 @@ public sealed class ProgramExtractorTests
     [DataRow("Func<int?, int> g = x => 1; Func<uint?, int> h = x => 1; return Many(null) + g(null) + h(null);", true, DisplayName = "a delegate out of an array, whose type is not followed")]
     public void ProgramWithTwoKindsOfDelegates(string body, bool refused)
     {
-        var reason = Reason(Compile($"delegate int Again(Again again); static int I(int? x, int y) => y; static int U(uint? x, int y) => y; static OfInt MadeI() => T.I; static int RunI(OfInt f, int y) => f(null, y); static int RunU(OfUInt f, int y) => f(null, y); "
-            + $"static int Many(Func<int?, int>[] many) => many[0](null); public static int M(int a) {{ {body} }}", Lengths));
+        var reason = TestAssemblies.Refusal(Compile($"delegate int Again(Again again); static int I(int? x, int y) => y; static int U(uint? x, int y) => y; static OfInt MadeI() => T.I; static int RunI(OfInt f, int y) => f(null, y); static int RunU(OfUInt f, int y) => f(null, y); "
+            + $"static int Many(Func<int?, int>[] many) => many[0](null); public static int M(int a) {{ {body} }}", Lengths), []);
         if (refused)
         {
             StringAssert.EndsWith(reason, "the model does not tell the two apart.");
         }
         else
         {
-            Assert.IsNull(reason);
+            Expect.Accepted(reason);
         }
     }
 
@@ -3736,8 +3643,8 @@ public sealed class ProgramExtractorTests
         var image = Compile("static int I(int? x, int y) => y; static int U(uint? x, int y) => y; [System.Runtime.CompilerServices.MethodImpl(256)] static int I1(int? x) => 1; static int U1(uint? x) => 2; "
             + "static Func<int?, int> MadeI() => I1; static Func<uint?, int> MadeU() => U1; static int RunI(Func<int?, int> f) => f(null); static int RunU(Func<uint?, int> f) => f(null); "
             + $"public static int M(int a) {{ {body} }} public static int D(int a) {{ {other} }}", Lengths);
-        Assert.IsNull(Reason(image));
-        StringAssert.EndsWith(Reason(AsIn(image, op)), "); the model does not tell the two apart.");
+        Expect.Accepted(TestAssemblies.Refusal(image, []));
+        StringAssert.EndsWith(TestAssemblies.Refusal(AsIn(image, op), []), "); the model does not tell the two apart.");
     }
 
     /// <summary>
@@ -3747,12 +3654,12 @@ public sealed class ProgramExtractorTests
     public void CallOfADelegateWithAnotherSignatureThanItsTypeIsRefused()
     {
         var image = Compile("public static int M(int a) { Func<int?, bool, int> f = (x, y) => 1; Func<uint?, bool, bool> g = (x, y) => y; return f(null, true) + (g(null, true) ? 1 : 0); }", Lengths);
-        Assert.IsNull(Reason(image));
+        Expect.Accepted(TestAssemblies.Refusal(image, []));
         // An instance method with two parameters: the result !2, then !0 and !1 (ECMA-335 II.23.2.2). Both calls use it.
         byte[] signature = [0x20, 2, 0x13, 2, 0x13, 0, 0x13, 1];
         image[image.AsSpan().IndexOf(signature) + 3] = 1;
         Assert.AreEqual(-1, image.AsSpan().IndexOf(signature));
-        StringAssert.StartsWith(Reason(image), "T::M uses System.Func`3::Invoke with parameters or a result that .NET does not have there (IL offset ");
+        StringAssert.StartsWith(TestAssemblies.Refusal(image, []), "T::M uses System.Func`3::Invoke with parameters or a result that .NET does not have there (IL offset ");
     }
 
     /// <summary>
@@ -3776,8 +3683,8 @@ public sealed class ProgramExtractorTests
     public void AMemberOfNetWithASignatureItDoesNotHaveIsRefused(string members, string signature, string changed, string from, string member)
     {
         var image = Compile(members);
-        ProgramExtraction Extracted() => ProgramExtractor.Extract(image, Token(image, "T", "M"), [], texts: IrText.Number);
-        Assert.IsNull(Extracted().Unsupported);
+        ProgramExtraction Extracted() => ProgramExtractor.Extract(image, TestImage.Method(image), [], texts: IrText.Number);
+        Expect.Accepted(Extracted().Unsupported);
         Convert.FromHexString(changed).CopyTo(image, image.AsSpan().IndexOf(Convert.FromHexString(signature)));
         var reason = Extracted().Unsupported;
         StringAssert.StartsWith(reason, $"{(from.Contains(':', StringComparison.Ordinal) ? from : "T::" + from)} uses {member} with parameters or a result that .NET does not have there (IL offset ");
@@ -3789,14 +3696,14 @@ public sealed class ProgramExtractorTests
     public void AnExceptionOutOfAnotherClassThanItsConstructorTakesIsRefused()
     {
         var image = Compile("public static void M(string a, Exception e) => throw new ArgumentException(a, e); static object Other(Version v) => v;");
-        Assert.IsNull(Reason(image));
+        Expect.Accepted(TestAssemblies.Refusal(image, []));
         using var pe = new PEReader(new MemoryStream(image, writable: false));
         var md = pe.GetMetadataReader();
         byte Named(string name) => checked((byte)CodedIndex.TypeDefOrRef(md.TypeReferences.Single(t => md.StringComparer.Equals(md.GetTypeReference(t).Name, name))));
         byte[] signature = [0x20, 2, 0x01, 0x0E, 0x12, Named("Exception")];
         var changed = (byte[])image.Clone();
         changed[image.AsSpan().IndexOf(signature) + 5] = Named("Version");
-        Assert.AreEqual("T::M uses System.ArgumentException::.ctor with parameters or a result that .NET does not have there (IL offset 2); the runtime throws there.", Reason(changed));
+        Assert.AreEqual("T::M uses System.ArgumentException::.ctor with parameters or a result that .NET does not have there (IL offset 2); the runtime throws there.", TestAssemblies.Refusal(changed, []));
     }
 
     /// <summary>The runtime gives the constructor of a delegate an object and the address of a method, whatever the DLL says it takes.</summary>
@@ -3804,9 +3711,9 @@ public sealed class ProgramExtractorTests
     public void AConstructorOfADelegateOfTheAssemblyWithAnotherSignatureIsRefused()
     {
         var image = Compile("static int Id(int a) => a; public static bool M(int a) { var f = new Own(Id); return f == null; }");
-        Assert.IsNull(Reason(image));
+        Expect.Accepted(TestAssemblies.Refusal(image, []));
         Convert.FromHexString("052002011C08").CopyTo(image, image.AsSpan().IndexOf(Convert.FromHexString("052002011C18")));
-        Assert.AreEqual("T::M uses Own::.ctor, a constructor of a delegate that does not take an object and the address of a method; that is outside the profile.", Reason(image));
+        Assert.AreEqual("T::M uses Own::.ctor, a constructor of a delegate that does not take an object and the address of a method; that is outside the profile.", TestAssemblies.Refusal(image, []));
     }
 
     /// <summary>
@@ -3816,9 +3723,9 @@ public sealed class ProgramExtractorTests
     public void ACachedDelegateToAMethodOfAnotherClassThanItsObjectIsRefused()
     {
         var image = Compile("public static int M(int a) { Func<int, int> f = x => x; return f(a); } public static int D(Loner a) { Func<int, int> f = a.Add; return f(1); }", Types.Replace("public sealed class Loner {", "public sealed class Loner { public int Add(int x) => x;", StringComparison.Ordinal));
-        Assert.IsNull(Reason(image));
-        Assert.IsNull(ProgramExtractor.Extract(image, Token(image, "T", "D"), []).Unsupported);
-        Assert.AreEqual("T::M makes a delegate of another type than Action, Func or one of the assembly, or one to a method of another assembly or of another class than its object; that is outside the profile.", Reason(AsIn(image, ProgramOp.Ldftn)));
+        Expect.Accepted(TestAssemblies.Refusal(image, []));
+        Expect.Accepted(ProgramExtractor.Extract(image, TestImage.Method(image, "D"), []).Unsupported);
+        Assert.AreEqual("T::M makes a delegate of another type than Action, Func or one of the assembly, or one to a method of another assembly or of another class than its object; that is outside the profile.", TestAssemblies.Refusal(AsIn(image, ProgramOp.Ldftn), []));
     }
 
     /// <summary>Nothing but the signature of the delegate names the type. It was missing in the table of classes, counted as a reference, and a false rule was proven.</summary>
@@ -3828,8 +3735,8 @@ public sealed class ProgramExtractorTests
     public void DelegateThatTakesATypeNothingElseUsesIsRefused(string other, string value)
     {
         var image = Compile($"static int First(object x, int y) => y; public static int M(int a) {{ OfObject f = First; return f(null, a); }} public static int D({other} f, int a) => f({value}, a);", Lengths);
-        Assert.IsNull(Reason(image));
-        var extraction = ProgramExtractor.Extract(AsIn(image, ProgramOp.Callvirt), Token(image, "T", "M"), []);
+        Expect.Accepted(TestAssemblies.Refusal(image, []));
+        var extraction = ProgramExtractor.Extract(AsIn(image, ProgramOp.Callvirt), TestImage.Method(image), []);
         StringAssert.StartsWith(extraction.Unsupported, "The method T::M has an invalid path: the instruction finds other values than it needs");
         var taken = extraction.Rejected!.Externals.Single(e => e.Kind == ExternalKind.DelegateInvoke).Parameters[0].Class;
         Assert.Contains(c => c.Token == taken, extraction.Rejected.Classes, "Lean needs the class in the table to refuse the path.");
@@ -3843,14 +3750,14 @@ public sealed class ProgramExtractorTests
     {
         const string equal = "System.Linq.Enumerable.SequenceEqual(a, a, System.Collections.Generic.EqualityComparer<";
         var image = Compile($"static bool Same(Loner x, Loner y) => true; static bool Other({type} x, {type} y) => true; public static bool M(Loner[] a) => {equal}Loner>.Create(Same)); public static bool D({type}[] a) => {equal}{type}>.Create(Other));", Lengths);
-        Assert.IsNull(Reason(image));
+        Expect.Accepted(TestAssemblies.Refusal(image, []));
         // EqualityComparer.Create is the first call.
-        StringAssert.Contains(Reason(AsIn(image, ProgramOp.Call)), "The method T::M uses System.Collections.Generic.EqualityComparer`1::Create, which is not part of the assembly");
+        Expect.Refused("The method T::M uses System.Collections.Generic.EqualityComparer`1::Create, which is not part of the assembly", TestAssemblies.Refusal(AsIn(image, ProgramOp.Call), []));
         // No array the model describes has such entries, so neither is there a comparer for them.
-        StringAssert.StartsWith(ProgramExtractor.Extract(image, Token(image, "T", "D"), []).Unsupported, "T::D uses a generic method outside the profile");
-        StringAssert.EndsWith(Reason(AsIn(image, ProgramOp.Ldftn)), "calls a delegate, and the program makes one of T::Other, which takes another Nullable or struct (IL offset 35); the model does not tell the two apart.");
+        StringAssert.StartsWith(ProgramExtractor.Extract(image, TestImage.Method(image, "D"), []).Unsupported, "T::D uses a generic method outside the profile");
+        StringAssert.EndsWith(TestAssemblies.Refusal(AsIn(image, ProgramOp.Ldftn), []), "calls a delegate, and the program makes one of T::Other, which takes another Nullable or struct (IL offset 35); the model does not tell the two apart.");
         // A comparison and another lambda, each for its own type.
-        Assert.IsNull(Reason(Compile($"public static bool M(Loner[] a) {{ Func<{type}, {type}, bool> f = (x, y) => true; return f(default, default) && {equal}Loner>.Create((x, y) => true)); }}", Lengths)));
+        Expect.Accepted(TestAssemblies.Refusal(Compile($"public static bool M(Loner[] a) {{ Func<{type}, {type}, bool> f = (x, y) => true; return f(default, default) && {equal}Loner>.Create((x, y) => true)); }}", Lengths), []));
     }
 
     /* The exact types where the program calls SequenceEqual (ADR-14) */
@@ -3922,10 +3829,10 @@ public sealed class ProgramExtractorTests
     public void SequenceEqualOnEntriesOfAnotherTypeIsRefused(ProgramOp op, string changed, int offset, string method, string other)
     {
         var image = Compile($"{EntryMembers} public static bool {method} public static bool {other}", Entries);
-        Assert.IsNull(Reason(image));
+        Expect.Accepted(TestAssemblies.Refusal(image, []));
         var operand = 0;
-        TestAssemblies.WithToken(image, Token(image, "T", "D"), op, token => operand = token);
-        var extraction = ProgramExtractor.Extract(TestAssemblies.WithToken(image, Token(image, "T", changed), op, _ => operand), Token(image, "T", "M"), []);
+        TestAssemblies.WithToken(image, TestImage.Method(image, "D"), op, token => operand = token);
+        var extraction = ProgramExtractor.Extract(TestAssemblies.WithToken(image, TestImage.Method(image, changed), op, _ => operand), TestImage.Method(image), []);
         Assert.AreEqual($"The method T::{changed} {OtherType(offset)}", extraction.Unsupported);
         Assert.IsNull(extraction.Image);
     }
@@ -3937,17 +3844,17 @@ public sealed class ProgramExtractorTests
     public void SequenceEqualOnEntriesOfAnotherTypeOnOnePathIsRefused(string field)
     {
         var image = Compile("public static bool M(Holder h, int n, IEqualityComparer<Row> c) => Enumerable.SequenceEqual(n > 0 ? h.R : h.Q, h.R, c); public static object R(Holder h) => h.R; public static object Q(Holder h) => h.Q; public static object C(Holder h) => h.C;", Entries.Replace("public Row[] R;", "public Row[] R, Q;", StringComparison.Ordinal));
-        Assert.IsNull(Reason(image));
+        Expect.Accepted(TestAssemblies.Refusal(image, []));
         string Load(string name)
         {
             var operand = 0;
-            TestAssemblies.WithToken(image, Token(image, "T", name), ProgramOp.Ldfld, token => operand = token);
+            TestAssemblies.WithToken(image, TestImage.Method(image, name), ProgramOp.Ldfld, token => operand = token);
             return "7B" + Convert.ToHexString(BitConverter.GetBytes(operand));
         }
 
         // Q stands there once, R a second time as the other argument.
-        var changed = TestAssemblies.WithCode(image, Token(image, "T", "M"), Load(field) + (field == "R" ? "02" : "2B"), Load("C") + (field == "R" ? "02" : "2B"));
-        Assert.AreEqual($"The method T::M {OtherType(25)}", Reason(changed));
+        var changed = TestAssemblies.WithCode(image, TestImage.Method(image), Load(field) + (field == "R" ? "02" : "2B"), Load("C") + (field == "R" ? "02" : "2B"));
+        Assert.AreEqual($"The method T::M {OtherType(25)}", TestAssemblies.Refusal(changed, []));
     }
 
     /// <summary>What these derive from the DLL of the program does not say.</summary>
@@ -3989,10 +3896,10 @@ public sealed class ProgramExtractorTests
             string? Asking(string how)
             {
                 var image = Compile($"static bool Of(Row[] a) => Enumerable.SequenceEqual(a, a, null); public static bool {method}".Replace(".Asked()", how, StringComparison.Ordinal), types.Replace(".Asked()", how, StringComparison.Ordinal), optimization, Library);
-                return Unsupported(image, "M", Library);
+                return TestAssemblies.Refusal(image, [Library], texts: IrText.Number);
             }
 
-            Assert.IsNull(Asking(" == null"), optimization.ToString());
+            Expect.Accepted(Asking(" == null"), optimization.ToString());
             var refused = Asking(".SequenceEqual(null, null)");
             StringAssert.StartsWith(refused, $"The method {(asks.Contains(':', StringComparison.Ordinal) ? asks : "T::" + asks)} uses an object, an array, a list, a comparer or a delegate as one of another type, or one whose type is not known (IL offset ", optimization.ToString());
         }
@@ -4007,7 +3914,7 @@ public sealed class ProgramExtractorTests
     [DataRow("M(Row[] a, Half w) { Func<Half, bool> f = TakesOpen; return f(w) && OfRows(a, null); }", false, DisplayName = "one for a derived class")]
     public void ADelegateOfAnUnknownTypeIsNotCalled(string method, bool refused)
     {
-        var reason = Reason(Compile($"{EntryMembers} static ArgumentException Fail() => null; static LibraryFault Late() => null; static bool TakesOpen(Open x) => x == null; public static bool {method}", Entries + " public class Wide<TItem> : Open { }", references: Library), Library);
+        var reason = TestAssemblies.Refusal(Compile($"{EntryMembers} static ArgumentException Fail() => null; static LibraryFault Late() => null; static bool TakesOpen(Open x) => x == null; public static bool {method}", Entries + " public class Wide<TItem> : Open { }", references: Library), [Library]);
         Assert.AreEqual(refused, reason?.StartsWith("The method T::M uses an object, an array, a list, a comparer or a delegate as one of another type, or one whose type is not known (IL offset ", StringComparison.Ordinal) ?? false, reason);
     }
 
@@ -4030,8 +3937,8 @@ public sealed class ProgramExtractorTests
     public void ADelegateOnAnObjectOfAnotherClassIsRefused(ProgramOp op, string method, string other, string where, int offset)
     {
         var image = Compile($"public static bool {method} public static bool {other}", Bound);
-        Assert.IsNull(Reason(image));
-        Assert.AreEqual($"The method {where} {OtherType(offset)}", Reason(AsIn(image, op)));
+        Expect.Accepted(TestAssemblies.Refusal(image, []));
+        Assert.AreEqual($"The method {where} {OtherType(offset)}", TestAssemblies.Refusal(AsIn(image, op), []));
     }
 
     [TestMethod]
@@ -4040,8 +3947,8 @@ public sealed class ProgramExtractorTests
     [DataRow("M(Row[] a, Pair<Row> p) { Func<Row[], bool> f = p.Asks; return f(a) && Enumerable.SequenceEqual(a, a, null); }", DisplayName = "a generic class that the method does not use")]
     public void ADelegateOnAnObjectOfItsClassIsAccepted(string method)
     {
-        var reason = Reason(Compile($"public static bool {method}", Bound.Replace("public class Pair<TItem> : IEnumerable<TItem> {", "public class Asker { public bool Asks(Row[] a) => a == null; } public class Pair<TItem> : Asker, IEnumerable<TItem> {", StringComparison.Ordinal)));
-        Assert.IsNull(reason);
+        var reason = TestAssemblies.Refusal(Compile($"public static bool {method}", Bound.Replace("public class Pair<TItem> : IEnumerable<TItem> {", "public class Asker { public bool Asks(Row[] a) => a == null; } public class Pair<TItem> : Asker, IEnumerable<TItem> {", StringComparison.Ordinal)), []);
+        Expect.Accepted(reason);
     }
 
     private const string Initialized = Entries + """
@@ -4072,10 +3979,10 @@ public sealed class ProgramExtractorTests
     public void AListOfAnotherTypeInAStaticObjectIsRefused(string type, string list, int offset)
     {
         var image = Compile($"public static bool M() => Enumerable.SequenceEqual({list}, {list}, null); public static bool D() => new List<Tone>() == null;", Initialized);
-        Assert.IsNull(Reason(image));
+        Expect.Accepted(TestAssemblies.Refusal(image, []));
         var operand = 0;
-        TestAssemblies.WithToken(image, Token(image, "T", "D"), ProgramOp.Newobj, token => operand = token);
-        Assert.AreEqual($"The method T::M {OtherType(offset)}", Reason(TestAssemblies.WithToken(image, Token(image, type, ".cctor"), ProgramOp.Newobj, _ => operand)));
+        TestAssemblies.WithToken(image, TestImage.Method(image, "D"), ProgramOp.Newobj, token => operand = token);
+        Assert.AreEqual($"The method T::M {OtherType(offset)}", TestAssemblies.Refusal(TestAssemblies.WithToken(image, TestImage.Method(image, ".cctor", type), ProgramOp.Newobj, _ => operand), []));
     }
 
     /// <summary>What such an object holds has the type of what the initializer stores.</summary>
@@ -4088,7 +3995,7 @@ public sealed class ProgramExtractorTests
     [DataRow("Other.A.F(1)", DisplayName = "a delegate without a result")]
     [DataRow("Empty.H.L.SequenceEqual(Empty.H.L, null)", DisplayName = "null")]
     public void AStaticObjectHoldsWhatItsInitializerStores(string asks)
-        => Assert.IsNull(Reason(Compile($"public static bool M(Row[] a) {{ {(asks.StartsWith("Other.A", StringComparison.Ordinal) ? asks + "; return" : "return " + asks + " &&")} Enumerable.SequenceEqual(a, a, null); }}", Initialized)));
+        => Expect.Accepted(TestAssemblies.Refusal(Compile($"public static bool M(Row[] a) {{ {(asks.StartsWith("Other.A", StringComparison.Ordinal) ? asks + "; return" : "return " + asks + " &&")} Enumerable.SequenceEqual(a, a, null); }}", Initialized), []));
 
     /// <summary>The delegate of a lambda is one of its type only if the method takes and returns what that says. That matters only where the delegate is called.</summary>
     [TestMethod]
@@ -4106,13 +4013,13 @@ public sealed class ProgramExtractorTests
                 public static readonly Func<int, int, int> R = (x, y) => x; public static readonly Func<int, bool> N = x => true; public static readonly Func<long, int, bool> P = (x, y) => true;
             }
             """);
-        Assert.IsNull(Reason(image));
-        var initializer = Token(image, "Several", ".cctor");
+        Expect.Accepted(TestAssemblies.Refusal(image, []));
+        var initializer = TestImage.Method(image, ".cctor", "Several");
         using var pe = new PEReader(new MemoryStream(image, writable: false));
         var code = pe.GetMethodBody(pe.GetMetadataReader().GetMethodDefinition((MethodDefinitionHandle)MetadataTokens.EntityHandle(initializer)).RelativeVirtualAddress).GetILBytes()!;
         var made = Enumerable.Range(0, code.Length - 5).Where(at => code[at] == 0xFE && code[at + 1] == 0x06).Select(at => Convert.ToHexString(code, at, 6)).ToList();
         Assert.HasCount(4, made);
-        Assert.AreEqual(asks[0] == ' ' ? null : $"The method T::M {OtherType(12)}", Reason(TestAssemblies.WithCode(image, initializer, made[0], made[lambda])));
+        Assert.AreEqual(asks[0] == ' ' ? null : $"The method T::M {OtherType(12)}", TestAssemblies.Refusal(TestAssemblies.WithCode(image, initializer, made[0], made[lambda]), []));
     }
 
     /// <summary>What C# writes in the text of an exception goes to a method of .NET, and nothing in the model depends on it.</summary>
@@ -4123,7 +4030,7 @@ public sealed class ProgramExtractorTests
             static readonly HashSet<string> Names = new HashSet<string>();
             public static bool M(Row[] a, int n) { if (n < 0) throw new ArgumentException("Known are " + string.Join(", ", Names)); return Enumerable.SequenceEqual(a, a, null); }
             """, Entries);
-        Assert.IsNull(ProgramExtractor.Extract(image, Token(image, "T", "M"), [], texts: IrText.Number).Unsupported);
+        Expect.Accepted(ProgramExtractor.Extract(image, TestImage.Method(image), [], texts: IrText.Number).Unsupported);
     }
 
     /// <summary>What C# converts without a cast stays accepted: an array of a derived class is one of the base class, and a comparer of the base class takes the derived one.</summary>
@@ -4161,7 +4068,7 @@ public sealed class ProgramExtractorTests
         foreach (var optimization in new[] { OptimizationLevel.Release, OptimizationLevel.Debug })
         {
             var image = Compile($"{EntryMembers} public static bool {method}", Entries, optimization);
-            Assert.IsNull(ProgramExtractor.Extract(image, Token(image, "T", "M"), [], texts: IrText.Number).Unsupported, optimization.ToString());
+            Expect.Accepted(ProgramExtractor.Extract(image, TestImage.Method(image), [], texts: IrText.Number).Unsupported, optimization.ToString());
         }
     }
 
@@ -4171,7 +4078,7 @@ public sealed class ProgramExtractorTests
     [DataRow("M(LinkedList<Row> a, Pair<Row> b) => Enumerable.SequenceEqual(b, a, null);", 3, DisplayName = "one of the two")]
     [DataRow("M(LibraryFault[] a, Exception[] b) => Enumerable.SequenceEqual(a, b, null);", 3, DisplayName = "classes of another assembly")]
     public void SequenceEqualOnATypeThatIsNotKnownIsRefused(string method, int offset)
-        => Assert.AreEqual($"The method T::M {OtherType(offset)}", Reason(Compile($"public static bool {method}", Entries, references: Library), Library));
+        => Assert.AreEqual($"The method T::M {OtherType(offset)}", TestAssemblies.Refusal(Compile($"public static bool {method}", Entries, references: Library), [Library]));
 
     /* The class of an object (issue 280) */
 
@@ -4241,10 +4148,10 @@ public sealed class ProgramExtractorTests
     public void AnObjectOfAnotherClassIsRefused(ProgramOp op, string changed, int offset, string method, string other)
     {
         var image = Compile($"{ShapeMembers} public static int {method} public static int {other}", Shapes);
-        Assert.IsNull(Reason(image));
+        Expect.Accepted(TestAssemblies.Refusal(image, []));
         var operand = 0;
-        TestAssemblies.WithToken(image, Token(image, "T", "D"), op, token => operand = token);
-        Assert.AreEqual($"The method T::{changed} {OtherType(offset)}", Reason(TestAssemblies.WithToken(image, Token(image, "T", changed), op, _ => operand)));
+        TestAssemblies.WithToken(image, TestImage.Method(image, "D"), op, token => operand = token);
+        Assert.AreEqual($"The method T::{changed} {OtherType(offset)}", TestAssemblies.Refusal(TestAssemblies.WithToken(image, TestImage.Method(image, changed), op, _ => operand), []));
     }
 
     /// <summary>What C# writes for objects of several classes. The neighbours of the refused ones are among them.</summary>
@@ -4278,7 +4185,7 @@ public sealed class ProgramExtractorTests
             var image = Compile($"{ShapeMembers} public static int {method}", Shapes, optimization);
             foreach (var texts in new Func<string, long>?[] { null, IrText.Number })
             {
-                Assert.IsNull(ProgramExtractor.Extract(image, Token(image, "T", "M"), [], texts: texts).Unsupported, optimization.ToString());
+                Expect.Accepted(ProgramExtractor.Extract(image, TestImage.Method(image), [], texts: texts).Unsupported, optimization.ToString());
             }
         }
     }
@@ -4294,8 +4201,8 @@ public sealed class ProgramExtractorTests
     public void AnObjectOfAnUnknownTypeIsNotAskedForItsClass(string method, string asks, int offset)
     {
         var image = Compile($"{ShapeMembers} public static int {method}", Shapes, references: Library);
-        Assert.AreEqual($"The method T::{asks} {OtherType(offset)}", Reason(image, Library));
-        Assert.IsNull(Reason(Compile($"{ShapeMembers} public static int {method.Replace("LibraryFault", "TimeoutException", StringComparison.Ordinal).Replace("LibraryHandle s", "Pen s", StringComparison.Ordinal)}", Shapes)));
+        Assert.AreEqual($"The method T::{asks} {OtherType(offset)}", TestAssemblies.Refusal(image, [Library]));
+        Expect.Accepted(TestAssemblies.Refusal(Compile($"{ShapeMembers} public static int {method.Replace("LibraryFault", "TimeoutException", StringComparison.Ordinal).Replace("LibraryHandle s", "Pen s", StringComparison.Ordinal)}", Shapes), []));
     }
 
     /// <summary>The initializer stores an object of a class that has not the interface of the field. .NET answers <c>is</c> by the type of the field, or by the object, once it has compiled the method again.</summary>
@@ -4303,10 +4210,10 @@ public sealed class ProgramExtractorTests
     public void AnObjectOfAnotherClassInAStaticFieldIsNotAskedForItsClass()
     {
         var image = Compile("public static int M() => ((object)Kept.Many) is Dot d ? d.N : 0; public static int D() => new Dot().N;", Shapes);
-        Assert.IsNull(Reason(image));
+        Expect.Accepted(TestAssemblies.Refusal(image, []));
         var operand = 0;
-        TestAssemblies.WithToken(image, Token(image, "T", "D"), ProgramOp.Newobj, token => operand = token);
-        Assert.AreEqual($"The method T::M {OtherType(5)}", Reason(TestAssemblies.WithToken(image, Token(image, "Kept", ".cctor"), ProgramOp.Newobj, _ => operand)));
+        TestAssemblies.WithToken(image, TestImage.Method(image, "D"), ProgramOp.Newobj, token => operand = token);
+        Assert.AreEqual($"The method T::M {OtherType(5)}", TestAssemblies.Refusal(TestAssemblies.WithToken(image, TestImage.Method(image, ".cctor", "Kept"), ProgramOp.Newobj, _ => operand), []));
     }
 
     /// <summary>A path that brings an object meets one that brings a string. Where strings are described, only null may do that.</summary>
@@ -4314,8 +4221,8 @@ public sealed class ProgramExtractorTests
     public void AnObjectWhereThePathsBringAStringIsRefused()
     {
         var image = Compile($"{ShapeMembers} public static bool M(string s, int n) => (n > 0 ? Name() : s) == s; public static int D() => MakeOne().A;", Shapes);
-        string? Texts(byte[] of) => ProgramExtractor.Extract(of, Token(of, "T", "M"), [], texts: IrText.Number).Unsupported;
-        Assert.IsNull(Texts(image));
+        string? Texts(byte[] of) => ProgramExtractor.Extract(of, TestImage.Method(of), [], texts: IrText.Number).Unsupported;
+        Expect.Accepted(Texts(image));
         Assert.AreEqual($"The method T::M {OtherType(13)}", Texts(AsIn(image, ProgramOp.Call)));
     }
 
@@ -4324,7 +4231,7 @@ public sealed class ProgramExtractorTests
     public void ADelegateOfATypeWithoutANumberIsNotCalled()
     {
         const string types = "using System; public sealed class One { public int A; }";
-        Assert.AreEqual($"The method T::M {OtherType(3)}", Reason(TestAssemblies.Compile("Extract", types + " public static unsafe class T { public static int M(Func<int*[], One, int> f, One o) => f(null, o); }")));
+        Assert.AreEqual($"The method T::M {OtherType(3)}", TestAssemblies.Refusal(TestAssemblies.Compile("Extract", types + " public static unsafe class T { public static int M(Func<int*[], One, int> f, One o) => f(null, o); }"), []));
     }
 
     /* Types of .NET (A13) */
@@ -4347,15 +4254,15 @@ public sealed class ProgramExtractorTests
     public void TypeOfDotNetIsRecognisedByNameVersionAndKeyOfItsAssembly(string members, string reason)
     {
         var image = Compile(members, Resources);
-        var token = Token(image, "T", "M");
+        var token = TestImage.Method(image);
         var compiled = ProgramExtractor.Extract(image, token, []);
-        Assert.IsNull(compiled.Unsupported);
+        Expect.Accepted(compiled.Unsupported);
         Assert.IsNotNull(compiled.Image);
         foreach (var changed in new[] { TestAssemblies.WithReference(image, Core, version: "9.0.0.0"), TestAssemblies.WithReference(image, Core, key: "7CEC85D7BEA7798F") })
         {
             var extraction = ProgramExtractor.Extract(changed, token, []);
             Assert.IsNull(extraction.Image);
-            StringAssert.Contains(extraction.Unsupported, reason);
+            Expect.Refused(reason, extraction.Unsupported);
         }
 
         // There is no such version, so the runtime finds neither the type nor its member.
@@ -4369,7 +4276,7 @@ public sealed class ProgramExtractorTests
     public void ExceptionOfAnotherAssemblyIsNotTheOneOfDotNet()
     {
         var image = Compile("public static int M(int a) => a > 0 ? a : throw new OverflowException();");
-        var token = Token(image, "T", "M");
+        var token = TestImage.Method(image);
         ProgramExternal Thrown(byte[] dll) => ProgramExtractor.Extract(dll, token, []).Image!.Externals.Single();
 
         Assert.AreEqual((ExternalKind.Exception, "overflow"), (Thrown(image).Kind, Thrown(image).Exception));
@@ -4387,7 +4294,7 @@ public sealed class ProgramExtractorTests
     public void CoreLibraryHasTwoNames(string name, bool accepted)
     {
         var image = Compile(CatchesOverflow, Types + $"public class {name.Replace('.', '_')} {{ }}");
-        var token = Token(image, "T", "M");
+        var token = TestImage.Method(image);
         if (accepted)
         {
             image.AsSpan()[image.AsSpan().IndexOf("System_Runtime"u8)..][6] = (byte)'.';
@@ -4397,7 +4304,7 @@ public sealed class ProgramExtractorTests
         Assert.AreEqual(accepted, extraction.Image is not null, extraction.Unsupported);
         if (!accepted)
         {
-            StringAssert.Contains(extraction.Unsupported, "T::M has a catch for System.OverflowException, which is not that of the core library");
+            Expect.Refused("T::M has a catch for System.OverflowException, which is not that of the core library", extraction.Unsupported);
         }
     }
 
@@ -4433,7 +4340,7 @@ public sealed class ProgramExtractorTests
         var body = Tiny(0x02, 0xDE, 0x01, 0xDC, 0x2A);
         var code = ProgramDecoder.Decode(body, false).Code! with { Regions = [new ProgramRegion(1, 3, 3, 4)] };
         var method = new ProgramMethod(0x06000001, 0x02000002, true, false, [ProgramKind.Int32], ProgramKind.Int32, 0, [], body, code, "T::M");
-        StringAssert.Contains(ProgramPaths.Analyze(new ProgramImage(method.Token, [method], [], [], [], [], [])).Invalid, "starts with values on the stack");
+        Expect.Refused("starts with values on the stack", ProgramPaths.Analyze(new ProgramImage(method.Token, [method], [], [], [], [], [])).Invalid);
     }
 
     /* lock (ADR-27) */
@@ -4445,7 +4352,7 @@ public sealed class ProgramExtractorTests
     public void LockIsDescribed(string members)
     {
         var extraction = Extract(members);
-        Assert.IsNull(extraction.Unsupported);
+        Expect.Accepted(extraction.Unsupported);
         Assert.Contains(e => e.Kind == ExternalKind.MonitorEnter, extraction.Image!.Externals);
         Assert.Contains(e => e.Kind == ExternalKind.MonitorExit, extraction.Image.Externals);
     }
@@ -4455,7 +4362,7 @@ public sealed class ProgramExtractorTests
     [DataRow("public static int M(Cell c) { System.Threading.Monitor.Exit(c); return c.A; }", DisplayName = "only the end")]
     [DataRow("public static int M(Cell c, Cell d) { bool t = false; try { System.Threading.Monitor.Enter(c, ref t); c.A = 1; } finally { if (t) System.Threading.Monitor.Exit(d); } return c.A; }", DisplayName = "the end of another one")]
     [DataRow("public static int M(Cell c) { bool t = true; try { System.Threading.Monitor.Enter(c, ref t); c.A = 1; } finally { if (t) System.Threading.Monitor.Exit(c); } return c.A; }", DisplayName = "the flag is set before")]
-    public void MonitorOtherwiseThanLockIsRefused(string members) => StringAssert.Contains(Extract(members).Unsupported, "otherwise than lock does");
+    public void MonitorOtherwiseThanLockIsRefused(string members) => Expect.Refused("otherwise than lock does", Extract(members).Unsupported);
 
     // issue 353
     [TestMethod]
@@ -4467,7 +4374,7 @@ public sealed class ProgramExtractorTests
         Assert.IsNotNull(guard.Image, guard.Unsupported);
         var library = TestAssemblies.Compile("Foreign", "public static class Other { public static int Max(int a, int b) => 0; }");
         var other = Compile("public static int M(int a) => Other.Max(a, 1);", references: library);
-        Assert.Contains("Other::Max", ProgramExtractor.Extract(other, Token(other, "T", "M"), []).Unsupported!);
+        Assert.Contains("Other::Max", ProgramExtractor.Extract(other, TestImage.Method(other), []).Unsupported!);
         Assert.Contains("System.Math::Abs", Extract("public static int M(int a) => Math.Abs(a);").Unsupported!);
         Assert.Contains("ThrowIfNullOrEmpty", Texts("public static int M(string a) { ArgumentException.ThrowIfNullOrEmpty(a); return 1; }").Unsupported!);
     }

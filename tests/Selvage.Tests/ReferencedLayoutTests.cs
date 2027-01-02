@@ -1,5 +1,4 @@
 using System.Runtime.CompilerServices;
-using System.Runtime.Loader;
 
 namespace Selvage.Tests;
 
@@ -56,8 +55,7 @@ public sealed partial class ReferencedAssembliesTests
     {
         var (image, library) = (Loading("public " + type), Changed(from, to));
 
-        Assert.IsNull(Reason(image, library), Reason(image, library));
-        Assert.AreEqual("True", Run(image, library));
+        IsAnswered(null, "True", image, library);
     }
 
     /// <summary>The size of a struct is the one it has for the runtime, or a larger one: an inline array of it may take 32 000 bytes and not one entry more.</summary>
@@ -85,12 +83,12 @@ public sealed partial class ReferencedAssembliesTests
         byte[] Library(int entries) => Changed(Node, $"[{Inline}({entries})] public struct Node {{ public Of N; }} {of.Replace("[Auto", $"[{Layout}Auto", StringComparison.Ordinal).Replace("[Sequential", $"[{Layout}Sequential", StringComparison.Ordinal).Replace("[Explicit", $"[{Layout}Explicit", StringComparison.Ordinal).Replace("struct Of", "public struct Of", StringComparison.Ordinal).Replace("unsafe public", "public unsafe", StringComparison.Ordinal)}");
         var image = Loading("public class K { Its.Node a; ");
         var most = Library(32_000 / counted);
-        var entry = new AssemblyLoadContext("sizes", isCollectible: false).LoadFromStream(new MemoryStream(most)).GetType("Its.Of")!;
+        var entry = TestImage.Load(most).GetType("Its.Of")!;
         var real = (int)typeof(Unsafe).GetMethod("SizeOf")!.MakeGenericMethod(entry).Invoke(null, null)!;
 
         Assert.AreEqual(bytes ?? real, real);
         Assert.IsLessThanOrEqualTo(counted, real);
-        Assert.IsNull(Reason(image, most), Reason(image, most));
+        Expect.Accepted(Reason(image, most));
         Assert.AreEqual("T::M needs Its.Node, which may be too large to load; that is outside the profile.", Reason(image, Library((32_000 / counted) + 1)));
     }
 
@@ -104,7 +102,7 @@ public sealed partial class ReferencedAssembliesTests
     public void AnObjectIsBehindTheEndOfTheStructBeforeIt(string of, string isRef, int inside, int behind)
     {
         byte[] Library(int at) => Changed(Node, $"{of} [{Layout}Explicit)] public {isRef}struct Node {{ [{At}(0)] public Of X; [{At}({at})] public object Y; }}");
-        var image = TestAssemblies.Compile("App", $"using System; public {isRef}struct K {{ Its.Node a; public static bool Has() => true; }} public static class T {{ public static bool M(int a) {{ if (a < 0) {{ if (K.Has()) throw new Exception(\"\"); }} return true; }} }}", references: Library(behind));
+        var image = TestAssemblies.Compile("App", $"using System; public {isRef}struct K {{ Its.Node a; public static bool Has() => true; }} {Asks()}", references: Library(behind));
 
         IsAnswered("Its.Node, whose fields lie on an object or beside its place in Lib.dll", "TypeLoadException", image, Library(inside));
         IsAnswered(null, "True", image, Library(behind));
@@ -117,7 +115,7 @@ public sealed partial class ReferencedAssembliesTests
     [DataRow("[" + Inline + "(2)]", null, "True")]
     public void AnInlineArrayHasOneLength(string attributes, string? reason, string runs)
     {
-        var library = TestAssemblies.Compile("Lib", Base.Replace(Node, $"{attributes} public struct Node {{ public int N; }}", StringComparison.Ordinal)
+        var library = TestAssemblies.Compile("Lib", TestAssemblies.Replaced(Base, Node, $"{attributes} public struct Node {{ public int N; }}")
             + " namespace System.Runtime.CompilerServices { [System.AttributeUsage(System.AttributeTargets.Struct, AllowMultiple = true)] public class InlineArrayAttribute(int a) : System.Attribute { } }");
 
         IsAnswered(reason, runs, Loading("public class K { Its.Node a; "), library);
@@ -132,12 +130,11 @@ public sealed partial class ReferencedAssembliesTests
     [DataRow("2L", "public int N;", null)]
     public void AnInlineArrayHasOneFieldAndALength(string length, string fields, string? reason)
     {
-        var library = TestAssemblies.Compile("Lib", Base.Replace(Node, $"[{Inline}({length})] public struct Node {{ {fields} }}", StringComparison.Ordinal)
+        var library = TestAssemblies.Compile("Lib", TestAssemblies.Replaced(Base, Node, $"[{Inline}({length})] public struct Node {{ {fields} }}")
             + " namespace System.Runtime.CompilerServices { public class InlineArrayAttribute(long a) : System.Attribute { } }");
         var image = Loading("public class K { Its.Node a; ");
 
-        Assert.AreEqual(reason is null ? null : $"T::M needs {reason}; that is outside the profile.", Reason(image, library));
-        Assert.AreEqual(reason is null ? "True" : "TypeLoadException", Run(image, library));
+        IsAnswered(reason, reason is null ? "True" : "TypeLoadException", image, library);
     }
 
     /// <summary>The runtime counts at most 65 535 fields or methods. Here a class with its base classes has 10 000 members at most, all of them counted: next to the fields the two methods of K and two constructors above.</summary>
@@ -149,8 +146,7 @@ public sealed partial class ReferencedAssembliesTests
     {
         var (image, library) = (Loading("public class K : Its.High { "), Changed(High, $"public class High : Low {{ public int {string.Join(", ", Enumerable.Range(0, fields).Select(i => $"F{i}"))}; }}"));
 
-        Assert.AreEqual(reason is null ? null : $"T::M needs {reason}; that is outside the profile.", Reason(image, library));
-        Assert.AreEqual(runs, Run(image, library));
+        IsAnswered(reason, runs, image, library);
     }
 
     /// <summary>
@@ -166,8 +162,7 @@ public sealed partial class ReferencedAssembliesTests
         var chain = string.Concat(Enumerable.Range(0, others).Select(i => $"public struct S{i} {{ {isStatic} S{i + 1} a; }} "));
         var (image, library) = (Loading("public class K : Its.High { "), Changed(High, $"public class High : Low {{ {isStatic} S0 a; }} {chain} public struct S{others} {{ }}"));
 
-        Assert.AreEqual(named is null ? null : $"T::M needs Its.{named}, which belongs to a chain of more than {(isStatic.Length > 0 ? "200 structs or interfaces" : "100 structs")}; that is outside the profile.", Reason(image, library));
-        Assert.AreEqual("True", Run(image, library));
+        IsAnswered(named is null ? null : $"Its.{named}, which belongs to a chain of more than {(isStatic.Length > 0 ? "200 structs or interfaces" : "100 structs")}", "True", image, library);
     }
 
     /// <summary>
@@ -185,8 +180,7 @@ public sealed partial class ReferencedAssembliesTests
         var chain = string.Concat(Enumerable.Range(0, others).Select(i => $"public struct S{i} {{ static S{i + 1} a; }} "));
         var (image, library) = (Loading("public class K : Its.High { "), Changed(High, $"public class High : Low {{ static {fields} }} {chain} public struct S{others} {{ {last} }}"));
 
-        Assert.AreEqual(named is null ? null : $"T::M needs Its.{named}, which belongs to a chain of more than 200 structs or interfaces; that is outside the profile.", Reason(image, library));
-        Assert.AreEqual("True", Run(image, library));
+        IsAnswered(named is null ? null : $"Its.{named}, which belongs to a chain of more than 200 structs or interfaces", "True", image, library);
     }
 
     /// <summary>
@@ -204,8 +198,7 @@ public sealed partial class ReferencedAssembliesTests
         var held = string.Concat(Enumerable.Range(0, structs).Select(i => $"public struct S{i} {{ {(i + 1 < structs ? $"static S{i + 1} a;" : "")} }} "));
         var (image, library) = (Loading("public class K : Its.High { "), Changed(High, $"public class High : Low, I0 {{ }} {chain} public interface I{others} {(structs > 0 ? ": IOld<S0>" : "")} {{ }} {held}"));
 
-        Assert.AreEqual(named is null ? null : $"T::M needs Its.{named}, which belongs to a chain of more than 200 structs or interfaces; that is outside the profile.", Reason(image, library));
-        Assert.AreEqual("True", Run(image, library));
+        IsAnswered(named is null ? null : $"Its.{named}, which belongs to a chain of more than 200 structs or interfaces", "True", image, library);
     }
 
     /// <summary>
@@ -222,8 +215,7 @@ public sealed partial class ReferencedAssembliesTests
         var library = Changed("public class Low { } " + High, $"public class Low{(low < others ? $" : C{low}" : "")} {{ }} public class High : C0 {{ }} {chain} public class C{others} {{ }}");
         var image = TestAssemblies.Compile("App", $"using System; public class K : Its.High {{ public static bool Has() => true; }} public class Q : Its.Low {{ public static bool Has() => true; }} public static class T {{ public static bool M(int a) {{ if (a < 0) {{ if ({first}.Has()) if (K.Has()) throw new Exception(\"\"); }} return true; }} }}", references: Changed());
 
-        Assert.AreEqual(named is null ? null : $"T::M needs Its.{named}, which belongs to a chain of more than 1000 types; that is outside the profile.", Reason(image, library));
-        Assert.AreEqual("True", Run(image, library));
+        IsAnswered(named is null ? null : $"Its.{named}, which belongs to a chain of more than 1000 types", "True", image, library);
     }
 
     /// <summary>One generic type with many arguments is no type that needs itself with larger ones, also if the last argument is larger than all before.</summary>
@@ -235,8 +227,7 @@ public sealed partial class ReferencedAssembliesTests
         var chain = string.Concat(Enumerable.Range(0, 120).Select(i => $"public class C{i} : Has<C{i + 1}> {{ }} "));
         var (image, library) = (Loading("public class K : Its.High { "), Changed(High, $"public class High : C0 {{ }} {chain} {last}"));
 
-        Assert.IsNull(Reason(image, library), Reason(image, library));
-        Assert.AreEqual("True", Run(image, library));
+        IsAnswered(null, "True", image, library);
     }
 
     /// <summary>
@@ -253,12 +244,12 @@ public sealed partial class ReferencedAssembliesTests
     public void TheModuleInitializerOfALibraryCanThrow(string type, string body, string? named, string runs)
     {
         const string called = "public class Called { public static string Text() => null; ";
-        var before = TestAssemblies.Compile("Lib", Base.Replace(High, High + called + "}", StringComparison.Ordinal));
+        var before = TestAssemblies.Compile("Lib", TestAssemblies.Replaced(Base, High, High + called + "}"));
         var image = TestAssemblies.Compile("App", $"using System; using System.Collections.Generic; public {type} public static bool Has() => true; }} public static class T {{ public static bool M(int a) {{ if (a < 0) {{ {body} }} return true; }} }}", references: before);
-        byte[] With(string code) => TestAssemblies.Compile("Lib", Base.Replace(High, High + called + $"[System.Runtime.CompilerServices.ModuleInitializer] internal static void First() {{ {code} }} }}", StringComparison.Ordinal));
+        byte[] With(string code) => TestAssemblies.Compile("Lib", TestAssemblies.Replaced(Base, High, High + called + $"[System.Runtime.CompilerServices.ModuleInitializer] internal static void First() {{ {code} }} }}"));
         var reason = named is null ? null : $"T::M needs {named} in Lib.dll, which has a module initializer; it can run before the method and throw; that is outside the profile.";
 
-        Assert.IsNull(Reason(image, before), Reason(image, before));
+        Expect.Accepted(Reason(image, before));
         Assert.AreEqual(reason, Reason(image, With("throw new System.Exception();")));
         Assert.AreEqual(runs, Run(image, With("throw new System.Exception();")));
         Assert.AreEqual(reason, Reason(image, With("")));
@@ -271,8 +262,8 @@ public sealed partial class ReferencedAssembliesTests
     [DataRow("static Up() => throw new System.Exception();", null, "True")]
     public void TheModuleInitializerOfAFurtherLibraryCanThrow(string code, string? reason, string runs)
     {
-        var library = TestAssemblies.Compile("Lib", Base.Replace(High, "public class High : Up { }", StringComparison.Ordinal), references: TestAssemblies.Compile("Far", "public class Up { }"));
-        var image = TestAssemblies.Compile("App", "using System; public class K : Its.High { public static bool Has() => true; } public static class T { public static bool M(int a) { if (a < 0) { if (K.Has()) throw new Exception(\"\"); } return true; } }", references: [library, TestAssemblies.Compile("Far", "public class Up { }")]);
+        var library = TestAssemblies.Compile("Lib", TestAssemblies.Replaced(Base, High, "public class High : Up { }"), references: TestAssemblies.Compile("Far", "public class Up { }"));
+        var image = TestAssemblies.Compile("App", "using System; public class K : Its.High { public static bool Has() => true; } " + Asks(), references: [library, TestAssemblies.Compile("Far", "public class Up { }")]);
         var far = TestAssemblies.Compile("Far", $"public class Up {{ {code} }}");
 
         Assert.AreEqual(reason, Reason(image, library, far));
@@ -285,11 +276,10 @@ public sealed partial class ReferencedAssembliesTests
     [DataRow("struct Node { public System.ArraySegment<Gone> A; }", "Gone, which Far.dll does not have")]
     public void TheClassOfAnObjectInAFieldCanBeGone(string type, string? reason)
     {
-        var library = TestAssemblies.Compile("Lib", Base.Replace("struct Node { public int N; }", type, StringComparison.Ordinal), references: TestAssemblies.Compile("Far", "public class Gone { }"));
+        var library = TestAssemblies.Compile("Lib", TestAssemblies.Replaced(Base, "struct Node { public int N; }", type), references: TestAssemblies.Compile("Far", "public class Gone { }"));
         var (image, far) = (Loading("public class K { Its.Node a; "), TestAssemblies.Compile("Far", "public class Other { }"));
 
-        Assert.AreEqual(reason is null ? null : $"T::M needs {reason}; that is outside the profile.", Reason(image, library, far));
-        Assert.AreEqual(reason is null ? "True" : "TypeLoadException", Run(image, library, far));
+        IsAnswered(reason, reason is null ? "True" : "TypeLoadException", image, library, far);
     }
 
     /// <summary>Flags of a method that contradict each other, its body or its type; no compiler writes them.</summary>
@@ -304,15 +294,12 @@ public sealed partial class ReferencedAssembliesTests
     public void AMethodWhoseFlagsContradictEachOtherIsRefused(string type, string method, MethodAttributes added, MethodAttributes removed, string? reason)
     {
         var library = Changed(High, "public class High : Low { public static void S() { } [System.Runtime.InteropServices.DllImport(\"x\")] public static extern void D(); }");
-        using var pe = new PEReader(new MemoryStream(library, writable: false));
-        var md = pe.GetMetadataReader();
-        var token = MetadataTokens.GetToken(md.MethodDefinitions.Single(m => md.GetMethodDefinition(m) is var row && md.StringComparer.Equals(row.Name, method) && md.StringComparer.Equals(md.GetTypeDefinition(row.GetDeclaringType()).Name, type)));
+        var token = TestImage.Method(library, method, type);
         var changed = TestAssemblies.WithMethodFlags(library, token, 0, added, removed);
         var image = Loading($"public abstract class K : Its.{type} {{ ");
 
-        Assert.IsNull(Reason(image, library), Reason(image, library));
-        Assert.AreEqual(reason is null ? null : $"T::M needs Its.{type}, whose {method} {reason} in Lib.dll, as no compiler writes it; that is outside the profile.", Reason(image, changed));
-        Assert.AreEqual(reason is null ? "True" : "TypeLoadException", Run(image, changed));
+        Expect.Accepted(Reason(image, library));
+        IsAnswered(reason is null ? null : $"Its.{type}, whose {method} {reason} in Lib.dll, as no compiler writes it", reason is null ? "True" : "TypeLoadException", image, changed);
     }
 
     /// <summary>A generic type has no native method. C# refuses to compile one, so an internal one gets the flag here.</summary>
@@ -322,13 +309,10 @@ public sealed partial class ReferencedAssembliesTests
     public void AGenericTypeHasNoNativeMethod(string type, string? named)
     {
         var library = Changed($"class {type}", $"class {type} [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.InternalCall)] public static extern void Native();");
-        using var pe = new PEReader(new MemoryStream(library, writable: false));
-        var md = pe.GetMetadataReader();
-        var changed = TestAssemblies.WithMethodFlags(library, MetadataTokens.GetToken(md.MethodDefinitions.Single(m => md.StringComparer.Equals(md.GetMethodDefinition(m).Name, "Native"))), MethodImplAttributes.PreserveSig, MethodAttributes.PinvokeImpl);
+        var changed = TestAssemblies.WithMethodFlags(library, TestImage.Method(library, "Native", named is null ? "Top" : "Box`1"), MethodImplAttributes.PreserveSig, MethodAttributes.PinvokeImpl);
         var image = Loading($"public abstract class K : Its.{(named is null ? "Top" : "Box<int>")} {{ ");
 
-        Assert.AreEqual(named is null ? null : $"T::M needs {named}, whose Native has flags in Lib.dll that .NET does not take there; that is outside the profile.", Reason(image, changed));
-        Assert.AreEqual(named is null ? "True" : "TypeLoadException", Run(image, changed));
+        IsAnswered(named is null ? null : $"{named}, whose Native has flags in Lib.dll that .NET does not take there", named is null ? "True" : "TypeLoadException", image, changed);
     }
 
     /// <summary>No type with type parameters is one of COM here. .NET takes a class like that nowhere; an interface it took on Linux, so that one is refused although it works.</summary>
@@ -341,11 +325,10 @@ public sealed partial class ReferencedAssembliesTests
     {
         byte[] Library(string before) => TestAssemblies.Compile("Lib", $"namespace Its {{ {before} public {declared} }}");
         var library = Library("[System.Runtime.InteropServices.ComImport, System.Runtime.InteropServices.Guid(\"00000000-0000-0000-0000-000000000002\")]");
-        var image = TestAssemblies.Compile("App", $"using System; using System.Collections.Generic; public {type} public static bool Has() => true; }} public static class T {{ public static bool M(int a) {{ if (a < 0) {{ if (K.Has()) throw new Exception(\"\"); }} return true; }} }}", references: library);
+        var image = TestAssemblies.Compile("App", $"using System; using System.Collections.Generic; public {type} public static bool Has() => true; }} {Asks()}", references: library);
 
-        Assert.IsNull(Reason(image, Library("")), Reason(image, Library("")));
-        Assert.AreEqual(named is null ? null : $"T::M needs {named} has flags in Lib.dll that .NET does not take there; that is outside the profile.", Reason(image, library));
-        Assert.AreEqual(runs, Run(image, library));
+        Expect.Accepted(Reason(image, Library("")));
+        IsAnswered(named is null ? null : $"{named} has flags in Lib.dll that .NET does not take there", runs, image, library);
     }
 
     /// <summary>A reference is an address inside an object that the garbage collector follows, and the runtime asks the same of its place.</summary>
@@ -360,9 +343,9 @@ public sealed partial class ReferencedAssembliesTests
     {
         var before = Changed(Node, "public ref struct Node { public int N; }");
         var library = Changed(Node, $"[{Layout}Explicit)] public ref struct Node {{ [{At}{fields} }}");
-        var image = TestAssemblies.Compile("App", "using System; public ref struct K { Its.Node a; public static bool Has() => true; } public static class T { public static bool M(int a) { if (a < 0) { if (K.Has()) throw new Exception(\"\"); } return true; } }", references: before);
+        var image = TestAssemblies.Compile("App", "using System; public ref struct K { Its.Node a; public static bool Has() => true; } " + Asks(), references: before);
 
-        Assert.IsNull(Reason(image, before), Reason(image, before));
+        Expect.Accepted(Reason(image, before));
         Assert.AreEqual(isAccepted ? null : "T::M needs Its.Node, whose fields lie on an object or beside its place in Lib.dll; that is outside the profile.", Reason(image, library));
         Assert.AreEqual(isAccepted ? "True" : "TypeLoadException", Run(image, library));
     }
@@ -375,9 +358,9 @@ public sealed partial class ReferencedAssembliesTests
     {
         var library = Changed(High, $"{High} public interface ICom {{ {body} }}");
         var changed = TestAssemblies.WithTypeFlag(library, "ICom", TypeAttributes.Import);
-        var image = TestAssemblies.Compile("App", "using System; public class K : Its.ICom { public static bool Has() => true; } public static class T { public static bool M(int a) { if (a < 0) { if (K.Has()) throw new Exception(\"\"); } return true; } }", references: library);
+        var image = TestAssemblies.Compile("App", "using System; public class K : Its.ICom { public static bool Has() => true; } " + Asks(), references: library);
 
-        Assert.IsNull(Reason(image, library), Reason(image, library));
+        Expect.Accepted(Reason(image, library));
         Assert.AreEqual(reason, Reason(image, changed));
         Assert.AreEqual(reason is null ? "True" : "TypeLoadException", Run(image, changed));
     }

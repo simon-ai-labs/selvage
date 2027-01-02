@@ -55,11 +55,25 @@ public sealed class ArchitectureTests
     [TestMethod]
     public void OnlyTheProcessRunnerStartsProcesses()
     {
-        var files = Directory.EnumerateFiles(Path.Combine(Repo.Root, "src"), "*.cs", SearchOption.AllDirectories)
-            .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
-            .Where(f => File.ReadAllText(f) is var text && (text.Contains("ProcessStartInfo", StringComparison.Ordinal) || text.Contains("Process.Start(", StringComparison.Ordinal))).Select(Path.GetFileName).ToArray();
-        CollectionAssert.AreEqual(new[] { "ProcessRunner.cs" }, files);
+        CollectionAssert.AreEqual(new[] { "ProcessRunner.cs" }, SourcesWith("ProcessStartInfo").Union(SourcesWith("Process.Start(")).ToArray());
     }
+
+    /// <summary>A result that somebody invents says nothing about a tool, and a second way to compile the library has messages of its own.</summary>
+    [TestMethod] // issue 487
+    [DataRow("new ProcessResult(", "ProcessRunner.cs")]
+    [DataRow("\"build\", \"Selvage\"", "LeanRunner.cs")]
+    public void OnlyOnePlaceOfTheSource(string text, string file)
+        => CollectionAssert.AreEqual(new[] { file }, SourcesWith(text));
+
+    /// <summary>A second place that opens a lock would have to tell a held one from a broken one again.</summary>
+    [TestMethod] // issue 488
+    public void OnlyOnePlaceOpensALock()
+        => CollectionAssert.AreEqual(new[] { "ExclusiveFile.cs" }, SourcesWith("FileMode.OpenOrCreate").Intersect(SourcesWith("FileShare.None")).ToArray());
+
+    private static string?[] SourcesWith(string text)
+        => [.. Directory.EnumerateFiles(Path.Combine(Repo.Root, "src"), "*.cs", SearchOption.AllDirectories)
+            .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
+            .Where(f => File.ReadAllText(f).Contains(text, StringComparison.Ordinal)).Select(Path.GetFileName)];
 
     /// <summary>With a default value a caller can forget the token, and its tool goes on when Selvage is stopped.</summary>
     [TestMethod] // issue 485

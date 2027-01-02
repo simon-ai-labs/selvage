@@ -36,11 +36,9 @@ public sealed class ExceptionOutcomeTests
     private static ProgramImage Program(string body, string first = "")
     {
         var image = TestAssemblies.Compile("Throwing", "using System; public static class T { public static int M(" + first + "int a) { " + body + " } }");
-        using var pe = new PEReader(new MemoryStream(image, writable: false));
-        var md = pe.GetMetadataReader();
-        var token = md.MethodDefinitions.Single(m => md.GetString(md.GetMethodDefinition(m).Name) == "M");
-        var extraction = ProgramExtractor.Extract(image, MetadataTokens.GetToken(token), []);
-        Assert.IsNull(extraction.Unsupported);
+        var token = TestImage.Method(image);
+        var extraction = ProgramExtractor.Extract(image, token, []);
+        Expect.Accepted(extraction.Unsupported);
         return extraction.Image!;
     }
 
@@ -97,10 +95,8 @@ public sealed class ExceptionOutcomeTests
     public void ExceptionThatIsMadeAndNotThrownStaysOutside()
     {
         var image = TestAssemblies.Compile("Kept", "using System; public static class T { public static int M(int a) { var e = new ArgumentException(); return e == null ? 1 : a; } }");
-        using var pe = new PEReader(new MemoryStream(image, writable: false));
-        var md = pe.GetMetadataReader();
-        var token = md.MethodDefinitions.Single(m => md.GetString(md.GetMethodDefinition(m).Name) == "M");
-        StringAssert.Contains(ProgramExtractor.Extract(image, MetadataTokens.GetToken(token), []).Unsupported, "ArgumentException");
+        var token = TestImage.Method(image);
+        StringAssert.Contains(ProgramExtractor.Extract(image, token, []).Unsupported, "ArgumentException");
     }
 
     [TestMethod]

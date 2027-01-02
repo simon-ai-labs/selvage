@@ -15,8 +15,7 @@ public sealed partial class ReferencedAssembliesTests
 
     private static void IsAccepted(byte[] image, params byte[][] libraries)
     {
-        Assert.IsNull(Reason(image, libraries), Reason(image, libraries));
-        Assert.AreEqual("True", Run(image, libraries));
+        IsAnswered(null, "True", image, libraries);
     }
 
     private static void IsRefused(string part, string thrown, byte[] image, params byte[][] libraries)
@@ -106,7 +105,7 @@ public sealed partial class ReferencedAssembliesTests
     [DataRow("A=B", "A=B", false)]
     public void AnUnusualNameIsNoFriend(string name, string written, bool isFriend)
     {
-        var library = TestAssemblies.Compile("Lib", $"[assembly: System.Runtime.CompilerServices.InternalsVisibleTo(\"{written}\")] {Library.Replace("public static string F()", "internal static string F()", StringComparison.Ordinal)}");
+        var library = TestAssemblies.Compile("Lib", $"[assembly: System.Runtime.CompilerServices.InternalsVisibleTo(\"{written}\")] {TestAssemblies.Replaced(Library, "public static string F()", "internal static string F()")}");
         var reason = Reason(Subject("throw new Exception(Its.L.F());", name: name), library);
         Assert.AreEqual(isFriend ? null : "T::M uses Its.L::F, to which Lib.dll gives no access (IL offset 4); the runtime throws there.", reason);
     }

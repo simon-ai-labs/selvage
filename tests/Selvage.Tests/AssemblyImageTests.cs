@@ -35,7 +35,9 @@ public sealed class AssemblyImageTests
             Assert.AreEqual(digest, Hashing.Sha256Hex(image.Bytes.ToArray()));
             Assert.AreEqual("Images", image.Metadata.GetString(image.Metadata.GetAssemblyDefinition().Name));
             Assert.AreEqual(digest, AssemblyInspector.Inspect(image, file).Sha256);
-            Assert.AreEqual(digest, CilExtractor.Extract(image, 0x06000001).Extraction?.AssemblySha256 ?? digest);
+            var (extraction, reason) = CilExtractor.Extract(image, 0x06000001);
+            Assert.IsNotNull(extraction, reason);
+            Assert.AreEqual(digest, extraction.AssemblySha256);
         }
 
         Directory.Delete(Path.GetDirectoryName(file)!, recursive: true);
@@ -78,9 +80,6 @@ public sealed class AssemblyImageTests
 
     private static readonly string Sources = Source + " public class Shelf { } " + TypeNames.Spare("Cell");
 
-    private static int Token(AssemblyImage image, string method)
-        => MetadataTokens.GetToken(image.Metadata.MethodDefinitions.Single(m => image.Metadata.StringComparer.Equals(image.Metadata.GetMethodDefinition(m).Name, method)));
-
     /// <summary>The whole DLL is looked through for the first rule only. The answer of the second one is the same object, and not another text that reads alike.</summary>
     // issue 462
     [TestMethod]
@@ -88,8 +87,8 @@ public sealed class AssemblyImageTests
     {
         using var image = new AssemblyImage(WithTwoCells(TestAssemblies.Compile("Images", Sources)));
 
-        var first = ProgramExtractor.Extract(image, Token(image, "Add"), []).Unsupported;
-        var second = ProgramExtractor.Extract(image, Token(image, "Name"), []).Unsupported;
+        var first = ProgramExtractor.Extract(image, TestImage.Method(image.Bytes.ToArray(), "Add"), []).Unsupported;
+        var second = ProgramExtractor.Extract(image, TestImage.Method(image.Bytes.ToArray(), "Name"), []).Unsupported;
 
         Assert.AreEqual(Alike, first);
         Assert.AreSame(first, second);
@@ -101,7 +100,7 @@ public sealed class AssemblyImageTests
     public void TablesOfADllAreLookedThroughOnce()
     {
         var image = new AssemblyImage(Disordered(TestAssemblies.Compile("Images", Sources)));
-        var (add, name) = (Token(image, "Add"), Token(image, "Name"));
+        var (add, name) = (TestImage.Method(image.Bytes.ToArray(), "Add"), TestImage.Method(image.Bytes.ToArray(), "Name"));
         Assert.AreEqual(OutOfOrder, ProgramExtractor.Extract(image, add, []).Unsupported);
 
         image.Dispose();
@@ -117,10 +116,10 @@ public sealed class AssemblyImageTests
         using var clean = new AssemblyImage(bytes);
         using var disordered = new AssemblyImage(Disordered(bytes));
         using var alike = new AssemblyImage(WithTwoCells(bytes));
-        var methods = new[] { "Add", "Read", "Deep" };
+        var tokens = new[] { "Add", "Read", "Deep" }.Select(m => TestImage.Method(bytes, m)).ToArray();
 
         var reasons = Enumerable.Range(0, 60).AsParallel().AsOrdered().WithDegreeOfParallelism(8)
-            .Select(i => new[] { clean, disordered, alike }.Select(image => ProgramExtractor.Extract(image, Token(clean, methods[i % 3]), []).Unsupported).ToArray()).ToList();
+            .Select(i => new[] { clean, disordered, alike }.Select(image => ProgramExtractor.Extract(image, tokens[i % 3], []).Unsupported).ToArray()).ToList();
 
         foreach (var reason in reasons)
         {

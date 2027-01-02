@@ -55,7 +55,7 @@ public sealed class JobSlots(string directory, int count, TextWriter output)
 
             for (var i = 0; i < count && !_unusable; i++)
             {
-                if (Open(Path.Combine(directory, i.ToString(CultureInfo.InvariantCulture))) is { } file)
+                if (ExclusiveFile.TryOpen(Path.Combine(directory, i.ToString(CultureInfo.InvariantCulture))) is { } file)
                 {
                     return Enter(file);
                 }
@@ -68,19 +68,6 @@ public sealed class JobSlots(string directory, int count, TextWriter output)
         }
 
         return _unusable ? Enter(null) : null;
-    }
-
-    /// <summary>Null if somebody holds it.</summary>
-    private static FileStream? Open(string file)
-    {
-        try
-        {
-            return new FileStream(file, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
-        }
-        catch (IOException) when (File.Exists(file))
-        {
-            return null;
-        }
     }
 
     private Slot Enter(FileStream? file)
