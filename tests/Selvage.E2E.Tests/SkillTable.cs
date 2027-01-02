@@ -257,6 +257,8 @@ internal static class SkillTable
             "List<int> Numbers; [Verify] public List<int> M() { Spec.Requires(Numbers != null && Numbers.Count == 1 && Numbers[0] > 0); Spec.Ensures((List<int> r) => r.All(x => x > 0)); return Numbers; }");
         Open("a condition that the method asks and no clause says, only a weaker one (`!r || xs.All(x => x < k + 1)` alone)",
             "bool M(int[] xs, int k) { Spec.Requires(xs != null && k < 9); Spec.Ensures((bool r) => !r || xs.All(x => x < k + 1)); return xs.All(x => x <= k); }");
+        Open("a condition of the method over structs or tuples if no clause has one over the same list (`r == null || r.All(x => x.N > 0)` alone; write `(r != null) == xs.All(x => x.N > 0)` beside it)",
+            "List<Cost> M(List<Cost> a) { Spec.Requires(a != null); Spec.Ensures((List<Cost> r) => r == null || r.All(x => x.N > 0)); return a.All(x => x.N > 0) ? a : null; } public readonly struct Cost(int n) { public readonly int N = n; }"); // issue 571
         const string Limits = " public sealed class Limits { public int Max; }";
         Rejected("a condition inside of another one, or one that reads something for some entries only that may be null (`x > 9 && x > limits.Max` without `limits != null` in `Spec.Requires`)",
             "bool M(int[] a, int[] b) { Spec.Requires(a != null && b != null); Spec.Ensures((bool r) => r == a.All(x => b.All(y => y < x))); return false; }",
