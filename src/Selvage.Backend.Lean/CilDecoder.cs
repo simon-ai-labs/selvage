@@ -132,10 +132,10 @@ public static class CilDecoder
     /// </summary>
     public static CilDecoding Decode(ReadOnlySpan<byte> body)
     {
-        var (code, reason) = ProgramDecoder.Decode(body, hasLocals: false);
-        if (code is null)
+        var read = ProgramDecoder.Decode(body, hasLocals: false);
+        if (read.Code is not { } code)
         {
-            return new(null, reason);
+            return new(null, read.Reason);
         }
 
         // The header counts, not the table: one without an entry is still a section, which Lean does not read here.

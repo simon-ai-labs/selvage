@@ -775,7 +775,7 @@ public sealed class ProgramModelTests
             var space = "I" + expected.Count.ToString(CultureInfo.InvariantCulture);
             var end = refused ? "invalid" : extraction.Uncovered is not null ? "loop" : EndOnTheRuntime(subject);
             expected.Add($"{subject}: {end}");
-            var program = extraction with { Image = extraction.Image ?? extraction.Rejected, Unsupported = null };
+            var program = extraction with { Image = extraction.Image ?? extraction.Rejected, Refusal = null };
             lean.Append(CultureInfo.InvariantCulture, $"namespace {space}\n{ProgramText.Section(program, space)}\n#eval endOf \"{subject}\" Extracted.body \"{end}\"\nend {space}\n\n");
         }
 
@@ -2109,7 +2109,7 @@ public sealed class ProgramModelTests
             var extraction = ProgramExtractor.Extract(changed, method.MetadataToken, []);
             StringAssert.Contains(extraction.Unsupported, $"The method T::{method.Name} reads a struct in a local variable that it has not set on every path (IL offset ");
             Assert.AreEqual("0", Run(method, [8]));
-            Add("Unset", method, extraction with { Image = extraction.Rejected, Unsupported = null }, method.Name == "Branch" ? "5" : "stuck", "stuck");
+            Add("Unset", method, extraction with { Image = extraction.Rejected, Refusal = null }, method.Name == "Branch" ? "5" : "stuck", "stuck");
         }
 
         await AgreeAsync(lean.ToString(), expected);
