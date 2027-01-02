@@ -94,17 +94,17 @@ theorem gathered_length (f : Nat → Bool) (v : Nat → Value) (n : Nat) : (gath
   unfold gathered; rw [List.length_map, List.countP_eq_length_filter]
 
 theorem gather_sound {p : Program} {t : Nat} {g : Gather} {m : Method} {c : Code} {ml mt : Method} (hs : IsGather p t g m c ml mt) {I : World → List Value → Prop} {A q N : Nat}
-    {f : Nat → Bool} {v : Nat → Value} {W : World} (hN : N ≤ 0x7FFFFFC7)
+    {f : Nat → Bool} {v : Nat → Value} {P : Nat → Prop} {W : World} (hN : N ≤ 0x7FFFFFC7)
     (hlen : ∃ tl d n W1, p.image.dispatch W.heap ml q = some tl ∧ enter p tl [.ref (some q)] = some d ∧ run p n d W = .returned (some (int N)) W1 ∧ W1.heap.length = A ∧
       I { W1 with heap := W1.heap ++ [.items g.list g.elem []] } [])
     (htake : ∀ i < N, ∀ W vs, I W vs → ∃ tk d n W', p.image.dispatch W.heap mt q = some tk ∧ enter p tk [.ref (some q), int i] = some d ∧
-      run p n d W = .returned (some (.num (Cil.flag (f i)))) W' ∧ I W' vs ∧ (f i = true → p.image.load W'.heap q g.current = some (v i) ∧ g.elem.accepts (v i) = true))
+      run p n d W = .returned (some (.num (Cil.flag (f i)))) W' ∧ I W' vs ∧ (f i = true → p.image.load W'.heap q g.current = some (v i) ∧ g.elem.accepts (v i) = true ∧ P i))
     (hadd : ∀ W vs u, I W vs → W.heap[A]? = some (.items g.list g.elem vs) ∧ I { W with heap := W.heap.set A (.items g.list g.elem (vs ++ [u])) } (vs ++ [u])) :
-    ∃ d n W', enter p t [.ref (some q)] = some d ∧ run p n d W = .returned (some (.ref (some A))) W' ∧ I W' (gathered f v N) := by
+    ∃ d n W', enter p t [.ref (some q)] = some d ∧ run p n d W = .returned (some (.ref (some A))) W' ∧ I W' (gathered f v N) ∧ ∀ i < N, f i = true → P i := by
   let args : List Value := [.ref (some q)]
   have henter : enter p t args = some ⟨m, c, args, [.num (.i32 0), .num (.i32 0), .ref none], [], 0⟩ := by
     simp only [enter, hs.method, hs.code, hs.params, hs.locals, gatherLocals, args, acceptAll, Kind.accepts, Bool.and_self, ite_true]; rfl
-  let Q : Option Value → World → Prop := fun u W' => u = some (.ref (some A)) ∧ I W' (gathered f v N)
+  let Q : Option Value → World → Prop := fun u W' => u = some (.ref (some A)) ∧ I W' (gathered f v N) ∧ ∀ i < N, f i = true → P i
   suffices hret : Returns p Q ⟨m, c, args, [.num (.i32 0), .num (.i32 0), .ref none], [], 0⟩ W by
     obtain ⟨n, u, W', hrun, rfl, h1⟩ := hret
     exact ⟨_, n, W', henter, hrun, h1⟩
@@ -120,9 +120,9 @@ theorem gather_sound {p : Program} {t : Nat} {g : Gather} {m : Method} {c : Code
   let M : Method := ⟨tk, ow, st, vi, [.ref none], some (.items g.list g.elem), lt, gatherLocals g, bd⟩
   let C : Code := ⟨n0, gatherCode g, regions, pending⟩
   let at_ (i : Nat) : Frame := ⟨M, C, args, [int N, int i, .ref (some A)], [], 15⟩
-  have loop : ∀ n fr U, (∃ i, i ≤ N ∧ n = N - i ∧ fr = at_ i ∧ I U (gathered f v i)) → Returns p Q fr U := by
+  have loop : ∀ n fr U, (∃ i, i ≤ N ∧ n = N - i ∧ fr = at_ i ∧ I U (gathered f v i) ∧ ∀ j < i, f j = true → P j) → Returns p Q fr U := by
     refine loop_rule _ ?_
-    rintro _ _ U ⟨i, hi, rfl, rfl, hU⟩
+    rintro _ _ U ⟨i, hi, rfl, rfl, hU, hP⟩
     have test {fr V} (h : Reaches p { at_ i with pc := if decide (N ≤ i) then 46 else 19 } U fr V) : Reaches p (at_ i) U fr V :=
       .next rfl (.next rfl (go_on (.core (.bcmp .ge 46)) 19 rfl (by simp only [exec, int_ge (Nat.le_trans hi hN) hN]) h))
     by_cases hlt : i < N
@@ -130,6 +130,10 @@ theorem gather_sound {p : Program} {t : Nat} {g : Gather} {m : Method} {c : Code
       rw [show decide (N ≤ i) = false by simp [hlt]] at test
       obtain ⟨tk', d, n, U', hd, he, hr, hU', hv⟩ := htake i hlt U _ hU
       have hnext := gathered_next f v i
+      have later (h : f i = true → P i) : ∀ j < i + 1, f j = true → P j := fun j hj => by
+        rcases Nat.lt_succ_iff_lt_or_eq.mp hj with hj | rfl
+        · exact hP j hj
+        · exact h
       have taken {fr V} (h : Reaches p { at_ i with stack := [.num (Cil.flag (f i))], pc := 26 } U' fr V) : Reaches p (at_ i) U fr V := by
         refine test (.next rfl (.next rfl (.call (c := d) (w1 := U) (r := { at_ i with pc := 26 }) (made := none) (n := n) ?_ hr h)))
         simp only [step, at_, C, show fetch (gatherCode g) 21 = some (.callvirt g.take, 26) from rfl, exec, ht1, ht2]
@@ -138,15 +142,15 @@ theorem gather_sound {p : Program} {t : Nat} {g : Gather} {m : Method} {c : Code
       cases hb : f i
       · rw [hb] at taken
         simp only [hb, Bool.false_eq_true, ite_false, List.append_nil] at hnext
-        refine ⟨_, at_ (i + 1), U', ?_, ⟨i + 1, hlt, rfl, rfl, by rw [hnext]; exact hU'⟩, taken (go_on (.core (.brfalse 40)) 28 rfl (by simp only [exec, flag_zero]; rfl) ?_)⟩
+        refine ⟨_, at_ (i + 1), U', ?_, ⟨i + 1, hlt, rfl, rfl, by rw [hnext]; exact hU', later (by simp [hb])⟩, taken (go_on (.core (.brfalse 40)) 28 rfl (by simp only [exec, flag_zero]; rfl) ?_)⟩
         · omega
         refine .next rfl (.next rfl (.next rfl (.next rfl (.next rfl ?_))))
         simp only [at_]; rw [int_next]; exact .refl
       · rw [hb] at taken
         simp only [hb, ite_true] at hnext
-        obtain ⟨hload, hacc⟩ := hv hb
+        obtain ⟨hload, hacc, hPi⟩ := hv hb
         obtain ⟨hheap, hI⟩ := hadd U' _ (v i) hU'
-        refine ⟨_, at_ (i + 1), _, ?_, ⟨i + 1, hlt, rfl, rfl, by rw [hnext]; exact hI⟩, taken (go_on (.core (.brfalse 40)) 28 rfl (by simp only [exec, flag_zero]; rfl) ?_)⟩
+        refine ⟨_, at_ (i + 1), _, ?_, ⟨i + 1, hlt, rfl, rfl, by rw [hnext]; exact hI, later fun _ => hPi⟩, taken (go_on (.core (.brfalse 40)) 28 rfl (by simp only [exec, flag_zero]; rfl) ?_)⟩
         · omega
         refine .next rfl (.next rfl (go_on (.ldfld g.current) 35 rfl (by simp only [exec]; rw [show p.image.load U'.heap q g.current = _ from hload]) (go_on (f' := { at_ i with pc := 40 }) (w' := { U' with heap := U'.heap.set A (.items g.list g.elem (gathered f v i ++ [v i])) }) (.call g.add) 40 rfl ?_ ?_)))
         · have hlen : (gathered f v i).length < 0x7FFFFFC7 := by
@@ -157,9 +161,9 @@ theorem gather_sound {p : Program} {t : Nat} {g : Gather} {m : Method} {c : Code
         simp only [at_]; rw [int_next]; exact .refl
     · left
       obtain rfl : i = N := by omega
-      refine .of_reaches (test (by rw [show decide (i ≤ i) = true by simp]; exact .next rfl .refl)) ⟨1, _, U, rfl, rfl, hU⟩
+      refine .of_reaches (test (by rw [show decide (i ≤ i) = true by simp]; exact .next rfl .refl)) ⟨1, _, U, rfl, rfl, hU, hP⟩
   obtain ⟨tl, d, n, W1, hd, he, hr, hA, hI⟩ := hlen
-  refine .of_reaches ?_ (loop _ _ _ ⟨0, Nat.zero_le _, rfl, rfl, hI⟩)
+  refine .of_reaches ?_ (loop _ _ _ ⟨0, Nat.zero_le _, rfl, rfl, hI, fun _ h => absurd h (Nat.not_lt_zero _)⟩)
   refine .next rfl (.call (c := d) (w1 := W) (r := ⟨M, C, args, [.num (.i32 0), .num (.i32 0), .ref none], [], 6⟩) (made := none) (n := n) ?_ hr (.next rfl ?_))
   · simp only [step, show fetch (gatherCode g) 1 = some (.callvirt g.length, 6) from rfl, exec, hl1, hl2]
     rw [show popArgs 1 [Value.ref (some q)] = some ([.ref (some q)], []) from rfl]

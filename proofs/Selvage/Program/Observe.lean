@@ -1154,12 +1154,11 @@ theorem rep_at {w : SWorld} {W : World} (hs : w.steady = true) (hr : Rep E w W) 
       | growing => trivial
       | gathered l elem s gives size =>
         simp only [SObj.steady, Bool.and_eq_true] at hst
-        obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8⟩ := hok
+        obtain ⟨h1, h2, h3, h4, h5, h7, h8⟩ := hok
         have hl := loc_fixed E i junk hst.1
         have ht := (term_fixed E i junk size hst.2).1
-        refine ⟨by rw [ht, gathered_at hst.1]; exact h1, by rw [ht]; exact h2, h3, h4, h5, ?_, h7, ?_⟩
-        · unfold Env.Knows at h6 ⊢; rw [hl]; exact h6
-        · rw [hl]; exact h8
+        refine ⟨by rw [ht, gathered_at hst.1]; exact h1, by rw [ht]; exact h2, h3, h4, h5, h7, ?_⟩
+        rw [hl]; exact h8
     writesOk := by simp only [h1]; intro e he; cases he
     staticsOk := fun e he => (sval_steady (h3 e he) i junk _).2 (hr.staticsOk e he)
     path := fun e he => by

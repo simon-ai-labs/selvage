@@ -44,7 +44,7 @@ def SObj.Ok (E : Env) (n : Nat) : SObj → Prop
   | .delegate t _ | .comparer t _ => t.Ok E n ∧ ∀ l, t = .loc l → E.loc l ≠ none
   | .items _ vs => vs.length ≤ 0x7FFFFFC7 ∧ ∀ v ∈ vs, v.Ok E n
   | .growing _ _ => True
-  | .gathered _ _ s gives size => E.int size = (E.gathered s gives).length ∧ E.int size ≤ 0x7FFFFFC7 ∧ s.simple = true ∧ s.of.fixed = true ∧ gives.simple = true ∧ E.Knows s.of ∧
+  | .gathered _ _ s gives size => E.int size = (E.gathered s gives).length ∧ E.int size ≤ 0x7FFFFFC7 ∧ s.simple = true ∧ s.of.fixed = true ∧ gives.simple = true ∧
     (locItems E.image E.params s.of).isSome = true ∧ ∀ i < (E.items (E.loc s.of)).length, E.meets s i = true → ∀ junk, gives.Ok (E.at i junk) 0
 
 structure Rep (E : Env) (w : SWorld) (W : World) : Prop where

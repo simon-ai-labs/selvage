@@ -1593,12 +1593,14 @@ def sameValue : SVal → SVal → Option Term
 /-- One way out of the query at the current position: it changes nothing but what the cells hold, and says whether there is an entry as `holds` does. If there is one, the cell of the object `m` has the
     value `gives`. -/
 def takenVC (cells : List Nat) (m current : Nat) (elem : Kind) (w : SWorld) (holds : Term) (gives : SVal) (v : Option SVal) (w' : SWorld) : VC :=
-  if w'.news.map (·.forget cells) = w.news ∧ w'.writes = w.writes ∧ w'.statics = w.statics then match v, w'.news[m]? with
-    | some (.i32 (.lit 0)), _ => .done (holds.mkNot.under w'.path)
-    | some (.i32 (.lit 1)), some (.inst _ fields) => match (assoc fields current).bind fun u => (acceptTerm elem u).bind fun ok => (sameValue u gives).map (ok, ·) with
-      | some (ok, same) => .need (holds.under w'.path) (need ok (.done same))
-      | none => .fail
-    | _, _ => .fail
+  if w'.news.map (·.forget cells) = w.news ∧ w'.writes = w.writes ∧ w'.statics = w.statics then match v with
+    | some (.i32 (.lit 0)) => .done (holds.mkNot.under w'.path)
+    | some (.i32 (.lit 1)) => .need (holds.under w'.path) (loadVC p.image params (.new m) current false w' fun u w' => match u with
+      | some u => match acceptTerm elem u, sameValue u gives with
+        | some ok, some same => need ok (.done (same.under w'.path))
+        | _, _ => .fail
+      | none => .fail)
+    | _ => .fail
   else .fail
 
 /-- What the guess reads off a way out: whether there is an entry, and its value. -/
@@ -1632,15 +1634,18 @@ def leftOf : VC → Option (Term × Option SVal)
 
 /-- The loop that fills the result of a query over `l`. At every position the query answers and changes nothing but its cells; then the result has an entry for each position that meets the condition,
     and how many that are is the number of a scan, or the length where all of them do. -/
-def fillVC (g : Gather) (take m : Nat) (l : Loc) (s : List SVal) (w : SWorld) (each : SFrame → SWorld → (Option SVal → SWorld → VC) → VC) (goOn : List SVal → SWorld → VC) : VC :=
+def fillVC (g : Gather) (mt : Method) (m : Nat) (l : Loc) (s : List SVal) (w : SWorld) (each : SFrame → SWorld → (Option SVal → SWorld → VC) → VC) (goOn : List SVal → SWorld → VC) : VC :=
   let cs := cells p
   let w0 : SWorld := { w with news := w.news.map (·.forget cs) }
   let inside : SWorld := { w0 with news := w0.news ++ [.growing g.list g.elem] }
+  match dispatchTo params p mt inside (.new m) with
+  | none => .fail
+  | some take =>
   let run := fun (w : SWorld) (k : Option SVal → SWorld → VC) => enterVC p take [.new m, .i32 .index] fun f => each f w k
   match w.rule, start params 0, leftOf (run inside.anywhere (leftVC m g.current)) with
   | some r, some (args, _), some (holds, some gives) =>
     if (locItems p.image params l).isSome = true ∧ w0.steady = true ∧ (Scan.mk l holds).simple = true ∧ l.fixed = true ∧ gives.simple = true then
-      let body := .assume (insideTerm l) (knownVC params p args r l none inside.anywhere fun w' => run w' (takenVC cs m g.current g.elem inside.anywhere holds gives))
+      let body := .assume (insideTerm l) (knownVC params p args r l none inside.anywhere fun w' => run w' (takenVC params p cs m g.current g.elem inside.anywhere holds gives))
       let after := fun (size : Term) => goOn (.new w0.news.length :: s) { w0 with news := w0.news ++ [.gathered g.list g.elem ⟨l, holds⟩ gives size] }
       if holds = .tt then .all body (.assume (lengthTerm l) (after (.len l)))
       else match (Scan.mk l holds).number 0 r.scans with
@@ -1652,13 +1657,13 @@ def fillVC (g : Gather) (take m : Nat) (l : Loc) (s : List SVal) (w : SWorld) (e
 /-- A call of the loop behind `ToArray` and `ToList`, with a query that the run has made. It says first how many positions there are: the length of the array or the list it goes through. -/
 def gatherVC (t : Nat) (stack : List SVal) (w : SWorld) (each : SFrame → SWorld → (Option SVal → SWorld → VC) → VC) (goOn : List SVal → SWorld → VC) (split : Unit → VC) : VC :=
   match gatherOf p t, stack with
-  | some (g, ml, mt), .new m :: s => match dispatchTo params p ml w (.new m), dispatchTo params p mt w (.new m) with
-    | some length, some take => enterVC p length [.new m] fun f => each f w fun v w' =>
+  | some (g, ml, mt), .new m :: s => match dispatchTo params p ml w (.new m) with
+    | some length => enterVC p length [.new m] fun f => each f w fun v w' =>
         if w'.news = w.news ∧ w'.writes = w.writes ∧ w'.statics = w.statics then match v with
-          | some (.i32 (.len l)) => fillVC params p g take m l s w' each goOn
+          | some (.i32 (.len l)) => fillVC params p g mt m l s w' each goOn
           | _ => .fail
         else .fail
-    | _, _ => .fail
+    | none => .fail
   | _, _ => split ()
 
 /-- `0 ≤ count ≤ Array.MaxLength`. -/
