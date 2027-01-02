@@ -143,6 +143,7 @@ Programs	System.Int64 Programs.Loops::Points(System.Int32)	proven	-	-
 Programs	System.Int32 Programs.Loops::Packets(System.Int32)	proven	-	-
 Programs	System.Int32 Programs.Loops::FirstAbove(System.Int32[],System.Int32)	proven	-	-
 Programs	Programs.Survey Programs.Loops::Collect(System.Collections.Generic.IReadOnlyList`1<Programs.Ware>)	proven	-	-
+Programs	System.Int32 Programs.Loops::FirstWithin(System.Collections.Generic.IReadOnlyList`1<Programs.Ware>,System.Int32)	proven	-	-
 Programs	System.Byte Programs.Numbers::LowNibble(System.Byte)	proven	-	-
 Programs	System.UInt64 Programs.Numbers::Combine(System.UInt32,System.UInt32)	proven	-	-
 Programs	System.Int32 Programs.Numbers::Pages(System.Int32,System.Int32)	proven	-	-
@@ -302,10 +303,11 @@ Refuted	System.String Programs.Orders::Key(System.Int64)	refuted	Orders.cs:56	id
 Refuted	System.Void Programs.Wallet::.ctor(System.Int64)	refuted	Wallets.cs:20	this = new, this._cents = 0, this._payments = 0, cents = -1
 Refuted	System.Boolean Programs.Wallet::Pay(System.Int64)	refuted	Wallets.cs:40	this = new, this._cents = 0, this._payments = 2147483647, price = 0
 Refuted	System.Int64 Programs.Wallet::Available(System.Int64)	refuted	Wallets.cs:68	this = new, this._cents = 0, this._payments = 0, limit = 0
-Refuted	System.Int64 Programs.Loops::Points(System.Int32)	refuted	Loops.cs:33	visits = 1
-Refuted	System.Int32 Programs.Loops::Packets(System.Int32)	refuted	Loops.cs:56	items = 0
-Refuted	System.Int32 Programs.Loops::FirstAbove(System.Int32[],System.Int32)	refuted	Loops.cs:64	prices = new[3], prices[0] = 0, prices[1] = 0, prices[2] = 0, limit = 0
-Refuted	Programs.Survey Programs.Loops::Collect(System.Collections.Generic.IReadOnlyList`1<Programs.Ware>)	refuted	Loops.cs:115	wares = new[3], wares[0] = new, wares[0].Price = 1001, wares[1] = new, wares[1].Price = 1001, wares[2] = new, wares[2].Price = 1001
+Refuted	System.Int64 Programs.Loops::Points(System.Int32)	refuted	Loops.cs:34	visits = 1
+Refuted	System.Int32 Programs.Loops::Packets(System.Int32)	refuted	Loops.cs:57	items = 0
+Refuted	System.Int32 Programs.Loops::FirstAbove(System.Int32[],System.Int32)	refuted	Loops.cs:65	prices = new[3], prices[0] = 0, prices[1] = 0, prices[2] = 0, limit = 0
+Refuted	Programs.Survey Programs.Loops::Collect(System.Collections.Generic.IReadOnlyList`1<Programs.Ware>)	refuted	Loops.cs:116	wares = new[3], wares[0] = new, wares[0].Price = 1001, wares[1] = new, wares[1].Price = 1001, wares[2] = new, wares[2].Price = 1001
+Refuted	System.Int32 Programs.Loops::FirstWithin(System.Collections.Generic.IReadOnlyList`1<Programs.Ware>,System.Int32)	refuted	Loops.cs:121	wares = new[3], wares[0] = new, wares[0].Price = 0, wares[1] = new, wares[1].Price = 0, wares[2] = new, wares[2].Price = 0, limit = 0
 Refuted	System.Byte Programs.Numbers::LowNibble(System.Byte)	refuted	Numbers.cs:17	value = 16
 Refuted	System.UInt64 Programs.Numbers::Combine(System.UInt32,System.UInt32)	refuted	Numbers.cs:31	high = 0, low = 1
 Refuted	System.Int32 Programs.Numbers::Pages(System.Int32,System.Int32)	refuted	Numbers.cs:46	items = 1, size = 2
