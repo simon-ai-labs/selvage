@@ -1276,7 +1276,7 @@ public sealed class CommandLineTests
         File.WriteAllText(file, "");
         var output = Path.Combine(file, "x");
 
-        var (exit, _, error) = ProcessState.Run("accept", "--lock", Path.Combine(Repo.Root, "eng", "toolchain.lock.json"), "--project", Path.Combine(directory.Path, "App.csproj"), "--out", output);
+        var (exit, _, error) = ProcessState.Run("accept", "--lock", Path.Combine(Repo.Root, "eng", "toolchain.lock.json"), "--project", Path.Combine(directory.Path, "App.csproj"), "--proofs", directory.Path, "--out", output);
 
         Assert.AreEqual(ExitCodes.TechnicalError, exit);
         StringAssert.StartsWith(error, $"Error: {Codes.ToolFailure}: '{output}' cannot be used: ");
