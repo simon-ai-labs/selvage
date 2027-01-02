@@ -114,6 +114,45 @@ public sealed class DecisionTableTests
         }
     }
 
+    /// <summary>Written down from <c>Instr.isFree</c> in <c>proofs/Selvage/Program/Free.lean</c>. An operation that is in neither list fails.</summary>
+    // issue 465
+    [TestMethod]
+    public void OnlyWhatTheLibraryAdmitsIsTheSameOnEveryHeap()
+    {
+        ProgramOp[] free =
+        [
+            ProgramOp.Core, ProgramOp.Starg, ProgramOp.Ldloc, ProgramOp.Stloc, ProgramOp.Ldnull, ProgramOp.Ldstr, ProgramOp.Neg, ProgramOp.Not, ProgramOp.Num, ProgramOp.NumOvf, ProgramOp.Shift,
+            ProgramOp.Conv, ProgramOp.ConvI4, ProgramOp.ConvOvf, ProgramOp.CgtUn, ProgramOp.CltUn, ProgramOp.BgeUn, ProgramOp.BgtUn, ProgramOp.BleUn, ProgramOp.BltUn, ProgramOp.Switch, ProgramOp.Call,
+            ProgramOp.Throw, ProgramOp.Leave, ProgramOp.Endfinally, ProgramOp.AsThis, ProgramOp.Rethrow, ProgramOp.ThrowNull, ProgramOp.Endfilter, ProgramOp.CaughtIs, ProgramOp.LdcR4, ProgramOp.LdcR8,
+        ];
+        ProgramOp[] refused =
+        [
+            ProgramOp.Ldfld, ProgramOp.Stfld, ProgramOp.Ldsfld, ProgramOp.Stsfld, ProgramOp.Newobj, ProgramOp.Callvirt, ProgramOp.Ldftn, ProgramOp.Ldlen, ProgramOp.LdelemI4, ProgramOp.LdelemI8,
+            ProgramOp.LdelemRef, ProgramOp.Isinst, ProgramOp.Castclass, ProgramOp.Newarr, ProgramOp.Ldelem, ProgramOp.Stelem, ProgramOp.StelemRef, ProgramOp.Unset, ProgramOp.Place, ProgramOp.TryGet,
+            // .address in the library, whatever they name
+            ProgramOp.Ldarga, ProgramOp.Ldloca, ProgramOp.Ldflda, ProgramOp.Initobj, ProgramOp.Constrained,
+        ];
+        CollectionAssert.AreEquivalent(Enum.GetValues<ProgramOp>(), free.Concat(refused).ToArray());
+        foreach (var op in Enum.GetValues<ProgramOp>())
+        {
+            Assert.AreEqual(free.Contains(op), Call(typeof(RunDecisions), "IsFree", null, op, CilOp.Nop, 0L), $"{op}");
+        }
+
+        // noValue, target and nothing in the library: an empty Nullable, the address of a variable about to be set, and null before a comparison.
+        foreach (var mark in new long[] { ProgramAddresses.NoValue, ProgramAddresses.Target, 3, -1 })
+        {
+            Assert.IsFalse((bool?)Call(typeof(RunDecisions), "IsFree", null, ProgramOp.Ldnull, CilOp.Nop, mark), $"ldnull {mark}");
+        }
+
+        // dropTarget
+        foreach (var core in Enum.GetValues<CilOp>())
+        {
+            Assert.AreEqual(core != CilOp.Pop, Call(typeof(RunDecisions), "IsFree", null, ProgramOp.Core, core, (long)ProgramAddresses.Target), $"{core}");
+        }
+
+        Assert.IsTrue((bool?)Call(typeof(RunDecisions), "IsFree", null, ProgramOp.Core, CilOp.Pop, 0L), "An ordinary pop.");
+    }
+
     /// <summary>A pinned variable is one of an unsafe method. The model has none; the readers of names and types see through the mark.</summary>
     // issue 163
     [TestMethod]

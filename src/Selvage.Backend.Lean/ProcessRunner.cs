@@ -4,6 +4,9 @@ public sealed record ProcessResult(int ExitCode, string StandardOutput, string S
 {
     public bool Started { get; init; } = true;
 
+    /// <summary>The tool was ended because it wrote more than is kept. Nothing of its output is here.</summary>
+    public bool WroteTooMuch { get; init; }
+
     /// <summary>How the run ended: <c>Ok</c> only if the tool was found, ran to its end and reported success.</summary>
     public ToolOutcome Outcome
     {
@@ -18,6 +21,16 @@ public sealed record ProcessResult(int ExitCode, string StandardOutput, string S
             return ToolRun.Outcome(Started, TimedOut, ExitCode);
         }
     }
+
+    /// <summary>Null after a success, otherwise what went wrong. A used-up time limit and a tool that could not be started are always named.</summary>
+    /// <param name="failed">What is said about a tool that ran to its end and reported an error.</param>
+    public string? Problem(string what, Func<ProcessResult, string> failed) => Outcome switch
+    {
+        ToolOutcome.Ok => null,
+        ToolOutcome.NotFound => $"{what} could not be started: {StandardError.Trim()}",
+        ToolOutcome.TimedOut => $"Timeout after {Elapsed.TotalSeconds:F0} s in {what}; the process tree was terminated.",
+        _ => failed(this),
+    };
 }
 
 /// <summary>
@@ -33,6 +46,49 @@ public static class ProcessRunner
     /// <summary>How often this process has started a tool, by the name of its file without an extension.</summary>
     public static long Starts(string tool) => Counts.GetValueOrDefault(tool);
 
+    /// <summary>How many characters of each stream are kept, about 32 MB of memory. No tool is known that comes near it.</summary>
+    public const int MostCharacters = 16_000_000;
+
+    /// <summary>How long is waited for the rest of the output once the tool has ended. Only a process that it left behind can need it.</summary>
+    private static readonly TimeSpan Rest = TimeSpan.FromSeconds(5);
+
+    /// <summary>One stream of a tool. It can still be read from when the result is made, because a process that the tool left behind holds it open.</summary>
+    private sealed class Captured
+    {
+        private readonly Lock _lock = new();
+        private readonly StringBuilder _text = new();
+
+        /// <returns>False as soon as there is more than is kept.</returns>
+        public async Task<bool> ReadAsync(TextReader from)
+        {
+            var buffer = new char[4096];
+            while (await from.ReadAsync(buffer, CancellationToken.None).ConfigureAwait(false) is > 0 and var read)
+            {
+                lock (_lock)
+                {
+                    if (read > MostCharacters - _text.Length)
+                    {
+                        return false;
+                    }
+
+                    _text.Append(buffer, 0, read);
+                }
+            }
+
+            return true;
+        }
+
+        /// <summary>What has been read so far. Every line ends with a line feed, also the last one.</summary>
+        public string Text()
+        {
+            lock (_lock)
+            {
+                var lines = _text.ToString().Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
+                return lines.Length == 0 || lines[^1] == '\n' ? lines : lines + "\n";
+            }
+        }
+    }
+
     public static Task<ProcessResult> RunAsync(
         string fileName,
         IReadOnlyList<string> arguments,
@@ -43,8 +99,7 @@ public static class ProcessRunner
         => RunToFileAsync(null, fileName, arguments, workingDirectory, timeout, environment, cancellationToken);
 
     /// <summary>
-    /// As above, but what the tool writes to its output goes to a file, byte for byte, and not into the result. An export for the second kernel has some ten megabytes that only another program reads;
-    /// line by line in strings it costs the tool seconds and several times the memory.
+    /// As above, but the tool writes its output into a file itself, and only the error output is in the result. An export for the second kernel has a hundred megabytes that only another program reads.
     /// </summary>
     /// <param name="outputFile">Is written anew. Null: the output is in the result.</param>
     public static async Task<ProcessResult> RunToFileAsync(
@@ -56,6 +111,7 @@ public static class ProcessRunner
         IReadOnlyDictionary<string, string?>? environment = null,
         CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var commandLine = fileName + " " + string.Join(" ", arguments.Select(a => a.Contains(' ') ? "\"" + a + "\"" : a));
 
         // A bare tool name is looked up on the search path only. Process.Start would otherwise look in
@@ -67,80 +123,92 @@ public static class ProcessRunner
             return new ProcessResult(-1, "", $"'{fileName}' was not found on the search path.", false, TimeSpan.Zero, commandLine) { Started = false };
         }
 
-        var start = StartInfo(executable, arguments, workingDirectory, environment);
+        var start = StartInfo(executable, arguments, workingDirectory, environment, outlives: false);
         var watch = Stopwatch.StartNew();
-        await using var file = outputFile is null ? null : File.Create(outputFile);
+        string? refused;
         using var process = new Process { StartInfo = start };
-        var stdout = new StringBuilder();
-        var stderr = new StringBuilder();
-        process.OutputDataReceived += (_, e) => { if (e.Data is not null) { lock (stdout) { stdout.Append(e.Data).Append('\n'); } } };
-        process.ErrorDataReceived += (_, e) => { if (e.Data is not null) { lock (stderr) { stderr.Append(e.Data).Append('\n'); } } };
-        try
+        using (var file = outputFile is null ? null : RunFiles.Use(outputFile, path => File.OpenHandle(path, FileMode.Create, FileAccess.Write)))
         {
-            process.Start();
-            ProcessCount.Started();
-            Counts.AddOrUpdate(Path.GetFileNameWithoutExtension(executable), 1, (_, n) => n + 1);
+            if (file is not null)
+            {
+                (start.RedirectStandardOutput, start.StandardOutputEncoding, start.StandardOutputHandle) = (false, null, file);
+            }
+
+            refused = Start(process);
         }
-        catch (Exception e) when (e is System.ComponentModel.Win32Exception or FileNotFoundException or DirectoryNotFoundException)
+
+        if (refused is not null)
         {
-            return new ProcessResult(-1, "", e.Message, false, watch.Elapsed, commandLine) { Started = false };
+            return new ProcessResult(-1, "", refused, false, watch.Elapsed, commandLine) { Started = false };
         }
 
         process.StandardInput.Close();
-        var copied = Task.CompletedTask;
-        if (file is null)
-        {
-            process.BeginOutputReadLine();
-        }
-        else
-        {
-            copied = CopyAsync(process.StandardOutput.BaseStream, file);
-        }
-
-        process.BeginErrorReadLine();
+        var (output, error) = (new Captured(), new Captured());
+        List<Task<bool>> streams = [error.ReadAsync(process.StandardError), .. outputFile is null ? new[] { output.ReadAsync(process.StandardOutput) } : []];
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         limit.CancelAfter(timeout);
         var timedOut = false;
         try
         {
-            await process.WaitForExitAsync(limit.Token).ConfigureAwait(false);
+            var exited = process.WaitForExitAsync(limit.Token);
+            await foreach (var ended in Task.WhenEach([exited, .. streams]).ConfigureAwait(false))
+            {
+                // The end of a stream says nothing about the end of the tool, and the other way round.
+                if (ended == exited || ended is Task<bool> { IsCompletedSuccessfully: true, Result: false })
+                {
+                    await ended.ConfigureAwait(false);
+                    break;
+                }
+            }
         }
         catch (OperationCanceledException)
         {
             timedOut = !cancellationToken.IsCancellationRequested;
-            try
-            {
-                process.Kill(entireProcessTree: true);
-            }
-            catch (InvalidOperationException)
-            {
-                // The process has exited in the meantime.
-            }
-
-            await process.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
-            if (!timedOut)
-            {
-                throw;
-            }
         }
 
-        // Wait for pending output of the asynchronous readers.
-        process.WaitForExit();
-        await copied.ConfigureAwait(false);
-        return new ProcessResult(timedOut ? -1 : process.ExitCode, stdout.ToString(), stderr.ToString(), timedOut, watch.Elapsed, commandLine);
-    }
+        // Nothing is left to end after a tool that ended by itself.
+        await EndAsync(process).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
 
-    /// <summary>If the file cannot be written, the output is closed: the tool then ends instead of waiting for somebody to read on.</summary>
-    private static async Task CopyAsync(Stream output, FileStream file)
-    {
-        await using (output.ConfigureAwait(false))
+        try
         {
-            await output.CopyToAsync(file, CancellationToken.None).ConfigureAwait(false);
+            await Task.WhenAll(streams).WaitAsync(Rest, cancellationToken).ConfigureAwait(false);
         }
+        catch (TimeoutException)
+        {
+            // A process that the tool left behind holds the output open. What the tool itself wrote is there, and how it ended decides.
+        }
+
+        if (streams.Exists(s => s is { IsCompletedSuccessfully: true, Result: false }))
+        {
+            return new ProcessResult(-1, "", $"'{fileName}' wrote more than {MostCharacters / 1_000_000} million characters and was ended.", false, watch.Elapsed, commandLine) { WroteTooMuch = true };
+        }
+
+        return new ProcessResult(timedOut ? -1 : process.ExitCode, output.Text(), error.Text(), timedOut, watch.Elapsed, commandLine);
     }
 
-    /// <summary>Starts a process that is given its input while it runs. Whoever asks for it ends it. What it writes to the error output is read and dropped.</summary>
-    /// <param name="outlives">It goes on when this process ends. On Windows it would otherwise hold the output of its caller open, and whoever reads that to its end would wait until it ends, too.</param>
+    /// <summary>Ends the tool with everything below it, unless it has ended, and waits until it is gone.</summary>
+    private static async Task EndAsync(Process process)
+    {
+        if (process.HasExited)
+        {
+            return;
+        }
+
+        try
+        {
+            process.Kill(entireProcessTree: true);
+        }
+        catch (InvalidOperationException)
+        {
+            // The process has exited in the meantime.
+        }
+
+        await process.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
+    }
+
+    /// <summary>Starts a process that is given its input while it runs. Whoever asks for it ends it. What it writes to the error output goes nowhere.</summary>
+    /// <param name="outlives">It goes on when this process ends, as the live service does.</param>
     /// <returns>Null if it cannot be started.</returns>
     public static Process? StartOpen(string fileName, IReadOnlyList<string> arguments, string workingDirectory, IReadOnlyDictionary<string, string?>? environment = null, bool outlives = false)
     {
@@ -150,28 +218,40 @@ public static class ProcessRunner
             return null;
         }
 
-        var process = new Process { StartInfo = StartInfo(executable, arguments, workingDirectory, environment) };
-        if (outlives)
+        using var nowhere = File.OpenNullHandle();
+        var start = StartInfo(executable, arguments, workingDirectory, environment, outlives);
+        (start.RedirectStandardError, start.StandardErrorEncoding, start.StandardErrorHandle) = (false, null, nowhere);
+        var process = new Process { StartInfo = start };
+        if (Start(process) is null)
         {
-            process.StartInfo.InheritedHandles = [];
+            return process;
         }
 
+        process.Dispose();
+        return null;
+    }
+
+    /// <summary>Starts a tool and counts it.</summary>
+    /// <returns>Null, or why it cannot be started.</returns>
+    private static string? Start(Process process)
+    {
         try
         {
             process.Start();
-            ProcessCount.Started();
         }
         catch (Exception e) when (e is System.ComponentModel.Win32Exception or FileNotFoundException or DirectoryNotFoundException)
         {
-            process.Dispose();
-            return null;
+            return e.Message;
         }
 
-        process.BeginErrorReadLine();
-        return process;
+        ProcessCount.Started();
+        Counts.AddOrUpdate(Path.GetFileNameWithoutExtension(process.StartInfo.FileName), 1, (_, n) => n + 1);
+        return null;
     }
 
-    private static ProcessStartInfo StartInfo(string executable, IReadOnlyList<string> arguments, string? workingDirectory, IReadOnlyDictionary<string, string?>? environment)
+    /// <summary>How every tool is started. The system ends it when this process ends, however that happens.</summary>
+    /// <param name="outlives">It goes on then.</param>
+    public static ProcessStartInfo StartInfo(string executable, IReadOnlyList<string> arguments, string? workingDirectory, IReadOnlyDictionary<string, string?>? environment, bool outlives)
     {
         var start = new ProcessStartInfo(executable)
         {
@@ -182,7 +262,15 @@ public static class ProcessRunner
             CreateNoWindow = true,
             StandardOutputEncoding = Encoding.UTF8,
             StandardErrorEncoding = Encoding.UTF8,
+            // Otherwise a child that stays would on Windows hold the output of the caller of Selvage open, and whoever reads that to its end would wait for the child, too.
+            InheritedHandles = [],
         };
+        // macOS has no such thing; there only the token ends the children. On Linux it does not reach what the child itself has started.
+        if (OperatingSystem.IsWindows() || OperatingSystem.IsLinux())
+        {
+            start.KillOnParentExit = !outlives;
+        }
+
         if (workingDirectory is not null)
         {
             start.WorkingDirectory = workingDirectory;

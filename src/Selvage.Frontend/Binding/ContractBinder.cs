@@ -5,7 +5,7 @@ namespace Selvage.Frontend.Binding
     {
         public BoundRule(IrRule rule, Location location, IMethodSymbol targetSymbol, IReadOnlyList<(IrExpr Condition, Location Location)>? postconditions = null, IReadOnlyList<Location>? throws = null)
         {
-            Rule = rule; Location = location; TargetSymbol = targetSymbol; Postconditions = postconditions ?? new (IrExpr, Location)[0]; Throws = throws ?? new Location[0];
+            Rule = rule; Location = location; TargetSymbol = targetSymbol; Postconditions = postconditions ?? []; Throws = throws ?? [];
         }
 
         /// <summary>Where the conditions of <see cref="IrRule.Throws"/> are written.</summary>
@@ -54,17 +54,17 @@ namespace Selvage.Frontend.Binding
         private const string ContractsNamespace = "Selvage.Contracts";
 
         public static BindingResult Bind(Compilation compilation, CancellationToken cancellationToken = default)
-            => Bind(compilation, cancellationToken, floatingPoint: false);
+            => Bind(compilation, floatingPoint: false, cancellationToken);
 
         /// <summary>Opt into floating-point clauses for program proofs (issue 351).</summary>
-        public static BindingResult Bind(Compilation compilation, CancellationToken cancellationToken, bool floatingPoint)
+        public static BindingResult Bind(Compilation compilation, bool floatingPoint, CancellationToken cancellationToken = default)
         {
             var rules = ImmutableArray.CreateBuilder<BoundRule>();
             var diagnostics = ImmutableArray.CreateBuilder<Diagnostic>();
 
             var chains = Chains(compilation, cancellationToken).ToImmutableArray();
 
-            var marked = AttributeContracts.Read(compilation, diagnostics.Add, cancellationToken, floatingPoint);
+            var marked = AttributeContracts.Read(compilation, diagnostics.Add, floatingPoint, cancellationToken);
             rules.AddRange(marked.Bound);
             foreach (var tree in compilation.SyntaxTrees.OrderBy(t => t.FilePath, System.StringComparer.Ordinal))
             {
@@ -114,7 +114,7 @@ namespace Selvage.Frontend.Binding
         private static IEnumerable<Diagnostic> Chains(Compilation compilation, CancellationToken cancellationToken)
             => from tree in compilation.SyntaxTrees.OrderBy(t => t.FilePath, System.StringComparer.Ordinal)
                from name in tree.GetRoot(cancellationToken).DescendantNodes().OfType<SimpleNameSyntax>()
-               // The name is only a cheap filter before the semantic model is asked; the symbol decides.
+                   // The name is only a cheap filter before the semantic model is asked; the symbol decides.
                where name.Identifier.ValueText == "For" && compilation.GetSemanticModel(tree).GetSymbolInfo(name, cancellationToken).Symbol is IMethodSymbol method
                    && IsContractsType(method.ContainingType, "Verify")
                select Diagnostic.Create(SelDiagnostics.MisplacedChain, (name.Parent as MemberAccessExpressionSyntax ?? (SyntaxNode)name).GetLocation());
@@ -258,7 +258,7 @@ namespace Selvage.Frontend.Binding
         public static IrTarget? TargetOf(IMethodSymbol method, System.Action<string>? problem = null)
             => BindTarget(method, "?", Location.None, true, d => problem?.Invoke(d.GetMessage(System.Globalization.CultureInfo.InvariantCulture)), floatingPoint: true);
 
-        private static IrTarget? BindTarget(IMethodSymbol method, string id, Location location, bool objects, System.Action<Diagnostic> report, bool floatingPoint = false)
+        internal static IrTarget? BindTarget(IMethodSymbol method, string id, Location location, bool objects, System.Action<Diagnostic> report, bool floatingPoint = false)
         {
             if (SignatureProfile.Types(method, objects, floatingPoint) is { } problem)
             {
@@ -403,13 +403,8 @@ namespace Selvage.Frontend.Binding
         /// </summary>
         /// <param name="workflow">For a method with <c>[Transition]</c>; its conditions are filled in.</param>
         /// <param name="ofClass">What holds for every object of the class.</param>
-        internal static BoundRule? BindMethod(IMethodSymbol method, string id, Location location, IEnumerable<IOperation?> clauses, Workflow? workflow, System.Action<Diagnostic> report, bool floatingPoint = false, ClassRule? ofClass = null)
+        internal static BoundRule? BindMethod(IMethodSymbol method, IrTarget target, string id, Location location, IEnumerable<IOperation?> clauses, Workflow? workflow, System.Action<Diagnostic> report, bool floatingPoint = false, ClassRule? ofClass = null)
         {
-            if (BindTarget(method, method.Name, location, true, report, floatingPoint) is not { } target)
-            {
-                return null;
-            }
-
             var translator = new ObjectTranslator(method.Name, target, method, report, floatingPoint);
             if (target.IsScalar)
             {
@@ -429,7 +424,7 @@ namespace Selvage.Frontend.Binding
                 requires = requires is null ? untouched : Both(requires, untouched);
             }
 
-            foreach (var standing in ofClass?.HoldsAtStartOf(method) == true ? ofClass.Clauses : new IInvocationOperation[0])
+            foreach (var standing in ofClass?.HoldsAtStartOf(method) == true ? ofClass.Clauses : [])
             {
                 var condition = translator.TranslateStanding(standing, atEnd: false);
                 complete &= condition != null;
@@ -482,7 +477,7 @@ namespace Selvage.Frontend.Binding
                 }
             }
 
-            foreach (var standing in complete && ofClass?.IsKeptBy(method) == true ? ofClass.Clauses : new IInvocationOperation[0])
+            foreach (var standing in complete && ofClass?.IsKeptBy(method) == true ? ofClass.Clauses : [])
             {
                 if (translator.TranslateStanding(standing, atEnd: true) is not { } condition)
                 {
@@ -625,6 +620,9 @@ namespace Selvage.Frontend.Binding
     /// <summary>Translates a bound lambda body node by node into the contract representation.</summary>
     internal class ExpressionTranslator
     {
+        /// <summary>The most terms of an expression (ADR-44).</summary>
+        internal const int MaxTerms = 4096;
+
         protected readonly string _rule;
         protected readonly IrTarget _target;
         protected readonly System.Action<Diagnostic> _report;
@@ -657,7 +655,7 @@ namespace Selvage.Frontend.Binding
                 => IrExpr.Cond(x.Type, IrExpr.Binary(op, IrType.Bool, false, a, b), yes, no);
             if (call.TargetMethod.Name != "Clamp")
             {
-                return Bounded(Choose(call.TargetMethod.Name == "Min" ? IrOp.Le : IrOp.Ge, x, y, x, y));
+                return Choose(call.TargetMethod.Name == "Min" ? IrOp.Le : IrOp.Ge, x, y, x, y);
             }
 
             if (Translate(args[2].Value) is not { } z)
@@ -669,22 +667,7 @@ namespace Selvage.Frontend.Binding
             // value in the existing IR, only in the branch with reversed bounds.
             var zero = IrExpr.Const(x.Type, "0");
             var invalid = IrExpr.Binary(IrOp.Div, x.Type, false, zero, zero);
-            return Bounded(Choose(IrOp.Gt, y, z, invalid, Choose(IrOp.Lt, x, y, y, Choose(IrOp.Gt, x, z, z, x))));
-
-            // Every comparison repeats operands in its branches. Stop exponential growth before
-            // the next call duplicates the tree again, even if the source itself is short.
-            IrExpr? Bounded(IrExpr expression)
-            {
-                var remaining = 4096;
-                bool Fits(IrExpr term) => --remaining >= 0 && term.Children.All(Fits);
-                if (Fits(expression))
-                {
-                    return expression;
-                }
-
-                Unsupported(call.Syntax, "an integer Math call expanding to more than 4096 terms");
-                return null;
-            }
+            return Choose(IrOp.Gt, y, z, invalid, Choose(IrOp.Lt, x, y, y, Choose(IrOp.Gt, x, z, z, x)));
         }
 
         public IrExpr? TranslateLambda(IAnonymousFunctionOperation lambda, bool hasResult)
@@ -725,7 +708,29 @@ namespace Selvage.Frontend.Binding
             }
         }
 
-        protected virtual IrExpr? Translate(IOperation op)
+        /// <summary>The expression for an operation, or null after a diagnostic.</summary>
+        protected IrExpr? Translate(IOperation op) => TranslateOne(op) is { } value && Fits(op, value) ? value : null;
+
+        /// <summary>
+        /// Refuses what has more than <see cref="MaxTerms"/> terms when it is written out. Some constructs use an operand more than once, and inside each other they multiply it at every step. Every operation passes
+        /// here, so a construct that is added later does too.
+        /// </summary>
+        /// <param name="parts">What the operation became: one expression, or those that together say what a text or a <c>Nullable</c> is.</param>
+        protected bool Fits(IOperation op, params IrExpr[] parts)
+        {
+            if (parts.Sum(p => (long)p.Terms) <= MaxTerms)
+            {
+                return true;
+            }
+
+            RefuseSize(op);
+            return false;
+        }
+
+        protected void RefuseSize(IOperation op)
+            => Unsupported(op.Syntax, "an expression with more than " + MaxTerms.ToString(System.Globalization.CultureInfo.InvariantCulture) + " terms when it is written out");
+
+        protected virtual IrExpr? TranslateOne(IOperation op)
         {
             if (op.Type?.TypeKind == TypeKind.Dynamic || op is IDynamicInvocationOperation || op is IDynamicMemberReferenceOperation)
             {
@@ -904,7 +909,7 @@ namespace Selvage.Frontend.Binding
         private static IrExpr Exact(IrExpr value)
             => value.Type == IrType.BigInteger ? value : value.Kind == IrKind.Const ? IrExpr.Const(IrType.BigInteger, value.Value!) : IrExpr.WidenBig(value);
 
-        private IrExpr? TranslateConstant(IOperation op)
+        private static IrExpr? TranslateConstant(IOperation op)
         {
             var type = ContractBinder.MapType(op.Type);
             var value = op.ConstantValue.Value;
@@ -962,10 +967,12 @@ namespace Selvage.Frontend.Binding
                 return operand is null ? null : target == IrType.Int64 ? IrExpr.Widen(operand) : IrExpr.WidenUn(operand);
             }
 
-            var kind = keeps == false ? "narrowing" : common.IsImplicit ? "implicit" : "explicit";
-            _report(Diagnostic.Create(SelDiagnostics.UnsupportedConversion, conversion.Syntax.GetLocation(), _rule, kind, Show(from), Show(to)));
+            RefuseConversion(conversion, keeps == false ? "narrowing" : common.IsImplicit ? "implicit" : "explicit");
             return null;
         }
+
+        protected void RefuseConversion(IConversionOperation conversion, string kind)
+            => _report(Diagnostic.Create(SelDiagnostics.UnsupportedConversion, conversion.Syntax.GetLocation(), _rule, kind, Show(conversion.Operand.Type), Show(conversion.Type)));
 
         private IrExpr? TranslateUnary(IUnaryOperation unary)
         {

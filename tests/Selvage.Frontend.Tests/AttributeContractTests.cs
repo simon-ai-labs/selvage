@@ -94,13 +94,13 @@ public sealed class VerifySpecTests
         using var stream = new System.IO.MemoryStream();
         Assert.IsTrue(Compile().Emit(stream).Success);
         var text = System.Text.Encoding.Latin1.GetString(stream.ToArray());
-        Assert.IsFalse(text.Contains("Requires"), "conditional calls leave no reference to Spec.Requires");
-        Assert.IsFalse(text.Contains("Ensures"));
+        Assert.DoesNotContain("Requires", text, "conditional calls leave no reference to Spec.Requires");
+        Assert.DoesNotContain("Ensures", text);
         stream.Position = 0;
         using var pe = new System.Reflection.PortableExecutable.PEReader(stream);
         var md = System.Reflection.Metadata.PEReaderExtensions.GetMetadataReader(pe);
         var references = md.AssemblyReferences.Select(h => md.GetString(md.GetAssemblyReference(h).Name)).ToList();
-        Assert.IsFalse(references.Contains("Selvage.Contracts"), "the shipped DLL does not need Selvage.Contracts: " + string.Join(", ", references));
+        Assert.DoesNotContain("Selvage.Contracts", references, "the shipped DLL does not need Selvage.Contracts: " + string.Join(", ", references));
     }
 }
 
@@ -197,7 +197,7 @@ public sealed class NativeExampleTests
         var auto = Selvage.Frontend.Emit.AutoProof.For(Method(compilation, "Workflow", "Decide"));
         Assert.IsNotNull(auto);
         Assert.AreEqual("transition-cases", auto.Strategy);
-        Assert.AreEqual(72, System.Text.RegularExpressions.Regex.Matches(auto.Preamble, "private theorem c_").Count);
+        Assert.AreEqual(72, System.Text.RegularExpressions.Regex.Count(auto.Preamble, "private theorem c_"));
         Assert.Contains("exact c_11_5 pre", auto.Proof);
         Assert.DoesNotContain("sorry", auto.Preamble + auto.Proof);
     }

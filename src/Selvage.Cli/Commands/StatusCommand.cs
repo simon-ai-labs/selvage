@@ -7,16 +7,23 @@ public static class StatusCommand
 {
     private const string GlobalJson = "global.json";
 
-    private static readonly string[] Settings = ["SelvageHints", "SelvageReuseProofs", "SelvageTimeoutSeconds", "SelvageProject", "SelvageRequired", "SelvageSecondKernel", "SelvageLeanArchive", "SelvageSkill", "SelvageOutput"];
+    private static readonly string[] Settings = ["SelvageHints", "SelvageReuseProofs", "SelvageTimeoutSeconds", Required, "SelvageSecondKernel", "SelvageLeanArchive", "SelvageSkill", "SelvageOutput"];
 
-    public static async Task<int> RunAsync(Arguments a)
+    private const string Required = "SelvageRequired";
+
+    /// <summary>An item and no property. It is shown with the settings.</summary>
+    private const string RuleProjects = "SelvageProject";
+
+    private const string Profile = "SelvageProfile";
+
+    public static async Task<int> RunAsync(Arguments a, CancellationToken ct)
     {
         var json = AnswerWriter.IsJson(a);
         var project = Path.GetFullPath(a.RequiredPath(OptionNames.Project));
         var lockPath = ToolchainLockFile.Choose(a, AppContext.BaseDirectory);
         a.RejectUnused();
 
-        var read = await ToolchainLockFile.ReadAsync(lockPath).ConfigureAwait(false);
+        var read = await ToolchainLockFile.ReadAsync(lockPath, ct).ConfigureAwait(false);
         if (read.Lock is not { } toolLock || InputLoader.LockProblem(toolLock) is not null)
         {
             return AnswerWriter.Fail(json, StatusAnswer.ToolName, AnswerScope.Project, Codes.ToolchainMismatch, read.Lock is { } unusable ? InputLoader.LockProblem(unusable)! : read.Message);
@@ -33,45 +40,51 @@ public static class StatusCommand
         {
             globalJson = NearestGlobalJson(directory);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch (Exception e) when (e.IsFileFailure)
         {
             return AnswerWriter.Fail(json, StatusAnswer.ToolName, AnswerScope.Project, Codes.CatalogInvalid, $"The {GlobalJson} cannot be read: {e.Message}");
         }
 
         var (wish, namesSdks) = SdkWish(globalJson);
-        var (selected, known, problem) = await AskAsync(project, wish).ConfigureAwait(false);
+        var (selected, known, problem) = await AskAsync(project, wish, ct).ConfigureAwait(false);
         if (problem is not null)
         {
             return AnswerWriter.Fail(json, StatusAnswer.ToolName, AnswerScope.Project, Codes.CatalogInvalid, "MSBuild cannot read the project: " + problem.Trim().Replace(directory + Path.DirectorySeparatorChar, "", StringComparison.Ordinal));
         }
 
         var facts = known ?? new ProjectFacts();
-        var (last, unreadable) = LastResult.Find(directory, facts.Settings.GetValueOrDefault("SelvageOutput") is { } own ? Path.Combine(directory, own) : null);
-        var (approved, refused) = Approved(Path.Combine(directory, "selvage.required.json"));
+        var (last, unreadable) = LastResult.Find(project);
+        var (approved, refused) = Approved(project, facts);
         facts = facts with
         {
-            Sdk = selected, SdkProblem = selected is not null ? InputLoader.SdkProblem(toolLock, selected) : namesSdks ? "No installed .NET SDK fits the global.json. The ones it names itself (sdk.paths) are not started for this answer." : null, LeanInstalled = Toolchain.OwnLake is not null || Toolchain.FindLean(toolLock.LeanToolchain) is not null,
-            Last = last, ApprovedRules = approved, Unreadable = [.. new[] { unreadable, refused }.OfType<string>()],
+            Sdk = selected,
+            SdkProblem = selected is not null ? InputLoader.SdkProblem(toolLock, selected)
+                : namesSdks ? "No installed .NET SDK fits the global.json. The ones it names itself (sdk.paths) are not started for this answer."
+                : null,
+            LeanInstalled = Toolchain.OwnLake is not null || Toolchain.FindLean(toolLock.LeanToolchain) is not null,
+            Last = last,
+            ApprovedRules = approved,
+            Unreadable = [.. new[] { unreadable, refused }.OfType<string>()],
         };
         return AnswerWriter.Write(json, StatusAnswer.Of(facts, VerifyPipeline.ToolVersion), Text);
     }
 
     /// <summary>The version of the SDK and what the project says, or why MSBuild cannot read it. Without an SDK there is neither.</summary>
-    private static async Task<(string? Sdk, ProjectFacts? Facts, string? Problem)> AskAsync(string project, string wish)
+    private static async Task<(string? Sdk, ProjectFacts? Facts, string? Problem)> AskAsync(string project, string wish, CancellationToken ct)
     {
         var apart = Directory.CreateTempSubdirectory("selvage-status-").FullName;
         try
         {
-            await File.WriteAllTextAsync(Path.Combine(apart, GlobalJson), wish).ConfigureAwait(false);
-            var sdk = await ProcessRunner.RunAsync(Tools.Dotnet, ["--version"], apart, TimeSpan.FromMinutes(1)).ConfigureAwait(false);
+            await File.WriteAllTextAsync(Path.Combine(apart, GlobalJson), wish, ct).ConfigureAwait(false);
+            var sdk = await ProcessRunner.RunAsync(Tools.Dotnet, ["--version"], apart, TimeSpan.FromMinutes(1), null, ct).ConfigureAwait(false);
             if (sdk is not { Started: true, ExitCode: 0 })
             {
                 return (null, null, null);
             }
 
             var asked = await ProcessRunner.RunAsync(Tools.Dotnet,
-                ["msbuild", project, "-nologo", "-noAutoResponse", "-nodeReuse:false", "-getProperty:" + string.Join(',', Settings.Concat(["TargetFramework", "TargetFrameworks", "UsingSelvageSdk"])), "-getItem:PackageReference,PackageVersion"],
-                apart, TimeSpan.FromMinutes(5)).ConfigureAwait(false);
+                ["msbuild", project, "-nologo", "-noAutoResponse", "-nodeReuse:false", "-getProperty:" + string.Join(',', Settings.Concat(["TargetFramework", "TargetFrameworks", "UsingSelvageSdk", Profile])), "-getItem:PackageReference,PackageVersion," + RuleProjects],
+                apart, TimeSpan.FromMinutes(5), null, ct).ConfigureAwait(false);
             var (facts, problem) = asked is { Started: true, ExitCode: 0 } ? Read(asked.StandardOutput) : (null, asked.StandardOutput + asked.StandardError);
             return (sdk.StandardOutput.Trim(), facts, facts is null ? problem ?? "" : null);
         }
@@ -144,11 +157,18 @@ public static class StatusCommand
             var isSdk = properties.GetValueOrDefault("UsingSelvageSdk") == "true";
             var referenced = Version("PackageReference");
             var version = isSdk ? "" : referenced is { Length: > 0 } ? referenced : Version("PackageVersion");
+            var ruleProjects = items.TryGetProperty(RuleProjects, out var others) ? others.EnumerateArray().ToList() : [];
+            if (ruleProjects.Count > 0)
+            {
+                properties[RuleProjects] = string.Join(';', ruleProjects.Select(p => p.GetProperty("Identity").GetString()));
+            }
+
             return (new ProjectFacts
             {
                 Frameworks = (properties.GetValueOrDefault("TargetFrameworks") ?? properties.GetValueOrDefault("TargetFramework") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
                 Package = isSdk ? "Selvage.Sdk" : referenced is null ? null : "Selvage.Build", PackageVersion = referenced is null && !isSdk || string.IsNullOrEmpty(version) ? null : version,
-                Settings = Settings.Where(properties.ContainsKey).ToDictionary(s => s, s => properties[s], StringComparer.Ordinal),
+                Profile = properties.GetValueOrDefault(Profile), RuleProjects = [.. ruleProjects.Select(p => p.GetProperty("FullPath").GetString()!)],
+                Settings = Settings.Append(RuleProjects).Where(properties.ContainsKey).ToDictionary(s => s, s => properties[s], StringComparer.Ordinal),
             }, null);
         }
         catch (Exception e) when (e is JsonException or KeyNotFoundException or InvalidOperationException)
@@ -157,16 +177,35 @@ public static class StatusCommand
         }
     }
 
-    private static (int? Rules, string? Problem) Approved(string file)
+    /// <summary>The rules in the files that a build compares. A file that the build refuses approves nothing here either.</summary>
+    private static (int? Rules, string? Problem) Approved(string project, ProjectFacts facts)
     {
-        try
+        var directory = Path.GetDirectoryName(project)!;
+        int? rules = null;
+        foreach (var file in ApprovedContracts.Files(facts.Settings.GetValueOrDefault(Required) is { } named ? Path.GetFullPath(Path.Combine(directory, named)) : null, [project, .. facts.RuleProjects]))
         {
-            return File.Exists(file) ? (EvidenceJson.Read<RequiredSet>(File.ReadAllText(file)).Rules.Count, null) : (null, null);
+            var name = ForecastPlace.Relative(directory, file);
+            try
+            {
+                var (set, problem) = ApprovedContracts.Read(File.ReadAllText(file), name, facts.Profile ?? Defaults.Profile);
+                if (set is null)
+                {
+                    return (null, problem);
+                }
+
+                rules = (rules ?? 0) + set.Rules.Count;
+            }
+            catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
+            {
+                return (null, $"The approved rules '{name}' were not found.");
+            }
+            catch (Exception e) when (e.IsFileFailure)
+            {
+                return (null, $"The approved rules '{name}' cannot be read: {e.Message}");
+            }
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
-        {
-            return (null, $"selvage.required.json cannot be read: {e.Message}");
-        }
+
+        return (rules, null);
     }
 
     private static string Text(StatusAnswer answer)

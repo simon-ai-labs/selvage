@@ -22,10 +22,7 @@ public sealed class LspTextTests
     [DataRow("ab", 0, -1, 0)]
     public void APositionCountsLinesAndUtf16Units(string text, int line, int character, int offset) => Assert.AreEqual(offset, LspText.Offset(text, line, character));
 
-    private static JsonObject Change(string text, int fromLine, int from, int toLine, int to) => new()
-    {
-        ["text"] = text, ["range"] = new JsonObject { ["start"] = new JsonObject { ["line"] = fromLine, ["character"] = from }, ["end"] = new JsonObject { ["line"] = toLine, ["character"] = to } },
-    };
+    private static DocumentChange Change(string text, int fromLine, int from, int toLine, int to) => new(text, new TextRange(new TextPosition(fromLine, from), new TextPosition(toLine, to)));
 
     [TestMethod]
     public void AChangeReplacesItsRange()
@@ -33,8 +30,8 @@ public sealed class LspTextTests
         Assert.AreEqual("aXd", LspText.Apply("ab\r\ncd", Change("X", 0, 1, 1, 1)));
         Assert.AreEqual("ä😀!b", LspText.Apply("ä😀b", Change("!", 0, 3, 0, 3)));
         Assert.AreEqual("ab", LspText.Apply("ab", Change("X", 0, 2, 0, 1)), "A range that runs backwards changes nothing.");
-        Assert.AreEqual("new", LspText.Apply("old", new JsonObject { ["text"] = "new" }));
-        Assert.AreEqual("", LspText.Apply("old", []));
+        Assert.AreEqual("new", LspText.Apply("old", new DocumentChange("new")));
+        Assert.AreEqual("", LspText.Apply("old", new DocumentChange("")));
     }
 
     [TestMethod]
@@ -76,7 +73,7 @@ public sealed class LspTextTests
     {
         var path = Path.Combine(Path.GetTempPath(), "a b", "ä#.cs");
         Assert.AreEqual(path, LspText.PathOf(LspText.UriOf(path)));
-        foreach (var none in new[] { "", "untitled:1", "https://example.com/a.cs", "file://server/a.cs", "a.cs" })
+        foreach (var none in new[] { "", "untitled:1", "https://example.com/a.cs", "file://server/a.cs", "a.cs", "file:///a%00b.cs" })
         {
             Assert.IsNull(LspText.PathOf(none), none);
         }
@@ -95,6 +92,7 @@ public sealed class LspTextTests
         using var reader = new LspConnection(stream, Stream.Null);
         Assert.AreEqual("ä", (string?)(await reader.ReadAsync(CancellationToken.None))!["method"]);
         Assert.IsNull(await reader.ReadAsync(CancellationToken.None));
+        Assert.IsNull(reader.Problem, "The editor has closed the stream between two messages.");
     }
 
     [TestMethod]
@@ -106,10 +104,24 @@ public sealed class LspTextTests
     [DataRow("Content-Length: 2\r\n\r\n[]")]
     [DataRow("Content-Length: 2\r\n\r\n{]")]
     [DataRow("Content-Length: 2")]
+    [DataRow("Content-Length: 2\r\n")]
+    [DataRow("Content-Length: 15\r\n\r\n{\"id\":1,\"id\":2}")]
     public async Task WhatIsNoMessageEndsTheConnection(string text)
     {
         using var connection = new LspConnection(new MemoryStream(Encoding.ASCII.GetBytes(text)), Stream.Null);
         Assert.IsNull(await connection.ReadAsync(CancellationToken.None));
+
+        // issue 511
+        Assert.IsNotNull(connection.Problem);
+    }
+
+    // issue 511
+    [TestMethod]
+    public async Task AHeaderWithoutAnEndIsNoMessage()
+    {
+        using var connection = new LspConnection(new MemoryStream(Encoding.ASCII.GetBytes(new string('x', 5000))), Stream.Null);
+        Assert.IsNull(await connection.ReadAsync(CancellationToken.None));
+        StringAssert.Contains(connection.Problem, "4096");
     }
 }
 
@@ -150,7 +162,17 @@ public sealed class LspServerTests
         public List<LiveRequest> Asked { get; } = [];
         public List<TimeSpan> After { get; } = [];
 
-        public void Send(LiveRequest request) => Asked.Add(request);
+        public Exception? Fails { get; set; }
+
+        public void Send(LiveRequest request)
+        {
+            if (Fails is not null)
+            {
+                throw Fails;
+            }
+
+            Asked.Add(request);
+        }
 
         public JsonNode? Ask(string method, JsonObject about)
         {
@@ -172,11 +194,11 @@ public sealed class LspServerTests
         public void Type(string text, string? path = null) => Tell("textDocument/didChange", new JsonObject { ["textDocument"] = Document(path), ["contentChanges"] = new JsonArray(new JsonObject { ["text"] = text }) });
 
         /// <summary>The pause after the last change is over.</summary>
-        public async Task<LiveRequest> PausedAsync()
+        public async Task<LiveRequest.Submit> PausedAsync()
         {
             _pauses[^1].TrySetResult();
             await Server.Scheduled;
-            return Asked.LastOrDefault() ?? new LiveRequest();
+            return Asked.OfType<LiveRequest.Submit>().LastOrDefault() ?? new LiveRequest.Submit("", "", new Dictionary<string, string>(), false);
         }
 
         public async Task WatchedAsync(string path)
@@ -195,10 +217,10 @@ public sealed class LspServerTests
         public string[] Lenses(string? path = null)
             => [.. ((JsonArray)Ask("textDocument/codeLens", new JsonObject { ["textDocument"] = new JsonObject { ["uri"] = LspText.UriOf(path ?? Built.Source) } })!).Select(l => (string)l!["command"]!["title"]!)];
 
-        public void Verdict(LiveRequest request, params LiveRule[] rules) => Server.Heard(new LiveEvent { Type = LiveEvent.Verdict, Id = request.Id, Rules = rules });
+        public void Verdict(LiveRequest request, params LiveRule[] rules) => Server.Heard(new LiveEvent.Verdict(Assert.IsInstanceOfType<LiveRequest.Submit>(request).Id, rules, []));
 
         public void Done(LiveRequest request, LiveOutcome outcome, string? text = null, int? prepared = null)
-            => Server.Heard(new LiveEvent { Type = LiveEvent.Done, Id = request.Id, Outcome = outcome, Text = text, Prepared = prepared });
+            => Server.Heard(new LiveEvent.Done(Assert.IsInstanceOfType<LiveRequest.Submit>(request).Id, outcome, null, text, prepared));
 
         public LiveRule Rule(ResultStatus status, params RuleMessage[] messages) => new("N.T.Outstanding", new SourcePlace(Built.Source, 6, 24, ""), status, false, messages);
 
@@ -219,7 +241,7 @@ public sealed class LspServerTests
 
         var request = await bench.PausedAsync();
         Assert.AreEqual("Checking", bench.StateName);
-        Assert.AreEqual((LiveRequest.Submit, bench.Built.Project, true, BuiltProject.Rule), (request.Type, request.Project, request.Trusted!.Value, request.Buffers![bench.Built.Source]));
+        Assert.AreEqual((bench.Built.Project, true, BuiltProject.Rule), (request.Project, request.Trusted, request.Buffers[bench.Built.Source]));
         Assert.IsEmpty(bench.Lenses());
 
         bench.Verdict(request, bench.Rule(ResultStatus.Proven));
@@ -238,7 +260,7 @@ public sealed class LspServerTests
         bench.Open();
         var request = await bench.PausedAsync();
         Assert.AreEqual("[]", bench.State["phases"]!.ToJsonString());
-        bench.Server.Heard(new LiveEvent { Type = LiveEvent.Verdict, Id = request.Id, Rules = [bench.Rule(ResultStatus.Proven)], Phases = [new("compile", 3), new("verdict", 40)] });
+        bench.Server.Heard(new LiveEvent.Verdict(request.Id, [bench.Rule(ResultStatus.Proven)], [new("compile", 3), new("verdict", 40)]));
         Assert.AreEqual("""[{"name":"compile","atMs":3},{"name":"verdict","atMs":40}]""", bench.State["phases"]!.ToJsonString());
         bench.Type(BuiltProject.Rule + "\n");
         Assert.AreEqual(("Pending", "[]"), (bench.StateName, bench.State["phases"]!.ToJsonString()));
@@ -300,7 +322,7 @@ public sealed class LspServerTests
         bench.Open();
         var older = await bench.PausedAsync();
         bench.Type(BuiltProject.Rule + "\n");
-        Assert.AreEqual((LiveRequest.Cancel, bench.Built.Project), (bench.Asked[^1].Type, bench.Asked[^1].Project));
+        Assert.AreEqual(new LiveRequest.Cancel(bench.Built.Project), bench.Asked[^1]);
         bench.Verdict(older, bench.Rule(ResultStatus.Refuted, bench.Refutation));
         bench.Done(older, LiveOutcome.Judged, prepared: 1);
         Assert.AreEqual("Pending", bench.StateName);
@@ -308,7 +330,7 @@ public sealed class LspServerTests
 
         var newer = await bench.PausedAsync();
         bench.Verdict(older, bench.Rule(ResultStatus.Refuted, bench.Refutation));
-        bench.Server.Heard(new LiveEvent { Type = LiveEvent.Progress, Id = newer.Id, Phase = "jobs" });
+        bench.Server.Heard(new LiveEvent.Progress(newer.Id, "jobs"));
         Assert.AreEqual("Checking", bench.StateName);
         bench.Verdict(newer, bench.Rule(ResultStatus.Proven));
         Assert.AreEqual("Judged", bench.StateName);
@@ -383,7 +405,7 @@ public sealed class LspServerTests
         using var bench = new Bench();
         bench.Open();
         var before = await bench.PausedAsync();
-        bench.Server.Lost("gone");
+        bench.Server.Lost([before.Id], "gone");
         bench.Ask("workspace/executeCommand", new JsonObject { ["command"] = LspServer.Recheck });
         var after = await bench.PausedAsync();
         bench.Verdict(before, bench.Rule(ResultStatus.Proven));
@@ -415,7 +437,7 @@ public sealed class LspServerTests
         Assert.IsEmpty(bench.Asked);
         File.Delete(config);
         await bench.WatchedAsync(config);
-        Assert.AreEqual(BuiltProject.Rule + "\n", bench.Asked.Single().Buffers!.Values.Single());
+        Assert.AreEqual(BuiltProject.Rule + "\n", Assert.IsInstanceOfType<LiveRequest.Submit>(bench.Asked.Single()).Buffers.Values.Single());
     }
 
     [TestMethod]
@@ -429,7 +451,7 @@ public sealed class LspServerTests
         }
 
         var request = await bench.PausedAsync();
-        Assert.AreEqual(BuiltProject.Rule + new string('\n', 19), request.Buffers!.Values.Single());
+        Assert.AreEqual(BuiltProject.Rule + new string('\n', 19), request.Buffers.Values.Single());
         Assert.HasCount(1, bench.Asked);
     }
 
@@ -456,7 +478,7 @@ public sealed class LspServerTests
         using var bench = new Bench();
         bench.Open();
         var request = await bench.PausedAsync();
-        bench.Server.Lost("gone");
+        bench.Server.Lost([request.Id], "gone");
         Assert.AreEqual("Unavailable", bench.StateName);
         StringAssert.StartsWith((string?)bench.State["text"], Codes.LiveUnavailable);
         bench.Verdict(request, bench.Rule(ResultStatus.Proven));
@@ -464,13 +486,77 @@ public sealed class LspServerTests
 
         // A verdict that was heard before stays right; only its proofs were not prepared.
         bench.Type(BuiltProject.Rule);
-        bench.Verdict(await bench.PausedAsync(), bench.Rule(ResultStatus.Proven));
-        bench.Server.Lost("gone");
+        request = await bench.PausedAsync();
+        bench.Verdict(request, bench.Rule(ResultStatus.Proven));
+        bench.Server.Lost([request.Id], "gone");
         Assert.AreEqual("Judged", bench.StateName);
 
         bench.Type(BuiltProject.Rule);
-        bench.Server.Heard(new LiveEvent { Type = LiveEvent.Error, Id = (await bench.PausedAsync()).Id, Text = "wrong" });
+        bench.Server.Heard(new LiveEvent.Error((await bench.PausedAsync()).Id, "wrong"));
         Assert.AreEqual(("Unavailable", "wrong"), (bench.StateName, (string?)bench.State["text"]));
+    }
+
+    /// <summary>A newer request can wait for the next connection while the one before ends.</summary>
+    // issue 477
+    [TestMethod]
+    public async Task TheEndOfAConnectionLeavesOtherRequestsAlone()
+    {
+        using var bench = new Bench();
+        bench.Open();
+        var request = await bench.PausedAsync();
+        bench.Server.Lost(["another"], "gone");
+        Assert.AreEqual("Checking", bench.StateName);
+        bench.Verdict(request, bench.Rule(ResultStatus.Proven));
+        Assert.AreEqual("Judged", bench.StateName);
+    }
+
+    /// <summary>Another program can hold the file with the compiler inputs for a moment. The linked source is known from nowhere else.</summary>
+    // issue 477
+    [TestMethod]
+    public async Task InputsThatCannotBeReadAreReadAgainWithTheNextChange()
+    {
+        using var bench = new Bench(files: [("../linked/T.cs", BuiltProject.Rule)]);
+        using (new FileStream(bench.Built.Compilation, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            bench.Open();
+            Assert.IsEmpty(bench.After, "Nothing is known about the document yet.");
+        }
+
+        bench.Type(BuiltProject.Rule + "\n");
+        Assert.AreEqual(BuiltProject.Rule + "\n", (await bench.PausedAsync()).Buffers.Values.Single());
+
+        // The sources that were known stay known.
+        File.SetLastWriteTimeUtc(bench.Built.Compilation, DateTime.UtcNow.AddHours(1));
+        using (new FileStream(bench.Built.Compilation, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            bench.Type(BuiltProject.Rule + "\n\n");
+            Assert.AreEqual(BuiltProject.Rule + "\n\n", (await bench.PausedAsync()).Buffers.Values.Single());
+        }
+    }
+
+    // issue 477
+    [TestMethod]
+    public async Task AnUnforeseenExceptionAfterThePauseIsTheFaultOfTheServer()
+    {
+        using var bench = new Bench();
+        bench.Open();
+        bench.Fails = new InvalidOperationException("unforeseen");
+        Assert.AreSame(bench.Fails, await Assert.ThrowsExactlyAsync<InvalidOperationException>(bench.PausedAsync));
+        Assert.AreSame(bench.Fails, await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => bench.Server.Fault));
+    }
+
+    /// <summary>The editor stays connected and says nothing more, and the process ends nevertheless.</summary>
+    // issue 477
+    [TestMethod]
+    public async Task AnUnforeseenExceptionOfTheLinkEndsTheServer()
+    {
+        using var built = new BuiltProject();
+        var (input, output) = (new Pipe(), new Pipe());
+        var serving = LspServer.RunAsync(input.Reader.AsStream(), output.Writer.AsStream(), TextWriter.Null, trusted: true, _ => throw new InvalidOperationException("unforeseen"), CancellationToken.None);
+        using var editor = new LspConnection(Stream.Null, input.Writer.AsStream());
+        await editor.WriteAsync(new JsonObject { ["id"] = 1, ["method"] = "initialize", ["params"] = new JsonObject { ["rootUri"] = LspText.UriOf(built.Home) } }, CancellationToken.None);
+        await editor.WriteAsync(new JsonObject { ["method"] = "textDocument/didOpen", ["params"] = new JsonObject { ["textDocument"] = new JsonObject { ["uri"] = LspText.UriOf(built.Source), ["text"] = BuiltProject.Rule } } }, CancellationToken.None);
+        Assert.AreEqual("unforeseen", (await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => serving)).Message);
     }
 
     [TestMethod]
@@ -553,13 +639,13 @@ public sealed class LspServerTests
         Assert.AreEqual("Paused", bench.StateName);
         Assert.IsEmpty(bench.Lenses());
         Assert.AreEqual("Pending", (string?)Run(LspServer.Resume).Single()!["state"]);
-        Assert.AreEqual(BuiltProject.Rule + "\n", (await bench.PausedAsync()).Buffers!.Values.Single());
+        Assert.AreEqual(BuiltProject.Rule + "\n", (await bench.PausedAsync()).Buffers.Values.Single());
 
         var before = bench.Asked.Count;
         Run(LspServer.Recheck);
         Assert.AreEqual(TimeSpan.Zero, bench.After[^1]);
         await bench.PausedAsync();
-        Assert.AreEqual(before + 2, bench.Asked.Count, "The running request is cancelled and a new one sent.");
+        Assert.HasCount(before + 2, bench.Asked, "The running request is cancelled and a new one sent.");
     }
 
     [TestMethod]
@@ -569,15 +655,15 @@ public sealed class LspServerTests
         var second = Path.Combine(bench.Built.Home, "U.cs");
         bench.Open();
         bench.Open(second, "class U2;");
-        Assert.HasCount(2, (await bench.PausedAsync()).Buffers!);
+        Assert.HasCount(2, (await bench.PausedAsync()).Buffers);
         bench.Tell("textDocument/didClose", new JsonObject { ["textDocument"] = bench.Document(second) });
-        CollectionAssert.AreEqual(new[] { bench.Built.Source }, (await bench.PausedAsync()).Buffers!.Keys.ToArray());
+        CollectionAssert.AreEqual(new[] { bench.Built.Source }, (await bench.PausedAsync()).Buffers.Keys.ToArray());
 
         bench.Verdict(bench.Asked[^1], bench.Rule(ResultStatus.Refuted, bench.Refutation));
         bench.Tell("textDocument/didClose", new JsonObject { ["textDocument"] = bench.Document() });
         Assert.IsEmpty(bench.Diagnostics());
         Assert.IsEmpty((JsonArray)bench.Ask("workspace/executeCommand", new JsonObject { ["command"] = LspServer.Status })!);
-        Assert.AreEqual(LiveRequest.Cancel, bench.Asked[^1].Type);
+        Assert.IsInstanceOfType<LiveRequest.Cancel>(bench.Asked[^1]);
     }
 
     [TestMethod]
@@ -656,6 +742,120 @@ public sealed class LspServerTests
         Assert.IsTrue(bench.Sent.Exists(m => (string?)m["method"] == "workspace/codeLens/refresh"));
     }
 
+    /// <summary>A change that cannot be read: nobody knows what the editor shows now, so nothing stays on it, and nothing is asked until the text is known again.</summary>
+    // issue 511
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task AChangeThatCannotBeReadTakesTheVerdictBack(bool named)
+    {
+        using var bench = new Bench();
+        var other = bench.Built.Write("src/U.cs", "class U;");
+        bench.Open();
+        bench.Open(other, "class U;");
+        bench.Verdict(await bench.PausedAsync(), bench.Rule(ResultStatus.Refuted, bench.Refutation));
+        bench.Done(bench.Asked[^1], LiveOutcome.Judged);
+        Assert.HasCount(1, bench.Diagnostics());
+        var asked = bench.Asked.Count;
+
+        var document = bench.Document();
+        document["version"] = 2.5;
+        if (!named)
+        {
+            document["uri"] = 5;
+        }
+
+        bench.Tell("textDocument/didChange", new JsonObject { ["textDocument"] = document, ["contentChanges"] = new JsonArray(new JsonObject { ["text"] = "other" }) });
+        Assert.IsEmpty(bench.Diagnostics());
+        Assert.IsEmpty(bench.Lenses());
+        Assert.AreEqual("Unavailable", bench.StateName);
+        StringAssert.Contains((string?)bench.State["text"], Codes.LiveUnavailable);
+        StringAssert.Contains((string?)bench.State["text"], named ? "T.cs" : ".cs");
+
+        bench.Type("class U; ", other);
+        bench.Type(BuiltProject.Rule + "\n");
+        await bench.Server.Scheduled;
+        Assert.AreEqual(("Unavailable", asked), (bench.StateName, bench.Asked.Count));
+
+        bench.Open(text: BuiltProject.Rule + "\n\n");
+        if (!named)
+        {
+            Assert.AreEqual("Unavailable", bench.StateName, "The text of the other file is not known either.");
+            bench.Tell("textDocument/didClose", new JsonObject { ["textDocument"] = bench.Document(other) });
+        }
+
+        Assert.AreEqual(BuiltProject.Rule + "\n\n", (await bench.PausedAsync()).Buffers[bench.Built.Source]);
+        Assert.HasCount(asked + 1, bench.Asked);
+    }
+
+    /// <summary>A list of a message can have null as an entry. That is a message that cannot be read, and not the end of the server.</summary>
+    // issue 511
+    [TestMethod]
+    public async Task AnEmptyEntryOfAListIsAMessageThatCannotBeRead()
+    {
+        using var bench = new Bench();
+        bench.Open();
+        await bench.PausedAsync();
+        bench.Tell("textDocument/didChange", new JsonObject { ["textDocument"] = bench.Document(), ["contentChanges"] = new JsonArray((JsonNode?)null) });
+        Assert.AreEqual("Unavailable", bench.StateName);
+
+        bench.Open();
+        var asked = (await bench.PausedAsync()).Id;
+        bench.Tell("workspace/didChangeWatchedFiles", new JsonObject { ["changes"] = new JsonArray((JsonNode?)null) });
+        Assert.AreNotEqual(asked, (await bench.PausedAsync()).Id);
+
+        bench.Ask("initialize", new JsonObject { ["workspaceFolders"] = new JsonArray((JsonNode?)null) });
+        Assert.AreEqual(-32602, (int)bench.Sent[^1]["error"]!["code"]!);
+    }
+
+    // issue 511
+    [TestMethod]
+    public void AnUnforeseenExceptionOfTheWorkLeavesTheServer()
+    {
+        using var bench = new Bench();
+        bench.Open();
+        var server = new LspServer(bench, _ => throw new InvalidOperationException("unforeseen"), (_, _) => Task.CompletedTask, trusted: true);
+        Assert.AreEqual("unforeseen", Assert.ThrowsExactly<InvalidOperationException>(() => server.Handle(new JsonObject { ["id"] = 1, ["method"] = "textDocument/codeLens", ["params"] = new JsonObject { ["textDocument"] = bench.Document() } })).Message);
+    }
+
+    /// <summary>However many documents are open, each message reads the file of a project at most once.</summary>
+    // issue 511
+    [TestMethod]
+    public async Task AMessageReadsEachProjectOnce()
+    {
+        long[] reads = [await ReadsAsync(1), await ReadsAsync(6)];
+        Assert.AreEqual(reads[0], reads[1]);
+        Assert.AreEqual(1, reads[0]);
+
+        static async Task<long> ReadsAsync(int documents)
+        {
+            using var bench = new Bench();
+            bench.Open();
+            foreach (var i in Enumerable.Range(1, documents - 1))
+            {
+                bench.Open(Path.Combine(bench.Built.Home, $"N{i}.cs"), "");
+            }
+
+            await bench.PausedAsync();
+            var before = bench.Server.Finder.Reads;
+            bench.Type(BuiltProject.Rule + "\n");
+            return bench.Server.Finder.Reads - before;
+        }
+    }
+
+    /// <summary>The input is no message any more: the process ends with a reason.</summary>
+    // issue 511
+    [TestMethod]
+    [DataRow("no json")]
+    [DataRow("""{"id":1,"id":2}""")]
+    public async Task WhatIsNoMessageEndsTheServerWithAReason(string content)
+    {
+        using var errors = new StringWriter();
+        var bytes = Encoding.UTF8.GetBytes($"Content-Length: {content.Length}\r\n\r\n{content}");
+        Assert.AreEqual(ExitCodes.TechnicalError, await LspServer.RunAsync(new MemoryStream(bytes), Stream.Null, errors, trusted: true, _ => Task.FromResult<(LiveClient?, string?)>((null, "no service")), CancellationToken.None));
+        StringAssert.Contains(errors.ToString(), $"Error: {Codes.LiveUnavailable}: The editor sent something that is no message");
+    }
+
     [TestMethod]
     public void AWrongOrUnknownMessageIsAnsweredAndNothingEnds()
     {
@@ -701,11 +901,11 @@ public sealed class LspServerTests
         using var stop = new CancellationTokenSource();
         var service = new LiveServer(endpoint, (job, publish, _) =>
         {
-            publish(new LiveEvent { Type = LiveEvent.Verdict, Rules = [new LiveRule("M", new SourcePlace(built.Source, 6, 24, ""), ResultStatus.Proven, false, [])] });
+            publish(id => new LiveEvent.Verdict(id, [new LiveRule("M", new SourcePlace(built.Source, 6, 24, ""), ResultStatus.Proven, false, [])], []));
             return Task.FromResult(new LiveEnd(LiveOutcome.Judged, null, job.Buffers.Count));
-        }, s => s, token => Task.Delay(Timeout.Infinite, token)).RunAsync(stop.Token);
+        }, _ => throw new InvalidOperationException("Nobody asks for the status."), token => Task.Delay(Timeout.Infinite, token)).RunAsync(stop.Token);
         var (input, output) = (new Pipe(), new Pipe());
-        var serving = LspServer.RunAsync(input.Reader.AsStream(), output.Writer.AsStream(), trusted: true, token => LiveClient.ConnectAsync(endpoint, () => null, TimeSpan.FromMinutes(1), token), CancellationToken.None);
+        var serving = LspServer.RunAsync(input.Reader.AsStream(), output.Writer.AsStream(), TextWriter.Null, trusted: true, token => LiveClient.ConnectAsync(endpoint, () => null, TimeSpan.FromMinutes(1), token), CancellationToken.None);
         using var editor = new LspConnection(output.Reader.AsStream(), input.Writer.AsStream());
         await editor.WriteAsync(new JsonObject { ["id"] = 1, ["method"] = "initialize", ["params"] = new JsonObject { ["rootUri"] = LspText.UriOf(built.Home) } }, CancellationToken.None);
         await editor.WriteAsync(new JsonObject { ["method"] = "textDocument/didOpen", ["params"] = new JsonObject { ["textDocument"] = new JsonObject { ["uri"] = LspText.UriOf(built.Source), ["version"] = 1, ["text"] = BuiltProject.Rule } } }, CancellationToken.None);
@@ -732,7 +932,7 @@ public sealed class LspServerTests
     {
         using var built = new BuiltProject();
         var (input, output) = (new Pipe(), new Pipe());
-        var serving = LspServer.RunAsync(input.Reader.AsStream(), output.Writer.AsStream(), trusted: true, _ => Task.FromResult<(LiveClient?, string?)>((null, "no service")), CancellationToken.None);
+        var serving = LspServer.RunAsync(input.Reader.AsStream(), output.Writer.AsStream(), TextWriter.Null, trusted: true, _ => Task.FromResult<(LiveClient?, string?)>((null, "no service")), CancellationToken.None);
         using var editor = new LspConnection(output.Reader.AsStream(), input.Writer.AsStream());
         await editor.WriteAsync(new JsonObject { ["id"] = 1, ["method"] = "initialize", ["params"] = new JsonObject { ["workspaceFolders"] = new JsonArray(new JsonObject { ["uri"] = LspText.UriOf(built.Home) }) } }, CancellationToken.None);
         await editor.WriteAsync(new JsonObject { ["method"] = "textDocument/didOpen", ["params"] = new JsonObject { ["textDocument"] = new JsonObject { ["uri"] = LspText.UriOf(built.Source), ["text"] = BuiltProject.Rule } } }, CancellationToken.None);
@@ -753,22 +953,22 @@ public sealed class LspServerTests
         using var built = new BuiltProject(("src/T.cs", BuiltProject.Rule), ("../linked/U.cs", "class U;"));
         var linked = Path.GetFullPath(Path.Combine(built.Home, "..", "linked", "U.cs"));
         string[] expected = [built.Project];
-        CollectionAssert.AreEqual(expected, new ProjectFinder([], isTrusted: true).Of(built.Source).ToArray(), "Without a workspace the directories above the file are searched.");
-        CollectionAssert.AreEqual(expected, new ProjectFinder([built.Home], isTrusted: true).Of(linked).ToArray());
-        Assert.IsEmpty(new ProjectFinder([], isTrusted: true).Of(linked));
-        CollectionAssert.AreEqual(expected, new ProjectFinder([built.Home], isTrusted: true).Of(Path.Combine(built.Home, "New.cs")).ToArray(), "A new file belongs to the project of its directory.");
+        CollectionAssert.AreEqual(expected, new ProjectFinder([], isTrusted: true).Now().Of(built.Source).ToArray(), "Without a workspace the directories above the file are searched.");
+        CollectionAssert.AreEqual(expected, new ProjectFinder([built.Home], isTrusted: true).Now().Of(linked).ToArray());
+        Assert.IsEmpty(new ProjectFinder([], isTrusted: true).Now().Of(linked));
+        CollectionAssert.AreEqual(expected, new ProjectFinder([built.Home], isTrusted: true).Now().Of(Path.Combine(built.Home, "New.cs")).ToArray(), "A new file belongs to the project of its directory.");
 
         // Without trust only the names of files count: what the build wrote about its sources is not opened.
-        Assert.IsEmpty(new ProjectFinder([built.Home], isTrusted: false).Of(linked));
-        CollectionAssert.AreEqual(expected, new ProjectFinder([built.Home], isTrusted: false).Of(built.Source).ToArray());
+        Assert.IsEmpty(new ProjectFinder([built.Home], isTrusted: false).Now().Of(linked));
+        CollectionAssert.AreEqual(expected, new ProjectFinder([built.Home], isTrusted: false).Now().Of(built.Source).ToArray());
 
         // One that is no project any more, and one that appears.
         var finder = new ProjectFinder([built.Home, Path.Combine(built.Home, "none")], isTrusted: true);
         File.WriteAllText(built.LiveFile, "x");
-        CollectionAssert.AreEqual(expected, finder.Of(built.Source).ToArray());
+        CollectionAssert.AreEqual(expected, finder.Now().Of(built.Source).ToArray());
         File.Delete(built.LiveFile);
         finder.Forget();
-        Assert.IsEmpty(finder.Of(built.Source));
+        Assert.IsEmpty(finder.Now().Of(built.Source));
     }
 
     /// <summary>A link can lead to another computer, so without trust nobody follows it (GHSA-9pwq-6w7x-29pg).</summary>
@@ -780,7 +980,7 @@ public sealed class LspServerTests
         var obj = Path.Combine(built.Home, "obj");
         Directory.Move(obj, Path.Combine(built.Home, "elsewhere"));
         Directory.CreateSymbolicLink(obj, Path.Combine(built.Home, "elsewhere"));
-        Assert.IsEmpty(new ProjectFinder([built.Home], isTrusted: false).Of(built.Source));
-        CollectionAssert.AreEqual(new[] { built.Project }, new ProjectFinder([built.Home], isTrusted: true).Of(built.Source).ToArray());
+        Assert.IsEmpty(new ProjectFinder([built.Home], isTrusted: false).Now().Of(built.Source));
+        CollectionAssert.AreEqual(new[] { built.Project }, new ProjectFinder([built.Home], isTrusted: true).Now().Of(built.Source).ToArray());
     }
 }

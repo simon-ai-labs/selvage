@@ -45,9 +45,25 @@ public static class ContractComparison
     private const string ListKind = "List<";
 
     private static IrSlot Slot(string kind, string name)
-        => kind.EndsWith("[]", StringComparison.Ordinal) ? IrSlot.Array(Slot(kind[..^2], name[..^2]))
-            : kind.StartsWith(ListKind, StringComparison.Ordinal) ? IrSlot.List(Slot(kind[ListKind.Length..^1], name[(name.IndexOf('<', StringComparison.Ordinal) + 1)..^1]), name[..(name.IndexOf('<', StringComparison.Ordinal) + 1)])
-            : kind == "Void" ? IrSlot.Void : kind == "Ref" ? IrSlot.Class(name) : kind is nameof(IrType.Bool) or nameof(IrType.BigInteger) or nameof(IrType.Decimal) ? IrSlot.Of(Enum.Parse<IrType>(kind), name) : IrSlot.Of(Enum.Parse<IrNumber>(kind), name);
+    {
+        if (kind.EndsWith("[]", StringComparison.Ordinal))
+        {
+            return IrSlot.Array(Slot(kind[..^2], name[..^2]));
+        }
+
+        if (kind.StartsWith(ListKind, StringComparison.Ordinal))
+        {
+            var entry = name.IndexOf('<', StringComparison.Ordinal) + 1;
+            return IrSlot.List(Slot(kind[ListKind.Length..^1], name[entry..^1]), name[..entry]);
+        }
+
+        return kind switch
+        {
+            "Void" => IrSlot.Void,
+            "Ref" => IrSlot.Class(name),
+            _ => IrNumbers.Parse("System." + kind) is { } number ? IrSlot.Of(number, name) : IrSlot.Of(Enum.Parse<IrType>(kind), name),
+        };
+    }
 
     private static IrField Field(JsonNode? field)
         => field.Required().GetValue<string>().Split("::", 2) is [var type, var name] ? new IrField(type, name) : throw new FormatException("A recorded field does not name its type.");
@@ -59,7 +75,8 @@ public static class ContractComparison
         IrJoined Text(JsonNode? text) => text is JsonObject number ? IrJoined.Decimal(places[number["decimal"].Required().GetValue<int>()])
             : text is JsonArray parts ? IrJoined.Join(Text(parts[0]), Text(parts[1]))
             : text?.GetValueKind() == JsonValueKind.Number ? IrJoined.At(places[text.GetValue<int>()]) : IrJoined.Of(text?.GetValue<string>());
-        return o["o"].Required().GetValue<string>() switch
+        var kind = o["o"].Required().GetValue<string>();
+        return kind switch
         {
             "joined" => IrObservation.Joined(Text(o["joined"]), o["t"].Required().GetValue<string>() == nameof(IrType.Int32)),
             "value" => IrObservation.Value(places[0], Enum.Parse<IrType>(o["t"].Required().GetValue<string>())),
@@ -67,7 +84,8 @@ public static class ContractComparison
             "asked" => IrObservation.Asked(places[0], o["key"] is not { } key ? IrKey.At(places[1], o["text"].Required().GetValue<bool>())
                 : Expr(key) is { Text: { } text } ? IrKey.Of(text) : IrKey.Of(long.Parse(Expr(key).Value!, CultureInfo.InvariantCulture)), Enum.Parse<IrType>(o["t"].Required().GetValue<string>())),
             "items" => IrObservation.Items(places[0], places[1], o["observe"].Required().AsArray().Select(Required).Select(Observation).ToList(), Expr(o["equal"].Required()), o["anyOrder"]?.GetValue<bool>() ?? false),
-            _ => IrObservation.Same(places[0], places[1]),
+            "same" => IrObservation.Same(places[0], places[1]),
+            _ => throw new FormatException($"Unknown observation '{kind}' in the recorded contract."),
         };
     }
 
@@ -77,7 +95,8 @@ public static class ContractComparison
         var children = e["a"]?.AsArray().Select(Required).Select(Expr).ToList() ?? [];
         IrOp Op() => Enum.Parse<IrOp>(e["op"].Required().GetValue<string>(), ignoreCase: true);
         var isChecked = e["checked"]?.GetValue<bool>() ?? false;
-        return Enum.Parse<IrKind>(e["k"].Required().GetValue<string>(), ignoreCase: true) switch
+        var kind = Enum.Parse<IrKind>(e["k"].Required().GetValue<string>(), ignoreCase: true);
+        return kind switch
         {
             IrKind.Const => e["text"] is { } text ? IrExpr.Literal(text.GetValue<string>()) : IrExpr.Const(type, e["v"].Required().GetValue<string>()),
             IrKind.Param => IrExpr.Param(e["i"].Required().GetValue<int>(), type),
@@ -88,7 +107,8 @@ public static class ContractComparison
             IrKind.WidenUn => IrExpr.WidenUn(children[0]),
             IrKind.WidenBig => IrExpr.WidenBig(children[0]),
             IrKind.WidenDec => IrExpr.WidenDec(children[0]),
-            _ => IrExpr.Widen(children[0]),
+            IrKind.Widen => IrExpr.Widen(children[0]),
+            _ => throw new FormatException($"Unknown expression '{kind}' in the recorded contract."),
         };
     }
 
@@ -188,12 +208,18 @@ public static class ContractComparison
     private const string Statement = $"Selvage.Program.Refines {Space}.stronger {Space}.weaker";
 
     /// <summary>One sentence for the message about a changed contract.</summary>
+    /// <param name="approval">The entry of the approval.</param>
     /// <param name="lean">Runs Lean, or null where it is not available.</param>
-    public static async Task<string> VerdictAsync(IrRule? approved, IrRule current, IReadOnlyList<string> names, LeanRunner? lean, string proofRoot, string workDirectory, IReadOnlyList<string> allowedAxioms, CancellationToken ct)
+    public static async Task<string> VerdictAsync(RequiredRule approval, IrRule current, IReadOnlyList<string> names, LeanRunner? lean, string proofRoot, string workDirectory, IReadOnlyList<string> allowedAxioms, CancellationToken ct)
     {
-        if (approved is null)
+        if (approval.Contract is not { } contract)
         {
             return Undecided + ": the approval does not record the contract itself; the next 'selvage approve' does.";
+        }
+
+        if (Recorded(contract, approval.ContractSha256 ?? "") is not { } approved)
+        {
+            return Undecided + ": the contract in the approval cannot be read. It was changed by hand, or another version of Selvage wrote it.";
         }
 
         if (Aligned(approved, current) is not { } aligned)
@@ -225,23 +251,29 @@ public static class ContractComparison
             return weaker;
         }
 
+        // The tactic refuses these types (symbolicType in Refines.lean).
+        if (old.Observed.Select(o => (IrType?)o.Type).Append(old.Target.Result.Scalar).Any(t => t is IrType.Single or IrType.Double))
+        {
+            return Undecided + ": Lean does not compare contracts about float or double.";
+        }
+
         if (lean is null || old.Observed.Count > MaxObservations)
         {
             return Undecided + (lean is null ? ": Lean is not available." : ".");
         }
 
-        var directory = Directory.CreateDirectory(workDirectory).FullName;
+        var directory = RunFiles.CreateDirectory(workDirectory);
         async Task<bool> ProvenAsync(IrRule stronger, IrRule than)
         {
             var file = Path.Combine(directory, JobFile.Comparison);
-            await File.WriteAllTextAsync(file, Theorem(stronger, than), ct).ConfigureAwait(false);
+            await RunFiles.WriteAsync(file, Theorem(stronger, than), ct).ConfigureAwait(false);
             try
             {
                 return (await lean.ProvenAsync(proofRoot, file, [(Refines, Statement)], allowedAxioms, ct).ConfigureAwait(false))[0];
             }
             finally
             {
-                File.Delete(file);
+                RunFiles.Delete(file);
             }
         }
 

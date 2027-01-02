@@ -35,20 +35,20 @@ public sealed class SharedLibraryTests
         return library;
     }
 
-    private async Task<(string Directory, string? Problem)> ProvideAsync(string library, int exitCode = 0, string toolchain = Toolchain, string compiled = "compiled ")
+    private async Task<(string Directory, string? Problem)> ProvideAsync(string library, string? problem = null, string toolchain = Toolchain, string compiled = "compiled ")
     {
         var place = SharedLibrary.Place(Home, null, library, toolchain);
-        return (place, await new SharedLibrary(toolchain, async directory =>
+        return (place, await new SharedLibrary(toolchain, async (directory, ct) =>
         {
             _builds++;
-            StringAssert.Contains(await File.ReadAllTextAsync(Path.Combine(directory, "lakefile.toml")), "name = \"selvage_proofs\"");
-            Assert.AreEqual(toolchain + "\n", await File.ReadAllTextAsync(Path.Combine(directory, "lean-toolchain")));
+            StringAssert.Contains(await File.ReadAllTextAsync(Path.Combine(directory, "lakefile.toml"), ct), "name = \"selvage_proofs\"");
+            Assert.AreEqual(toolchain + "\n", await File.ReadAllTextAsync(Path.Combine(directory, "lean-toolchain"), ct));
             var olean = Path.Combine(directory, Olean);
             Directory.CreateDirectory(Path.GetDirectoryName(olean)!);
-            await File.WriteAllTextAsync(olean, compiled + await File.ReadAllTextAsync(Path.Combine(directory, "Selvage.lean")));
-            await File.WriteAllTextAsync(olean + ".hash", "1");
-            return new ProcessResult(exitCode, "said", "broken", false, TimeSpan.Zero, "lake build Selvage");
-        }, _output).ProvideAsync(place, library));
+            await File.WriteAllTextAsync(olean, compiled + await File.ReadAllTextAsync(Path.Combine(directory, "Selvage.lean"), ct), ct);
+            await File.WriteAllTextAsync(olean + ".hash", "1", ct);
+            return problem;
+        }, _output).ProvideAsync(place, library, CancellationToken.None));
     }
 
     [TestMethod]
@@ -157,8 +157,8 @@ public sealed class SharedLibraryTests
     public async Task FailedBuildIsReportedAndLeavesNoLibrary()
     {
         var library = Library();
-        var (directory, problem) = await ProvideAsync(library, exitCode: 1);
-        Assert.AreEqual($"{Codes.ToolFailure}: lake build Selvage failed. broken", problem);
+        var (directory, problem) = await ProvideAsync(library, problem: "SEL4010: Timeout after 7200 s in lake build Selvage; the process tree was terminated."); // issue 487
+        Assert.AreEqual("SEL4010: Timeout after 7200 s in lake build Selvage; the process tree was terminated.", problem);
         Assert.IsFalse(Directory.Exists(directory));
 
         // What the failed run left behind is not taken for a library.
@@ -188,34 +188,36 @@ public sealed class SharedLibraryTests
     {
         var library = Library();
         var (directory, _) = await ProvideAsync(library);
-        Assert.AreEqual(ProofDirectory.ProofTreeDigest(directory), await SharedLibrary.SourcesDigestAsync(library, Toolchain));
+        Assert.AreEqual(ProofDirectory.ProofTreeDigest(directory), await SharedLibrary.SourcesDigestAsync(library, Toolchain, CancellationToken.None));
         Library("-- changed\n");
-        Assert.AreNotEqual(ProofDirectory.ProofTreeDigest(directory), await SharedLibrary.SourcesDigestAsync(library, Toolchain));
+        Assert.AreNotEqual(ProofDirectory.ProofTreeDigest(directory), await SharedLibrary.SourcesDigestAsync(library, Toolchain, CancellationToken.None));
     }
 
     [TestMethod]
     public async Task PackageOfItsOwnGetsACopy()
     {
         var (directory, _) = await ProvideAsync(Library());
-        await SharedLibrary.CopyAsync(directory, Path.Combine(_root, "own"));
+        await SharedLibrary.CopyAsync(directory, Path.Combine(_root, "own"), CancellationToken.None);
         Assert.AreEqual(Released, File.ReadAllText(Path.Combine(_root, "own", Olean)));
     }
 
-    /// <summary>On a Mac the directory for temporary files is a link, and Lake names the place behind it.</summary>
     // issue 210
     [TestMethod]
-    public void PlaceBehindALinkIsTheSamePlace()
+    public void OnlyTheDirectoryItselfIsTheSamePlace()
     {
         var real = Directory.CreateDirectory(Path.Combine(_root, "real", "lib")).FullName;
         Assert.IsTrue(SharedLibrary.IsSamePlace(real, real + Path.DirectorySeparatorChar));
         Assert.IsFalse(SharedLibrary.IsSamePlace(real, Path.Combine(_root, "real")));
         Assert.IsFalse(SharedLibrary.IsSamePlace(real, Path.Combine(_root, "missing", "lib")));
-        if (OperatingSystem.IsWindows())
-        {
-            // A link needs a right there that a user does not have.
-            return;
-        }
+    }
 
+    /// <summary>On a Mac the directory for temporary files is a link, and Lake names the place behind it. On Windows a link needs a right that a user does not have.</summary>
+    // issue 210
+    [TestMethod]
+    [OSCondition(ConditionMode.Exclude, OperatingSystems.Windows)]
+    public void PlaceBehindALinkIsTheSamePlace()
+    {
+        var real = Directory.CreateDirectory(Path.Combine(_root, "real", "lib")).FullName;
         Directory.CreateSymbolicLink(Path.Combine(_root, "first"), Path.Combine(_root, "real"));
         Directory.CreateSymbolicLink(Path.Combine(_root, "second"), "first");
         Assert.IsTrue(SharedLibrary.IsSamePlace(real, Path.Combine(_root, "first", "lib")));

@@ -1,7 +1,7 @@
 namespace Selvage.Evidence;
 
 /// <summary>Result status of a required rule (section 18 of the implementation plan).</summary>
-[JsonConverter(typeof(JsonStringEnumConverter<ResultStatus>))]
+[JsonConverter(typeof(EnumNameConverter<ResultStatus>))]
 public enum ResultStatus
 {
     /// <summary>Exactly the required theorem was checked for the named artifact under approved assumptions.</summary>
@@ -21,7 +21,7 @@ public enum ResultStatus
 }
 
 /// <summary>Proven level. Tests and bounded search are observations and never raise a level.</summary>
-[JsonConverter(typeof(JsonStringEnumConverter<EvidenceLevel>))]
+[JsonConverter(typeof(EnumNameConverter<EvidenceLevel>))]
 public enum EvidenceLevel
 {
     None = 0,
@@ -37,7 +37,7 @@ public enum EvidenceLevel
 }
 
 /// <summary>How the evidence for a rule is produced.</summary>
-[JsonConverter(typeof(JsonStringEnumConverter<ProofKind>))]
+[JsonConverter(typeof(EnumNameConverter<ProofKind>))]
 public enum ProofKind
 {
     /// <summary>Standard tactic from proofs/Selvage/Tactics.lean.</summary>
@@ -95,6 +95,9 @@ public static class Codes
 
     /// <summary>The service for the verification of edits cannot be used.</summary>
     public const string LiveUnavailable = "SEL4032";
+
+    /// <summary>A signal ended the command before it was done.</summary>
+    public const string Stopped = "SEL4035";
     public const string NeverReached = "SEL5001";
     public const string NeverOverflows = "SEL5002";
     public const string ReadTwice = "SEL5003";

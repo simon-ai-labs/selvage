@@ -87,7 +87,8 @@ public sealed partial class DiagnosticInventoryTests
         var anchors = DocumentationLinkTests.Anchors(documentation);
         foreach (var code in InSource())
         {
-            Assert.AreEqual(1, anchors.Count(a => a == code.ToLowerInvariant()), code);
+            var anchor = code.ToLowerInvariant();
+            Assert.ContainsSingle(a => a == anchor, anchors, code);
         }
     }
 

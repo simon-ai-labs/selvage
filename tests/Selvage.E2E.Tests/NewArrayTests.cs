@@ -77,8 +77,9 @@ public sealed class NewArrayTests
         (run, results) = await VerifyAsync("""
             [Verify] public static bool Shared(Box b, string s) { Spec.Requires(b != null); Spec.Ensures((bool r) => !r || s != "a"); return ReferenceEquals(b.Names, Array.Empty<string>()) && s == "a"; }
             """);
-        Assert.AreNotEqual(0, run.ExitCode, run.ToString());
-        Assert.AreNotEqual(ResultStatus.Proven, results["Shared"].Status);
+        // issue 529: a better search may refute this rule, because it is false. An error says nothing about it.
+        Assert.Contains(run.ExitCode, new[] { ExitCodes.Open, ExitCodes.Refuted }, run.ToString());
+        Assert.Contains((results["Shared"].Status, results["Shared"].Code), new[] { (ResultStatus.Unknown, Codes.ProofOpen), (ResultStatus.Refuted, Codes.Refuted) }, run.ToString());
     }
 
     [TestMethod]

@@ -5,7 +5,6 @@ namespace Selvage.Tests;
 /// the one of a proven build is shown by the end-to-end tests.
 /// </summary>
 [TestClass]
-[DoNotParallelize]
 public sealed class ReceiptTests
 {
     private const string ProfileName = "net11-release";
@@ -82,6 +81,33 @@ public sealed class ReceiptTests
         Assert.IsFalse(File.Exists(Receipt));
     }
 
+    /// <summary>Evidence that was damaged or changed by hand. The check ended with an exception, or with a message about a place that is not there.</summary>
+    [TestMethod] // issue 482
+    [DataRow("open", """{ "return": true, "clauses": [null] }""")]
+    [DataRow("open", """{ "return": true, "clauses": [], "openLoops": [null] }""")]
+    [DataRow("open", """{ "return": true, "clauses": [{ "place": {} }] }""")]
+    [DataRow("hints", "[{}]")]
+    [DataRow("failure", """{ "status": 7, "code": "SEL3001", "message": "m" }""")]
+    public async Task DamagedEvidenceIsNamedAndTakesTheReceiptAway(string field, string value)
+    {
+        await CheckAsync();
+        var rule = EvidenceJson.Read<ResultDocument>(File.ReadAllText(DecisionFile)).Results.Single().Rule;
+        var evidence = JsonNode.Parse(EvidenceJson.Write(EvidenceSamples.Bundle().Evidence with { Rule = rule }))!;
+        var file = Path.Combine(Directory.CreateDirectory(Path.Combine(_directory.Path, "out", ProfileName, rule)).FullName, JobFile.Evidence);
+        async Task<List<string>> ProblemsAsync()
+        {
+            File.WriteAllText(file, evidence.ToJsonString());
+            File.WriteAllText(Receipt, "r0 net11-release Rules " + new string('0', 64) + "\n");
+            Assert.AreEqual(ExitCodes.TechnicalError, await CheckAsync());
+            Assert.IsFalse(File.Exists(Receipt));
+            return [.. EvidenceJson.Read<ResultDocument>(File.ReadAllText(DecisionFile)).Problems.Where(p => p.StartsWith(Codes.ReportInvalid, StringComparison.Ordinal))];
+        }
+
+        Assert.IsEmpty(await ProblemsAsync(), "Neighbouring case: the unchanged evidence can be read, and is refused only because there is no DLL.");
+        evidence[field] = JsonNode.Parse(value);
+        StringAssert.StartsWith((await ProblemsAsync()).Single(), $"{Codes.ReportInvalid}: {rule}/{JobFile.Evidence} is invalid: ");
+    }
+
     [TestMethod]
     public async Task CheckThatCannotDecideTakesTheReceiptAway()
     {
@@ -143,10 +169,10 @@ public sealed class ReceiptTests
             };
             var exit = await (command switch
             {
-                "verify" => VerifyPipeline.RunAsync(options),
-                "accept" => VerifyPipeline.AcceptAsync(options),
-                "check" => Decision.DecideAsync(options),
-                _ => VerifyPipeline.ApproveAsync(options),
+                "verify" => VerifyPipeline.RunAsync(options, CancellationToken.None),
+                "accept" => VerifyPipeline.AcceptAsync(options, CancellationToken.None),
+                "check" => Decision.DecideAsync(options, CancellationToken.None),
+                _ => VerifyPipeline.ApproveAsync(options, CancellationToken.None),
             });
             Assert.AreEqual(command == "approve" ? ExitCodes.Fulfilled : ExitCodes.TechnicalError, exit, output.ToString());
             return [.. output.ToString().Split('\n').Where(l => l.Contains(Codes.RequiredMissing, StringComparison.Ordinal)).Distinct()];
@@ -196,7 +222,7 @@ public sealed class ReceiptTests
     [TestMethod]
     public void ReceiptNamesTheRunTheProfileAndEveryDllOnce()
     {
-        var result = Evaluate([EvaluatorTests.Bundle("I01"), EvaluatorTests.Bundle("I02")]);
+        var result = EvidenceSamples.OfTwoRules(EvidenceSamples.Bundle("I01"), EvidenceSamples.Bundle("I02"));
 
         Assert.IsTrue(result.Released);
         CollectionAssert.AreEqual(new[] { $"r0 p Invoice {result.Results[0].Subject!.AssemblySha256}" }, Decision.Receipt(result, "r0"));
@@ -227,9 +253,9 @@ public sealed class ReceiptTests
     [TestMethod]
     public void NoReceiptForAnotherRunForProofsOfTwoRunsOrForARefusal()
     {
-        var proven = Evaluate([EvaluatorTests.Bundle("I01"), EvaluatorTests.Bundle("I02")]);
-        var mixed = Evaluate([EvaluatorTests.Bundle("I01"), EvaluatorTests.Bundle("I02", change: e => e with { Run = "r1" })]);
-        var refused = Evaluate([EvaluatorTests.Bundle("I01")]);
+        var proven = EvidenceSamples.OfTwoRules(EvidenceSamples.Bundle("I01"), EvidenceSamples.Bundle("I02"));
+        var mixed = EvidenceSamples.OfTwoRules(EvidenceSamples.Bundle("I01"), EvidenceSamples.Bundle("I02", change: e => e with { Run = "r1" }));
+        var refused = EvidenceSamples.OfTwoRules(EvidenceSamples.Bundle("I01"));
 
         Assert.IsTrue(proven.Released && mixed.Released);
         Assert.IsNull(Decision.Receipt(proven, "r1"));
@@ -238,7 +264,4 @@ public sealed class ReceiptTests
         Assert.IsFalse(refused.Released);
         Assert.IsNull(Decision.Receipt(refused, "r0"));
     }
-
-    private static ResultDocument Evaluate(IReadOnlyList<EvidenceBundle> bundles)
-        => ReleaseEvaluator.Evaluate(EvaluatorTests.Catalog("I01", "I02"), "p", EvaluatorTests.Expectations(ids: ["I01", "I02"]), bundles, Decision.DecodeRaw);
 }

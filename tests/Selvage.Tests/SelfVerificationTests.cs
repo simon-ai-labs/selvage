@@ -88,6 +88,8 @@ public sealed class SelfVerificationTests
         ["IrValue.get_Overflow/0"] = OfAStruct,
         ["JobSlots.Enter/1"] = "makes an object and counts",
         ["LeanEmitter.Read/1"] = "returns a literal or what a method with a rule returns, so a rule would repeat the body",
+        ["OutsideWords.Behind/1"] = "chooses a sentence, so a rule would repeat the body", // issue 473
+        ["ProgramExtraction.get_Unsupported/0"] = "returns a field of a field, so a rule would repeat the body", // issue 473
         ["ProgramBigInteger.Comparison/1"] = "a table from one name to another, so a rule would repeat the body",
         ["ObjectTranslator.get_Observations/0"] = "returns a field, so a rule would repeat the body",
         ["ObjectTranslator.get_ReadsOld/0"] = "returns a field, so a rule would repeat the body",
@@ -109,13 +111,17 @@ public sealed class SelfVerificationTests
         ["ProgramPaths.Exact/2"] = "a table from one number to another, so a rule would repeat the body",
         ["ProgramPaths.Plain/1"] = "a table from one number to another, so a rule would repeat the body",
         ["ProjectFinder.Forget/0"] = "sets a field to null, so a rule would repeat the body",
-        ["LiveScheduler.Ended/2"] = "copies four values into a new object, so a rule would repeat the body",
+        ["LiveEnd.For/1"] = "copies five values into a new object, so a rule would repeat the body",
         ["ProgramKind.Equals/1"] = OfAStruct,
         ["ProgramKind.get_IsInteger/0"] = OfAStruct,
         ["ProgramKind.get_IsWide/0"] = OfAStruct,
         ["ProgramKind.get_Element/0"] = OfAStruct,
         ["Signed.IsSame/1"] = OfAStruct,
         ["ProofPlan.get_Asked/0"] = "returns the first of two fields that is there, so a rule would repeat the body",
+        // issue 517
+        ["ReleaseEvaluator.OriginOf/1"] = "a table from two fields to a name, so a rule would repeat the body",
+        ["ReleaseEvaluator.LevelOf/1"] = "chooses between two levels by one comparison, so a rule would repeat the body",
+        ["Case.get_Evidence/0"] = "returns a field of a field, so a rule would repeat the body",
         ["ContractComparison.Required/1"] = "takes and returns an object of .NET, and a rule can only name classes of its own assembly (SEL1009)",
     };
 
@@ -284,11 +290,12 @@ public sealed class SelfVerificationTests
         TestContext.WriteLine(Share("Without them", secured, methods - roslyn));
     }
 
-    /// <summary>The methods with code in the DLL that somebody has written: no constructor, and nothing that the compiler or a generator of source code adds.</summary>
+    /// <summary>The methods with code in the DLL that somebody has written: no constructor, and nothing that the compiler or a generator of source code adds,
+    /// also not the type with empty methods that stands for an <c>extension</c> block.</summary>
     private static List<MethodInfo> Compiled(string assembly)
     {
         const BindingFlags all = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
-        return [.. Assembly.Load(assembly == "Selvage.Cli" ? "selvage" : assembly).GetTypes().Where(t => !IsGenerated(t)).SelectMany(t => t.GetMethods(all))
+        return [.. Assembly.Load(assembly == "Selvage.Cli" ? "selvage" : assembly).GetTypes().Where(t => !IsGenerated(t) && t.Name[0] != '<').SelectMany(t => t.GetMethods(all))
             .Where(m => m.GetMethodBody() is not null && m.Name[0] != '<' && !IsGenerated(m))];
 
         static bool IsGenerated(MemberInfo member) => member.IsDefined(typeof(CompilerGeneratedAttribute), inherit: false) || member.IsDefined(typeof(GeneratedCodeAttribute), inherit: false)

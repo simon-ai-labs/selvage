@@ -44,7 +44,29 @@ public sealed class SignatureProfileTests
         StringAssert.EndsWith(TestSources.Single(Bind(refused), "SEL1009").GetMessage(System.Globalization.CultureInfo.InvariantCulture), reason);
 
         Assert.IsNull(Reason(allowed), what);
-        Assert.IsFalse(Bind(allowed).Any(d => d.Id == "SEL1009"), TestSources.Show(Bind(allowed)));
+        Assert.DoesNotContain(d => d.Id == "SEL1009", Bind(allowed), TestSources.Show(Bind(allowed)));
+    }
+
+    /// <summary>A clause at a loop is read with the types of the signature, and a refused signature was then reported by nobody.</summary>
+    [TestMethod]
+    [DynamicData(nameof(Refused))]
+    public void TheReasonIsTheSameBesideALoopWithClauses(string what, string refused, string part, string allowed) // issue 470
+    {
+        const string Loop = "int i = 0; while (i < 3) { Spec.Invariant(() => i <= 3); Spec.Decreases(() => 3 - i); i++; } ";
+        StringAssert.Contains(Reason(refused), part, what);
+        StringAssert.EndsWith(TestSources.Single(Bind(refused, Loop), "SEL1009").GetMessage(System.Globalization.CultureInfo.InvariantCulture), Reason(refused), what);
+        Assert.DoesNotContain(d => d.Id == "SEL1009", Bind(allowed, Loop), TestSources.Show(Bind(allowed, Loop)));
+    }
+
+    /// <summary>What is wrong with the other clauses is still said first; a mistake in a clause at a loop waits for the signature.</summary>
+    [TestMethod]
+    [DataRow("Spec.Ensures((long r) => r == 1);", "() => 3 - i", "SEL1006")]
+    [DataRow("Spec.Ensures((int r) => r == 1);", "() => a.ToString().Length - i", "SEL1009")]
+    public void OneMessageAtATime(string ensures, string measure, string code) // issue 470
+    {
+        var source = "using Selvage; public class C { [Verify] public static int M(System.Guid a) { " + ensures + " int i = 0; while (i < 3) { Spec.Decreases(" + measure + "); i++; } return 1; } }";
+        TestSources.Single(ContractBinder.Bind(TestSources.Compile(source)).Diagnostics, code);
+        Assert.HasCount(1, ContractBinder.Bind(TestSources.Compile(source)).Diagnostics);
     }
 
     /// <summary>A rule is translated where it stands, so the method and its class need not be visible (issue 145).</summary>
@@ -55,7 +77,7 @@ public sealed class SignatureProfileTests
     public void AMethodMayBePrivate(string source)
     {
         Assert.IsNull(Reason(source));
-        Assert.IsFalse(Bind(source).Any(d => d.Id == "SEL1009"));
+        Assert.DoesNotContain(d => d.Id == "SEL1009", Bind(source));
     }
 
     /// <summary>Only the outer form can be changed; a type that is outside stays outside (issue 409).</summary>
@@ -92,14 +114,14 @@ public sealed class SignatureProfileTests
     {
         StringAssert.Contains(Reason(source), part);
         Assert.Contains(d => d.Id == "SEL1009" && d.GetMessage(System.Globalization.CultureInfo.InvariantCulture).Contains(part, StringComparison.Ordinal),
-            ContractBinder.Bind(TestSources.Compile("using Selvage;\n" + source.Replace("@", "[Verify] ").Replace("#", "Spec.Ensures((int r) => r == 1); ")), default, floatingPoint: true).Diagnostics);
+            ContractBinder.Bind(TestSources.Compile("using Selvage;\n" + source.Replace("@", "[Verify] ").Replace("#", "Spec.Ensures((int r) => r == 1); ")), floatingPoint: true).Diagnostics);
     }
 
-    private static IEnumerable<Diagnostic> Bind(string source)
+    private static IEnumerable<Diagnostic> Bind(string source, string loop = "")
     {
         var (_, method) = Marked(source);
         var clause = method.ReturnsVoid ? "Spec.Ensures(() => true); " : $"Spec.Ensures(({method.ReturnType.ToDisplayString()} r) => true); ";
-        return ContractBinder.Bind(TestSources.Compile("using Selvage;\n" + source.Replace("@", "[Verify] ").Replace("#", clause)), default, floatingPoint: true).Diagnostics;
+        return ContractBinder.Bind(TestSources.Compile("using Selvage;\n" + source.Replace("@", "[Verify] ").Replace("#", clause + loop)), floatingPoint: true).Diagnostics;
     }
 
     private static string? Reason(string source)

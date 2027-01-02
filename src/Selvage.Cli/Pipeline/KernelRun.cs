@@ -47,7 +47,7 @@ public sealed class KernelRun(SecondKernel kernel, string proofRoot, string dire
         {
             foreach (var question in questions)
             {
-                File.Delete(Path.Combine(directory, question.Proof.Rule, SecondKernel.ProofModule));
+                RunFiles.Delete(Path.Combine(directory, question.Proof.Rule, SecondKernel.ProofModule));
             }
         }
     }
@@ -59,7 +59,7 @@ public sealed class KernelRun(SecondKernel kernel, string proofRoot, string dire
         var definitions = report.Definitions is { } compared ? new DefinitionsCheck { ExitCode = compared.ExitCode } : null;
         string[] theorems = [.. asked.Select(q => q.Expected.Theorem)];
         return (library is null || definitions is not null) && asked.All(q => q.Expected is var e
-            && kernel.Problem(report.Output, e.Theorem, e.ProofSha256, axioms, e.Throws, e.Calls, e.Independent, theorems) is null
-            && definitions?.Problem(report.Definitions!.Output, e.Theorem, e.Independent) is null);
+            && kernel.Problem(report.Output, e, axioms, theorems) is null
+            && definitions?.Problem(report.Definitions!.Output, e) is null);
     }
 }

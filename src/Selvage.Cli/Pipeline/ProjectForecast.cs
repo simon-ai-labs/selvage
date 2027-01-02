@@ -96,7 +96,7 @@ public static class ProjectForecast
     /// <param name="beside">The directory with the DLLs the project refers to, or null.</param>
     /// <param name="directory">The directory to which the files are named relatively.</param>
     /// <returns>The methods with a body, or why they are not known.</returns>
-    public static (IReadOnlyList<MethodForecast> Methods, string? Problem) Of(Compilation compilation, string? beside, string directory, CancellationToken ct = default)
+    public static (IReadOnlyList<MethodForecast> Methods, string? Problem) Of(Compilation compilation, string? beside, string directory, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(compilation);
         ct.ThrowIfCancellationRequested();
@@ -213,10 +213,9 @@ public static class ProjectForecast
                 return result;
             }
 
-            if (extraction.Unsupported is { } unsupported)
+            if (extraction.Refusal is { } refusal)
             {
-                var inner = extraction.Place!.Value.Method;
-                return result with { Verdict = CandidateVerdict.Outside, Reason = OutsideWords.Of(unsupported, NameOf(inner), inner == token), ReasonPlace = Line(extraction.Place.Value) ?? place };
+                return result with { Verdict = CandidateVerdict.Outside, Reason = OutsideWords.Of(refusal, NameOf(refusal.Method), refusal.Method == token), ReasonPlace = Line((refusal.Method, refusal.Offset)) ?? place };
             }
 
             return signature is null ? result with { Verdict = CandidateVerdict.Readable } : result with { Verdict = CandidateVerdict.SmallChange, Reason = signature, ReasonPlace = place, Change = change };

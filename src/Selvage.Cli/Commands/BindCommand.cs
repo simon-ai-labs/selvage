@@ -5,7 +5,7 @@ namespace Selvage.Cli.Commands;
 /// <summary>Binds the rules of a contract project and lists them with their digests.</summary>
 public static class BindCommand
 {
-    public static async Task<int> RunAsync(Arguments a)
+    public static async Task<int> RunAsync(Arguments a, CancellationToken ct)
     {
         var json = AnswerWriter.IsJson(a);
         var project = Path.GetFullPath(a.RequiredPath(OptionNames.Contracts));
@@ -14,12 +14,19 @@ public static class BindCommand
         var output = a.SinglePath(OptionNames.Out);
         a.RejectUnused();
 
-        var contracts = await ContractProject.BindAsync(project, configuration, framework).ConfigureAwait(false);
+        var contracts = await ContractProject.BindAsync(project, configuration, framework, ct).ConfigureAwait(false);
         if (json)
         {
-            if (output is not null && contracts.Errors.Count == 0)
+            try
             {
-                await File.WriteAllTextAsync(output, contracts.IrJson).ConfigureAwait(false);
+                if (output is not null && contracts.Errors.Count == 0)
+                {
+                    await RunFiles.WriteAsync(output, contracts.IrJson, ct).ConfigureAwait(false);
+                }
+            }
+            catch (RunFileException e)
+            {
+                return AnswerWriter.Fail(json, CheckAnswer.ToolName, AnswerScope.Project, Codes.ToolFailure, e.Message);
             }
 
             return AnswerWriter.Write(json, CheckAnswer.Of(contracts, Path.GetDirectoryName(project)!), answer => answer.Summary);
@@ -37,7 +44,7 @@ public static class BindCommand
 
         if (output is not null)
         {
-            await File.WriteAllTextAsync(output, contracts.IrJson).ConfigureAwait(false);
+            await RunFiles.WriteAsync(output, contracts.IrJson, ct).ConfigureAwait(false);
         }
 
         foreach (var (id, digest) in contracts.Digests.OrderBy(d => d.Key, StringComparer.Ordinal))

@@ -20,16 +20,14 @@ public sealed class ProgramArraysTests
 
     private static ProgramExtraction Read(byte[] image, FieldName[]? named = null, bool texts = true)
     {
-        using var pe = new PEReader(new MemoryStream(image, writable: false));
-        var md = pe.GetMetadataReader();
-        var token = MetadataTokens.GetToken(md.TypeDefinitions.Select(md.GetTypeDefinition).Single(t => md.GetString(t.Name) == "T").GetMethods().Single(m => md.GetString(md.GetMethodDefinition(m).Name) == "M"));
+        var token = TestImage.Method(image);
         return ProgramExtractor.Extract(image, token, named ?? [], foreign: new Dictionary<string, ProgramKind> { ["System.DayOfWeek"] = ProgramKind.Int32 }, texts: texts ? IrText.Number : null);
     }
 
     private static ProgramImage Program(string members, params FieldName[] named)
     {
         var extraction = Extract(members, named);
-        Assert.IsNull(extraction.Unsupported);
+        Expect.Accepted(extraction.Unsupported);
         return extraction.Image!;
     }
 
@@ -62,7 +60,7 @@ public sealed class ProgramArraysTests
             .Concat(Enum.GetValues<ProgramShape>().Where(ProgramOptional.HasValue).Select(ProgramOptional.Class).SelectMany(c => new[] { c, ProgramOptional.Field(c).Token })).ToList();
         CollectionAssert.AllItemsAreUnique(fixedOnes);
         Assert.IsTrue(fixedOnes.All(t => starts.Contains(Range(t))));
-        Assert.IsFalse(fixedOnes.Any(t => Range(t) is SyntheticTokens.Zeros or SyntheticTokens.Literals), "Every row of a type and every place of the heap of strings can stand there.");
+        Assert.DoesNotContain(t => Range(t) is SyntheticTokens.Zeros or SyntheticTokens.Literals, fixedOnes, "Every row of a type and every place of the heap of strings can stand there.");
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => ProgramArrays.Entry(ProgramArrays.MaxIndex + 1));
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => ProgramArrays.Entry(-1));
     }
@@ -82,8 +80,10 @@ public sealed class ProgramArraysTests
         StringAssert.Contains(Lean("Rule.lean"), $"def lengthStep : Nat := {Hex(ProgramArrays.Length)}");
         StringAssert.Contains(Lean("Rule.lean"), $"def entryStep (index : Nat) : Nat := {Hex(ProgramArrays.Entry(0))} + index");
         StringAssert.Contains(Lean("Decode.lean"), $"def zeroOf (type : Nat) : Nat := type + {Hex(ProgramStruct.Zero(0x02000001) - 0x02000001)}");
-        Assert.AreEqual(ProgramArrays.MaxIndex, IrArray.MaxIndex);
-        Assert.AreEqual(ProgramArrays.Name, IrArray.Name);
+        // Read from the two DLLs. The compiler would write the constants into this test, and then compare them itself.
+        static object Constant(Type type, string name) => type.GetField(name)!.GetRawConstantValue()!;
+        Assert.AreEqual(Constant(typeof(ProgramArrays), nameof(ProgramArrays.MaxIndex)), Constant(typeof(IrArray), nameof(IrArray.MaxIndex)));
+        Assert.AreEqual(Constant(typeof(ProgramArrays), nameof(ProgramArrays.Name)), Constant(typeof(IrArray), nameof(IrArray.Name)));
         Assert.AreEqual(ProgramArrays.LengthName, IrArray.Length.Name);
     }
 
@@ -92,7 +92,7 @@ public sealed class ProgramArraysTests
     public void AStructInRowThreeAndAStringAreTwoMethods()
     {
         var extraction = Extract("public static bool M(string a) { Point p = default; return a == \"x\" && p.X == 0; }");
-        Assert.IsNull(extraction.Unsupported);
+        Expect.Accepted(extraction.Unsupported);
         var tokens = extraction.Image!.Methods.Select(m => m.Token).ToList();
         CollectionAssert.AllItemsAreUnique(tokens);
         Assert.Contains(ProgramStruct.Zero(0x02000003), tokens, "The struct has row 3: <Module>, Tone, Point.");
@@ -118,7 +118,7 @@ public sealed class ProgramArraysTests
         foreach (var optimization in new[] { OptimizationLevel.Release, OptimizationLevel.Debug })
         {
             var extraction = Extract($"public static int M({type} a) {{ var x = new[] {{ a, a }}; return x.Length; }}", optimization: optimization);
-            Assert.IsNull(extraction.Unsupported);
+            Expect.Accepted(extraction.Unsupported);
             var image = extraction.Image!;
             var code = image.Methods[0].Code.Instructions;
             Assert.AreEqual(2, code.Count(i => i.Op == store));
@@ -206,7 +206,7 @@ public sealed class ProgramArraysTests
     {
         foreach (var optimization in new[] { OptimizationLevel.Release, OptimizationLevel.Debug })
         {
-            Assert.IsNull(Extract(members, [ProgramStrings.Value], optimization).Unsupported);
+            Expect.Accepted(Extract(members, [ProgramStrings.Value], optimization).Unsupported);
         }
     }
 
@@ -222,7 +222,7 @@ public sealed class ProgramArraysTests
     public void ATypeWithoutAccessIsRefused(string expression)
     {
         var image = TestAssemblies.Compile("Extract", $"{Types}\npublic class Holder<X> {{ }}\npublic class Outer {{ public sealed class P {{ }} }}\npublic static class T {{ public static bool M(int a) => {expression}; }}\n");
-        var hidden = TestAssemblies.WithTypeFlag(image, "P", TypeAttributes.NestedPrivate);
+        var hidden = ImageChanges.WithTypeFlag(image, "P", TypeAttributes.NestedPrivate);
 
         StringAssert.Contains(Read(hidden).Unsupported, "T::M has no access to Outer/P (IL offset ");
         Assert.DoesNotContain("has no access", Read(image).Unsupported ?? "", "Neighbouring case.");
@@ -261,7 +261,7 @@ public sealed class ProgramArraysTests
     public void AStepNeedsNoField()
     {
         var extraction = Extract("public static int[] M(int a) => new[] { a };", [new FieldName("[]", "Length"), new FieldName("[]", "7")]);
-        Assert.IsNull(extraction.Unsupported);
+        Expect.Accepted(extraction.Unsupported);
         Assert.IsEmpty(extraction.Image!.Fields);
         Assert.AreEqual(ProgramArrays.Length, extraction.Named[new FieldName("[]", "Length")]);
         Assert.AreEqual(ProgramArrays.Entry(7), extraction.Named[new FieldName("[]", "7")]);

@@ -23,29 +23,19 @@ public sealed partial class CilExtractorTests
 
     private static readonly byte[] Image = TestAssemblies.Compile("Extract", Source);
 
-    private static int Token(string type, string method) => Token(Image, type, method);
-
-    private static int Token(byte[] image, string type, string method)
-    {
-        using var pe = new PEReader(new MemoryStream(image, writable: false));
-        var md = pe.GetMetadataReader();
-        var handle = md.TypeDefinitions.Select(md.GetTypeDefinition)
-            .Single(t => md.GetString(t.Name) == type)
-            .GetMethods().Single(m => md.GetString(md.GetMethodDefinition(m).Name) == method);
-        return MetadataTokens.GetToken(handle);
-    }
+    private static int Token(string type, string method) => TestImage.Method(Image, method, type);
 
     [TestMethod]
     public void ExtractsTheRawBodyAndDecodesIt()
     {
         var (extraction, reason) = CilExtractor.Extract(Image, Token("T", "Sub"));
 
-        Assert.IsNull(reason);
+        Expect.Accepted(reason);
         Assert.IsNotNull(extraction);
         CollectionAssert.AreEqual(new byte[] { 0x12, 0x02, 0x03, 0xDA, 0x2A }, extraction.Body);
         Assert.AreEqual(Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(Image)), extraction.AssemblySha256);
         Assert.AreEqual(Token("T", "Sub"), extraction.MethodToken);
-        Assert.IsNull(extraction.Decoding.Reason);
+        Expect.Accepted(extraction.Decoding.Reason);
         Assert.AreEqual(8, extraction.Decoding.Method!.MaxStack);
         CollectionAssert.AreEqual(
             new[] { new CilInstruction(0, CilOp.Ldarg, 0, 1), new CilInstruction(1, CilOp.Ldarg, 1, 2), new CilInstruction(2, CilOp.SubOvf, 0, 3), new CilInstruction(3, CilOp.Ret, 0, 4) },
@@ -61,7 +51,7 @@ public sealed partial class CilExtractorTests
     {
         var image = TestAssemblies.Compile("Before", $"public static class T {{ {member} public static int Id(int a) => a; }} {type}");
 
-        var (extraction, unreadable) = CilExtractor.Extract(image, Token(image, "T", "Id"));
+        var (extraction, unreadable) = CilExtractor.Extract(image, TestImage.Method(image, "Id"));
 
         Assert.IsNull(unreadable);
         Assert.AreEqual(reason, extraction!.Decoding.Reason);
@@ -84,7 +74,7 @@ public sealed partial class CilExtractorTests
     public void OnlyAMethodThatRunsNothingButItsIlIsInsideTheProfile(MethodImplAttributes implementation, MethodAttributes added, bool inside)
     {
         var token = Token("T", "Sub");
-        var image = TestAssemblies.WithMethodFlags(Image, token, implementation, added);
+        var image = ImageChanges.WithMethodFlags(Image, token, implementation, added);
 
         var (extraction, unreadable) = CilExtractor.Extract(image, token);
         var program = ProgramExtractor.Extract(image, token, []);
@@ -99,14 +89,7 @@ public sealed partial class CilExtractorTests
     [TestMethod]
     public void MethodAddressOutsideTheFileIsAReasonNotACrash()
     {
-        int address;
-        using (var pe = new PEReader(new MemoryStream(Image, writable: false)))
-        {
-            address = pe.GetMetadataReader().GetMethodDefinition(MetadataTokens.MethodDefinitionHandle(Token("T", "Sub") & 0xFFFFFF)).RelativeVirtualAddress;
-        }
-
-        var broken = Image.ToArray();
-        BitConverter.GetBytes(address | int.MinValue).CopyTo(broken, broken.AsSpan().IndexOf(BitConverter.GetBytes(address)));
+        var broken = ImageChanges.WithRow(Image, TableIndex.MethodDef, Token("T", "Sub") & 0xFFFFFF, 0, address => address | int.MinValue, size: 4);
 
         var (extraction, reason) = CilExtractor.Extract(broken, Token("T", "Sub"));
 
@@ -183,7 +166,7 @@ public sealed partial class CilExtractorTests
         var image = (byte[])Image.Clone();
         var offset = BodyOffset(image, Token("T", "Sub"));
         image[offset] = 0xFE; // tiny header with 63 bytes of code
-        Assert.IsNull(CilExtractor.Extract(image, Token("T", "Sub")).Reason, "63 bytes are still inside the section.");
+        Expect.Accepted(CilExtractor.Extract(image, Token("T", "Sub")).Reason, "63 bytes are still inside the section.");
         image[offset] = 0x03; // fat header that claims a size of zero words
         image[offset + 1] = 0x00;
         Assert.AreEqual("The method body does not fit into its section.", CilExtractor.Extract(image, Token("T", "Sub")).Reason);
@@ -204,7 +187,7 @@ public sealed partial class CilExtractorTests
     {
         var decoding = CilDecoder.Decode([0x13, 0x30, 0x02, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x2A]);
 
-        Assert.IsNull(decoding.Reason);
+        Expect.Accepted(decoding.Reason);
         Assert.AreEqual(2, decoding.Method!.MaxStack);
         CollectionAssert.AreEqual(new[] { new CilInstruction(0, CilOp.Ret, 0, 1) }, decoding.Method.Code.ToArray());
     }
@@ -240,7 +223,7 @@ public sealed partial class CilExtractorTests
         byte[] il = [0x0E, 0x04, 0x1F, 0xFE, 0x20, 0x60, 0x79, 0xFE, 0xFF, 0x21, 0, 0, 0, 0, 0, 0, 0, 0x80, 0x15, 0x2B, 0x00, 0x3A, 0xE6, 0xFF, 0xFF, 0xFF, 0x2A];
         var decoding = CilDecoder.Decode([(byte)((il.Length << 2) | 2), .. il]);
 
-        Assert.IsNull(decoding.Reason);
+        Expect.Accepted(decoding.Reason);
         CollectionAssert.AreEqual(new[]
         {
             new CilInstruction(0, CilOp.Ldarg, 4, 2),
@@ -294,7 +277,7 @@ public sealed partial class CilExtractorTests
     {
         var written = Enum.GetValues<CilOp>().Select(op => ExtractedText.Instruction(new CilInstruction(0, op, 0, 1))).ToList();
 
-        Assert.AreEqual(written.Count, written.Distinct(StringComparer.Ordinal).Count(), "Two operations are written alike.");
+        Assert.HasCount(written.Count, written.Distinct(StringComparer.Ordinal), "Two operations are written alike.");
         CollectionAssert.IsSubsetOf(Enum.GetValues<CilOp>(), CilDecoder.Opcodes.Select(o => o.Op).Distinct().ToArray(), "An operation has no opcode.");
     }
 
@@ -338,7 +321,7 @@ public sealed partial class CilExtractorTests
             .Select(m => m.Groups[2].Success ? Convert.ToInt32(m.Groups[1].Value + m.Groups[2].Value, 16) : Convert.ToInt32(m.Groups[1].Value, 16))
             .ToList();
 
-        Assert.AreEqual(codes.Count, codes.Distinct().Count(), "The Lean decoder lists an opcode twice.");
+        Assert.HasCount(codes.Count, codes.Distinct(), "The Lean decoder lists an opcode twice.");
         CollectionAssert.AreEquivalent(CilDecoder.Opcodes.Select(o => o.Code).ToList(), codes);
     }
 
@@ -349,9 +332,7 @@ public sealed partial class CilExtractorTests
     public void MethodForCallersFromNativeCodeIsRefused(string space, bool inside)
     {
         var image = TestAssemblies.Compile("Native", $"namespace {space} {{ class UnmanagedCallersOnlyAttribute(string s) : System.Attribute {{ public string S => s; }} }} public static class T {{ [{space}.UnmanagedCallersOnly(\"x\")] public static int M(int a) => a; }}");
-        using var pe = new PEReader(new MemoryStream(image));
-        var md = pe.GetMetadataReader();
-        var token = MetadataTokens.GetToken(md.MethodDefinitions.Single(m => md.StringComparer.Equals(md.GetMethodDefinition(m).Name, "M")));
+        var token = TestImage.Method(image);
         Assert.AreEqual(inside ? null : "The method is synchronized or has another special form; the runtime does more than its IL says.", CilExtractor.Extract(image, token).Extraction!.Decoding.Reason);
     }
 
@@ -362,7 +343,7 @@ public sealed partial class CilExtractorTests
     public void MethodInATypeThatMayNotLoadIsRefused(string field, string? reason)
     {
         var image = TestAssemblies.Compile("Held", $"using System.Runtime.InteropServices; [StructLayout(LayoutKind.Explicit)] public struct Mixed {{ [FieldOffset(0)] public object O; [FieldOffset(0)] public int I; }} public struct Plain {{ public object O; public int I; }} public static class T {{ {field} public static int Id(int a) => a; }}");
-        Assert.AreEqual(reason, CilExtractor.Extract(image, Token(image, "T", "Id")).Extraction!.Decoding.Reason);
+        Assert.AreEqual(reason, CilExtractor.Extract(image, TestImage.Method(image, "Id")).Extraction!.Decoding.Reason);
     }
 
     /// <summary>What a type derived from another <c>System.ValueType</c> is, nobody knows here (A13).</summary>
@@ -370,10 +351,10 @@ public sealed partial class CilExtractorTests
     public void MethodInATypeWithAStructOfAnotherCoreLibraryIsRefused()
     {
         var image = TestAssemblies.Compile("Held", "public struct Plain { public int I; } public static class T { static Plain Held; public static int Id(int a) => a; }");
-        Assert.IsNull(CilExtractor.Extract(image, Token(image, "T", "Id")).Extraction!.Decoding.Reason);
+        Expect.Accepted(CilExtractor.Extract(image, TestImage.Method(image, "Id")).Extraction!.Decoding.Reason);
         Assert.AreEqual("Plain derives from System.ValueType, which is not that of the core library; that is outside the profile.",
-            CilExtractor.Extract(TestAssemblies.WithReference(image, "System.Private.CoreLib", version: "9.0.0.0"), Token(image, "T", "Id")).Extraction!.Decoding.Reason);
+            CilExtractor.Extract(ImageChanges.WithReference(image, "System.Private.CoreLib", version: "9.0.0.0"), TestImage.Method(image, "Id")).Extraction!.Decoding.Reason);
         Assert.AreEqual("The type of the method needs System.Object, but System.Private.CoreLib has the version 11.0.0.0 in .NET and not 99.0.0.0.",
-            CilExtractor.Extract(TestAssemblies.WithReference(image, "System.Private.CoreLib", version: "99.0.0.0"), Token(image, "T", "Id")).Extraction!.Decoding.Reason);
+            CilExtractor.Extract(ImageChanges.WithReference(image, "System.Private.CoreLib", version: "99.0.0.0"), TestImage.Method(image, "Id")).Extraction!.Decoding.Reason);
     }
 }

@@ -19,8 +19,8 @@ public static class EvidenceStore
 
     internal static Task<FileStream> EnterAsync(VerifyOptions o, CancellationToken ct)
     {
-        Directory.CreateDirectory(o.OutDir);
-        return DirectoryLock.EnterAsync(Path.Join(o.OutDir, LockFile), "Selvage: another run writes its evidence to the same directory; waiting for it ...", o.Out, ct);
+        RunFiles.CreateDirectory(o.OutDir);
+        return RunFiles.UseAsync(Path.Join(o.OutDir, LockFile), file => DirectoryLock.EnterAsync(file, "Selvage: another run writes its evidence to the same directory; waiting for it ...", o.Out, ct));
     }
 
     /// <summary>The files in which a decision is reported, and how long it took. The receipt is not one of them: it permits a delivery.</summary>
@@ -35,7 +35,7 @@ public static class EvidenceStore
         {
             foreach (var name in names)
             {
-                File.Delete(Path.Join(ProfileDirectory(o), name));
+                RunFiles.Delete(Path.Join(ProfileDirectory(o), name));
             }
         }
     }
@@ -55,7 +55,7 @@ public static class EvidenceStore
     internal static async Task<string> WriteAnswerAsync(string directory, string answer, CancellationToken ct)
     {
         var digest = Hashing.Sha256Hex(answer);
-        await File.WriteAllTextAsync(AnswerFile(directory, digest), answer, ct).ConfigureAwait(false);
+        await RunFiles.WriteAsync(AnswerFile(directory, digest), answer, ct).ConfigureAwait(false);
         return digest;
     }
 
@@ -63,25 +63,25 @@ public static class EvidenceStore
     internal static void DeleteAnswers(string directory)
     {
         var answers = Path.Join(directory, AnswerDirectory);
-        foreach (var file in Directory.Exists(answers) ? Directory.GetFiles(answers, "*.txt") : [])
+        foreach (var file in Directory.Exists(answers) ? RunFiles.Use(answers, from => Directory.GetFiles(from, "*.txt")) : [])
         {
-            File.Delete(file);
+            RunFiles.Delete(file);
         }
     }
 
-    private static string AnswerFile(string directory, string digest) => Path.Join(Directory.CreateDirectory(Path.Join(directory, AnswerDirectory)).FullName, digest + ".txt");
+    private static string AnswerFile(string directory, string digest) => Path.Join(RunFiles.CreateDirectory(Path.Join(directory, AnswerDirectory)), digest + ".txt");
 
     internal static async Task WriteAsync(string jobDirectory, JobEvidence evidence, CancellationToken ct)
     {
-        await File.WriteAllTextAsync(Path.Combine(jobDirectory, JobFile.Evidence), EvidenceJson.Write(evidence), ct).ConfigureAwait(false);
+        await RunFiles.WriteAsync(Path.Combine(jobDirectory, JobFile.Evidence), EvidenceJson.Write(evidence), ct).ConfigureAwait(false);
         if (evidence.Subject is not null)
         {
-            await File.WriteAllTextAsync(Path.Combine(jobDirectory, JobFile.Subject), EvidenceJson.Write(evidence.Subject), ct).ConfigureAwait(false);
+            await RunFiles.WriteAsync(Path.Combine(jobDirectory, JobFile.Subject), EvidenceJson.Write(evidence.Subject), ct).ConfigureAwait(false);
         }
     }
 
     /// <summary>How long each of these rules took in an earlier run. Evidence that is missing or cannot be read says nothing.</summary>
-    public static async Task<IReadOnlyDictionary<string, long>> DurationsAsync(string directory, IEnumerable<string> rules, CancellationToken ct = default)
+    public static async Task<IReadOnlyDictionary<string, long>> DurationsAsync(string directory, IEnumerable<string> rules, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(rules);
         var known = new Dictionary<string, long>(StringComparer.Ordinal);
@@ -96,7 +96,7 @@ public static class EvidenceStore
                     known[rule] = EvidenceJson.Read<JobEvidence>(await File.ReadAllTextAsync(file, ct).ConfigureAwait(false)).DurationMs;
                 }
             }
-            catch (JsonException)
+            catch (Exception e) when (e.IsFileFailure || e is JsonException)
             {
                 // The order is no decision. Whatever is wrong with the file, the run replaces it.
             }
@@ -107,7 +107,7 @@ public static class EvidenceStore
 
     /// <summary>All evidence in the profile directory, and what is wrong with the rest.</summary>
     /// <param name="outDir">The directory the places in the result are relative to.</param>
-    public static async Task<(List<EvidenceBundle> Bundles, List<string> Problems)> ReadAsync(string outDir, string directory, CancellationToken ct = default)
+    public static async Task<(List<EvidenceBundle> Bundles, List<string> Problems)> ReadAsync(string outDir, string directory, CancellationToken ct)
     {
         var bundles = new List<EvidenceBundle>();
         var problems = new List<string>();
@@ -129,7 +129,7 @@ public static class EvidenceStore
             return answer;
         }
 
-        foreach (var jobDirectory in Directory.Exists(directory) ? Directory.EnumerateDirectories(directory).Order(StringComparer.Ordinal) : Enumerable.Empty<string>())
+        foreach (var jobDirectory in Directory.Exists(directory) ? RunFiles.Use(directory, from => Directory.GetDirectories(from).Order(StringComparer.Ordinal)) : Enumerable.Empty<string>())
         {
             var file = Path.Combine(jobDirectory, JobFile.Evidence);
             if (!File.Exists(file))
@@ -151,6 +151,10 @@ public static class EvidenceStore
                     KernelAnswer = await AnswerAsync(evidence.SecondKernel?.AnswerSha256).ConfigureAwait(false),
                     DefinitionsAnswer = await AnswerAsync(evidence.Definitions?.AnswerSha256).ConfigureAwait(false),
                 });
+            }
+            catch (Exception e) when (e.IsFileFailure)
+            {
+                problems.Add($"{Codes.ReportInvalid}: {Path.GetFileName(jobDirectory)}/{JobFile.Evidence} or what it names cannot be read: {e.Message}");
             }
             catch (JsonException e)
             {

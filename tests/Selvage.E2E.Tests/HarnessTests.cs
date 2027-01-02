@@ -55,8 +55,11 @@ public sealed class HarnessTests
     [TestMethod]
     public void TestsRunWithTheRuntimeSettingsOfTheTool()
     {
-        static string Settings(string name) => E2E.ReadJson(Path.Combine(AppContext.BaseDirectory, name + ".runtimeconfig.json"))["runtimeOptions"]!["configProperties"]!.ToJsonString();
-        Assert.AreEqual(Settings("selvage"), Settings("Selvage.E2E.Tests"));
+        static JsonObject Settings(string name) => E2E.ReadJson(Path.Combine(AppContext.BaseDirectory, name + ".runtimeconfig.json"))["runtimeOptions"]!["configProperties"]!.AsObject();
+        var tests = Settings("Selvage.E2E.Tests");
+        // A switch of the test host (Microsoft.TestPlatform.TestHost.targets) and none of the runtime. Every other difference counts.
+        tests.Remove("MSTest.EnableParentProcessQuery");
+        Assert.AreEqual(Settings("selvage").ToJsonString(), tests.ToJsonString());
     }
 
     /// <summary>One process restores the project and reads it. The target framework is for reading: a library for another one that the project refers to would be restored for the wrong one.</summary>
@@ -97,5 +100,5 @@ public sealed class HarnessTests
     }
 
     private static Task<BoundContracts> BindAsync(Fixture fixture)
-        => Cli.InToolEnvironmentAsync(() => ContractProject.BindAsync(fixture.ProjectPath, "Release", "net11.0", null, ProjectAccess.Build));
+        => Cli.InToolEnvironmentAsync(() => ContractProject.BindAsync(fixture.ProjectPath, "Release", "net11.0", null, ProjectAccess.Build, CancellationToken.None));
 }

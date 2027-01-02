@@ -452,7 +452,7 @@ public sealed class ProgramModelTests
                 public static double StoreDouble(double x) { var box = new Box(); box.D = -x; return box.D; }
             }
             """, optimization).AddReferences(MetadataReference.CreateFromFile(E2E.ContractsDll));
-        var bound = ContractBinder.Bind(compilation, default, floatingPoint: true);
+        var bound = ContractBinder.Bind(compilation, floatingPoint: true);
         Assert.IsEmpty(bound.Diagnostics, string.Join("\n", bound.Diagnostics));
         var image = Emit(compilation);
         var box = Assembly.Load(image).GetType("Box")!;
@@ -495,7 +495,7 @@ public sealed class ProgramModelTests
                 var extraction = ProgramExtractor.Extract(image, method.MetadataToken, [], floatingPoint: true);
                 Assert.IsNotNull(extraction.Image, extraction.Unsupported);
                 var shape = Enum.Parse<ProgramShape>(name);
-                var entry = extraction.Image.Methods.First();
+                var entry = extraction.Image.Methods[0];
                 Assert.AreEqual(shape, entry.Parameters.Single().Shape);
                 Assert.AreEqual(shape, entry.Returns!.Value.Shape);
                 if (prefix == "Store")
@@ -504,7 +504,7 @@ public sealed class ProgramModelTests
                 }
                 else if (optimization == OptimizationLevel.Debug)
                 {
-                    Assert.IsTrue(entry.Locals.Any(l => l.Shape == shape));
+                    Assert.Contains(l => l.Shape == shape, entry.Locals);
                 }
 
                 var run = method.CreateDelegate<Func<T, T>>();
@@ -773,7 +773,7 @@ public sealed class ProgramModelTests
             var space = "I" + expected.Count.ToString(CultureInfo.InvariantCulture);
             var end = refused ? "invalid" : extraction.Uncovered is not null ? "loop" : EndOnTheRuntime(subject);
             expected.Add($"{subject}: {end}");
-            var program = extraction with { Image = extraction.Image ?? extraction.Rejected, Unsupported = null };
+            var program = extraction with { Image = extraction.Image ?? extraction.Rejected, Refusal = null };
             lean.Append(CultureInfo.InvariantCulture, $"namespace {space}\n{ProgramText.Section(program, space)}\n#eval endOf \"{subject}\" Extracted.body \"{end}\"\nend {space}\n\n");
         }
 
@@ -850,17 +850,16 @@ public sealed class ProgramModelTests
 
     private static string EndAfterPoke(IlPrograms.IlProgram program, int a, int b)
     {
-        var type = E2E.NewLoadContext("Generated IL").LoadFromStream(new MemoryStream(program.Image)).GetType("T")!;
+        var type = TestImage.Load(program.Image).GetType("T")!;
         type.GetMethod("Poke")!.Invoke(null, null);
         return Run(type.GetMethod("M")!, [a, b]);
     }
 
     private static string EndOnTheRuntime(IlCase subject)
     {
-        var context = E2E.NewLoadContext("IL tests");
         try
         {
-            var method = context.LoadFromStream(new MemoryStream(subject.Assembly)).ManifestModule.ResolveMethod(subject.Token)!;
+            var method = TestImage.Load(subject.Assembly).ManifestModule.ResolveMethod(subject.Token)!;
             var self = method.IsStatic ? null : RuntimeHelpers.GetUninitializedObject(method.DeclaringType!);
             return method.Invoke(self, method.GetParameters().Select(p => p.ParameterType.IsValueType ? Activator.CreateInstance(p.ParameterType) : null).ToArray()) switch
             {
@@ -972,27 +971,29 @@ public sealed class ProgramModelTests
         (int[], int[])[] pairs = [([], []), ([1], []), ([], [1]), ([1, 2], [1, 2]), ([1, 2], [1, 3]), ([1, 2], [3, 2]),
             ([1, 2], [2]), ([2], [1, 2])];
         foreach (var (a, b) in pairs)
-        foreach (var fault in new string?[] { null, "openL", "openR", "moveL", "moveR", "readL", "readR", "closeL", "closeR" })
         {
-            List<string> log = [];
-            var left = new Traced(Enumerable.Reverse(a), "L", log, fault);
-            var right = new Traced(Enumerable.Reverse(b), "R", log, fault);
-            for (var pass = 0; pass < 2; pass++)
+            foreach (var fault in new string?[] { null, "openL", "openR", "moveL", "moveR", "readL", "readR", "closeL", "closeR" })
             {
-                log.Clear();
-                string result;
-                try
+                List<string> log = [];
+                var left = new Traced(Enumerable.Reverse(a), "L", log, fault);
+                var right = new Traced(Enumerable.Reverse(b), "R", log, fault);
+                for (var pass = 0; pass < 2; pass++)
                 {
-                    result = left.SequenceEqual(right) ? "true" : "false";
-                }
-                catch (InvalidOperationException ex) when (ex.Message == "Injected " + fault)
-                {
-                    result = "throw";
-                }
+                    log.Clear();
+                    string result;
+                    try
+                    {
+                        result = left.SequenceEqual(right) ? "true" : "false";
+                    }
+                    catch (InvalidOperationException ex) when (ex.Message == "Injected " + fault)
+                    {
+                        result = "throw";
+                    }
 
-                expected.Add(result + " " + string.Join(" ", log));
-                var failure = fault is null ? "none" : $"(some .{fault})";
-                lean.Append(CultureInfo.InvariantCulture, $"\n#eval tracePair [{string.Join(",", a)}] [{string.Join(",", b)}] {failure}\n");
+                    expected.Add(result + " " + string.Join(" ", log));
+                    var failure = fault is null ? "none" : $"(some .{fault})";
+                    lean.Append(CultureInfo.InvariantCulture, $"\n#eval tracePair [{string.Join(",", a)}] [{string.Join(",", b)}] {failure}\n");
+                }
             }
         }
 
@@ -1289,7 +1290,9 @@ public sealed class ProgramModelTests
         Assert.IsFalse(typeof(ushort[]).IsInstanceOfType(new char[1]));
         Assert.IsFalse(typeof(int[]).IsInstanceOfType(new long[1]));
         Assert.AreSame(Array.Empty<Version>(), Array.Empty<Version>());
-        Assert.AreNotSame(Array.Empty<int>(), new int[0]);
+        // The length in a variable: for [] the compiler takes Array.Empty, and CA1825 asks for it in place of a literal 0.
+        var none = 0;
+        Assert.AreNotSame(Array.Empty<int>(), new int[none]);
         Assert.AreNotSame((object)Array.Empty<int>(), Array.Empty<uint>());
     }
 
@@ -1655,7 +1658,7 @@ public sealed class ProgramModelTests
             Add("Set", method, extraction, "5", "8");
             // ldloca.s 0; ldarg.0; call .ctor
             var il = method.GetMethodBody()!.GetILAsByteArray()!;
-            changed.AsSpan(image.AsSpan().IndexOf(il) + il.AsSpan().IndexOf((byte[])[0x12, 0x00, 0x02, 0x28]), 8).Clear();
+            changed = ImageChanges.WithCode(changed, method.MetadataToken, Convert.ToHexString(il.AsSpan(il.AsSpan().IndexOf((byte[])[0x12, 0x00, 0x02, 0x28]), 8)), new string('0', 16));
         }
 
         foreach (var method in Methods(changed))
@@ -1663,7 +1666,7 @@ public sealed class ProgramModelTests
             var extraction = ProgramExtractor.Extract(changed, method.MetadataToken, []);
             StringAssert.Contains(extraction.Unsupported, $"The method T::{method.Name} reads a struct in a local variable that it has not set on every path (IL offset ");
             Assert.AreEqual("0", Run(method, [8]));
-            Add("Unset", method, extraction with { Image = extraction.Rejected, Unsupported = null }, method.Name == "Branch" ? "5" : "stuck", "stuck");
+            Add("Unset", method, extraction with { Image = extraction.Rejected, Refusal = null }, method.Name == "Branch" ? "5" : "stuck", "stuck");
         }
 
         await AgreeAsync(lean.ToString(), expected);

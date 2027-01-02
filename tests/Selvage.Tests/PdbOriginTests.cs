@@ -59,9 +59,8 @@ public sealed class PdbOriginTests
 
         var path = Path.Combine(directory, "Pdb.pdb");
         var pdb = File.ReadAllBytes(path);
-        var algorithm = pdb.AsSpan().IndexOf(new Guid("8829D00F-11B8-4213-878B-770E8597AC16").ToByteArray());
-        Assert.IsGreaterThanOrEqualTo(0, algorithm);
-        new Guid("00000000-1111-2222-3333-444444444444").ToByteArray().CopyTo(pdb, algorithm);
+        var algorithm = ImageChanges.Only(pdb, new Guid("8829D00F-11B8-4213-878B-770E8597AC16").ToByteArray());
+        new Guid("00000000-1111-2222-3333-444444444444").ToByteArray().CopyTo(pdb.AsSpan(algorithm));
         File.WriteAllBytes(path, pdb);
 
         Assert.AreEqual("its PDB records the checksum of 'T.cs' with an algorithm that this version of Selvage does not know", PdbOrigin.Difference(dll, compilation, null));
@@ -246,16 +245,12 @@ public sealed class PdbOriginTests
                 // An entry of the debug directory: characteristics, time stamp, major and minor version, then the type, which is 2 for CodeView.
                 var image = File.ReadAllBytes(dll);
                 byte[] entry = [0x00, 0x01, 0x4D, 0x50, 0x02, 0x00, 0x00, 0x00];
-                var at = image.AsSpan().IndexOf(entry);
-                Assert.IsGreaterThan(0, at);
-                image.AsSpan(at, 4).Clear();
+                image.AsSpan(ImageChanges.Only(image, entry))[..4].Clear();
                 File.WriteAllBytes(dll, image);
                 break;
             default:
                 var pdb = File.ReadAllBytes(path);
-                var kind = pdb.AsSpan().IndexOf(new Guid(state == "no options" ? "B5FEEC05-8CD0-4A83-96DA-466284BB4BD8" : "7E4D4708-096E-4C5C-AEDA-CB10BA6A740D").ToByteArray());
-                Assert.IsGreaterThan(0, kind);
-                pdb[kind]++;
+                pdb[ImageChanges.Only(pdb, new Guid(state == "no options" ? "B5FEEC05-8CD0-4A83-96DA-466284BB4BD8" : "7E4D4708-096E-4C5C-AEDA-CB10BA6A740D").ToByteArray()).Start]++;
                 File.WriteAllBytes(path, pdb);
                 break;
         }
@@ -274,6 +269,40 @@ public sealed class PdbOriginTests
         Assert.IsNull(PdbOrigin.Difference(dll, Compilation(directory), null, required: true));
         Assert.AreEqual("it was compiled from another state of 'T.cs' than the one the rules were read from",
             PdbOrigin.Difference(dll, Compilation(directory, Code + "\n"), null, required: true));
+    }
+
+    /// <summary>A DLL or a PDB that was cut off or changed. .NET ends with other exceptions here than for a file that is no DLL at all.</summary>
+    [TestMethod] // issue 480
+    [DataRow(DebugInformationFormat.Embedded)]
+    [DataRow(DebugInformationFormat.PortablePdb)]
+    public void DamagedDllOrPdbIsADifferenceAndNoneOfAnotherDllIs(DebugInformationFormat format)
+    {
+        var directory = NewDirectory();
+        var compilation = Compilation(directory);
+        var dll = Emit(compilation, directory, format);
+        var image = File.ReadAllBytes(dll);
+        foreach (var required in new[] { true, false })
+        {
+            Assert.IsNull(PdbOrigin.Difference(dll, compilation, null, required: required), "Neighbouring case, the files of the compiler.");
+            StringAssert.StartsWith(PdbOrigin.Difference(dll, compilation, null, required: required, bytes: ImageChanges.WithDamagedPdbEntry(image)), "its PDB cannot be read: The file is damaged. ");
+            StringAssert.StartsWith(PdbOrigin.Difference(dll, compilation, null, required: required, bytes: ImageChanges.WithDamagedMetadata(image)), "its PDB cannot be read: The file is damaged. ");
+        }
+
+        if (format == DebugInformationFormat.PortablePdb)
+        {
+            var pdb = Path.Combine(directory, "Pdb.pdb");
+            var written = File.ReadAllBytes(pdb);
+            File.WriteAllBytes(pdb, ImageChanges.WithDamagedMetadata(written));
+            StringAssert.StartsWith(PdbOrigin.Difference(dll, compilation, null, required: true), "its PDB cannot be read: The file is damaged. ");
+
+            // The PDB of another DLL, and none at all
+            var other = NewDirectory();
+            Emit(Compilation(other, Code.Replace("=> a", "=> -a", StringComparison.Ordinal)), other);
+            File.Copy(Path.Combine(other, "Pdb.pdb"), pdb, overwrite: true);
+            StringAssert.StartsWith(PdbOrigin.Difference(dll, compilation, null, required: true), "there is no portable PDB of it");
+            File.Delete(pdb);
+            StringAssert.StartsWith(PdbOrigin.Difference(dll, compilation, null, required: true), "there is no portable PDB of it");
+        }
     }
 
     /// <summary>A template that generated code names with <c>#line</c> is no file the compiler read.</summary>
@@ -603,7 +632,7 @@ public sealed class PdbOriginTests
         var dll = Emit(compilation, directory);
         Assert.IsNull(PdbOrigin.Difference(dll, compilation, null, required: true));
         var path = Path.Combine(directory, "Pdb.pdb");
-        File.WriteAllBytes(path, TestAssemblies.WithoutLastDocument(File.ReadAllBytes(path)));
+        File.WriteAllBytes(path, ImageChanges.WithoutLastDocument(File.ReadAllBytes(path)));
 
         Assert.AreEqual("its PDB does not list 'Limits.cs', so what was compiled from this file is not known. A tool that rewrites the DLL after the compiler can leave files out",
             PdbOrigin.Difference(dll, compilation, null, required: true));
@@ -719,9 +748,7 @@ public sealed class PdbOriginTests
         // The last entry of the record: name, no alias, flags, time stamp, size and module version id. Without a zero the name has no end.
         var path = Path.Combine(directory, "Pdb.pdb");
         var pdb = File.ReadAllBytes(path);
-        var entry = pdb.AsSpan().IndexOf("K.dll\0\0"u8);
-        Assert.IsGreaterThan(0, entry);
-        pdb.AsSpan(entry, 32).Fill((byte)'x');
+        pdb.AsSpan(ImageChanges.Only(pdb, "K.dll\0\0"u8).Start.Value, 32).Fill((byte)'x');
         File.WriteAllBytes(path, pdb);
         StringAssert.StartsWith(PdbOrigin.Difference(dll, compilation, null), "its PDB cannot be read: ");
     }

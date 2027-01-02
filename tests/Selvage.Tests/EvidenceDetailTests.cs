@@ -1,3 +1,5 @@
+using static Selvage.Tests.EvidenceSamples;
+
 namespace Selvage.Tests;
 
 /// <summary>Every rejection of the catalog with its message (LS-13) and the respective valid neighbouring case.</summary>
@@ -6,7 +8,7 @@ public sealed class CatalogValidationTests
 {
     private static CatalogLoadResult Load(Func<CatalogRule, CatalogRule>? rule = null, Func<Catalog, Catalog>? catalog = null)
     {
-        var document = EvaluatorTests.Catalog("I01");
+        var document = Catalog("I01");
         if (rule is not null)
         {
             document.Rules[0] = rule(document.Rules[0]);
@@ -49,7 +51,7 @@ public sealed class CatalogValidationTests
     {
         var result = CatalogLoader.Load("{ \"schema\": ");
         Assert.IsNull(result.Catalog);
-        Assert.AreEqual(1, result.Errors.Count);
+        Assert.HasCount(1, result.Errors);
         StringAssert.StartsWith(result.Errors[0], "The catalog is not a valid document: ");
     }
 
@@ -78,9 +80,10 @@ public sealed class CatalogValidationTests
     [TestMethod]
     public void CatalogWithOnlySupersededRulesHasNoActiveRule()
     {
-        var result = Load(r => r with { SupersededBy = "I01" });
+        // issue 528: without a profile an active rule is a mistake of its own.
+        var result = Load(r => r with { SupersededBy = "I01", Profiles = [] });
         AssertRejected(result, "An empty release list is not allowed: the catalog contains no active rule.");
-        Assert.AreEqual(1, result.Errors.Count, "A superseded rule is not checked any further.");
+        Assert.HasCount(1, result.Errors, "A superseded rule is not checked any further.");
     }
 
     [TestMethod]
@@ -214,24 +217,24 @@ public sealed class CatalogValidationTests
     {
         var result = Load(r => r with { ContractVersion = 0, Profiles = [], Level = EvidenceLevel.None });
         Assert.IsNull(result.Catalog);
-        Assert.AreEqual(3, result.Errors.Count, string.Join(" | ", result.Errors));
+        Assert.HasCount(3, result.Errors, string.Join(" | ", result.Errors));
     }
 
     [TestMethod]
     public void RequiredSetCoversEveryProfileUnlessOneIsNamed()
     {
-        var catalog = EvaluatorTests.Catalog("I02", "I01");
+        var catalog = Catalog("I02", "I01");
         catalog.Profiles["q"] = new CatalogProfile { TargetFramework = "net10.0", Configuration = "Release" };
         catalog.Rules[1] = catalog.Rules[1] with { Profiles = ["q", "p"] };
         CollectionAssert.AreEqual(new[] { ("I01", "p"), ("I01", "q"), ("I02", "p") }, CatalogLoader.RequiredSet(catalog).Select(x => (x.Rule.Id, x.Profile)).ToArray());
         CollectionAssert.AreEqual(new[] { ("I01", "q") }, CatalogLoader.RequiredSet(catalog, "q").Select(x => (x.Rule.Id, x.Profile)).ToArray());
-        Assert.AreEqual(0, CatalogLoader.RequiredSet(catalog, "r").Count);
+        Assert.IsEmpty(CatalogLoader.RequiredSet(catalog, "r"));
     }
 
     [TestMethod]
     public void LoadResultWithErrorsIsNotOk()
     {
-        var catalog = EvaluatorTests.Catalog("I01");
+        var catalog = Catalog("I01");
         Assert.IsTrue(new CatalogLoadResult(catalog, []).Ok);
         Assert.IsFalse(new CatalogLoadResult(catalog, ["error"]).Ok);
         Assert.IsFalse(new CatalogLoadResult(null, []).Ok);
@@ -302,10 +305,10 @@ public sealed class IdentityAndSerializationTests
         var a = new string('a', 64);
         var b = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
         var parsed = Hashing.ParseDigestFile($"{a}  lib\\A.dll\r\n\r\n{b} *B.dll\n");
-        Assert.AreEqual(2, parsed.Count);
+        Assert.HasCount(2, parsed);
         Assert.AreEqual(a, parsed["lib/A.dll"]);
         Assert.AreEqual(b, parsed["B.dll"]);
-        Assert.AreEqual(0, Hashing.ParseDigestFile("").Count);
+        Assert.IsEmpty(Hashing.ParseDigestFile(""));
     }
 
     [TestMethod]
@@ -333,7 +336,7 @@ public sealed class IdentityAndSerializationTests
     [TestMethod]
     public void ToolchainLockRoundTripsWithEveryOptionalField()
     {
-        var full = EvaluatorTests.Lock();
+        var full = Lock();
         full = full with
         {
             Lake = "5.0.0",
@@ -347,13 +350,13 @@ public sealed class IdentityAndSerializationTests
         Assert.AreEqual("11.0.101", read.VerifierSdk.ResolvedVersion);
         Assert.AreEqual(full.Platform.Image, read.Platform.Image);
         Assert.AreEqual("Review needed", read.Notes);
-        Assert.IsFalse(EvidenceJson.Write(EvaluatorTests.Lock()).Contains("resolvedVersion", StringComparison.Ordinal), "Fields that are not set are not written.");
+        Assert.IsFalse(EvidenceJson.Write(Lock()).Contains("resolvedVersion", StringComparison.Ordinal), "Fields that are not set are not written.");
     }
 
     [TestMethod]
     public void EvidenceRoundTripsWithEveryOptionalField()
     {
-        var evidence = EvaluatorTests.Bundle().Evidence;
+        var evidence = Bundle().Evidence;
         evidence = evidence with
         {
             StatementDefinition = "Spec.Filing.safe",
@@ -387,7 +390,7 @@ public sealed class IdentityAndSerializationTests
     public void EvidenceReaderRejectsEmptyUnknownAndIncompleteDocuments()
     {
         Assert.AreEqual("Empty document.", Assert.ThrowsExactly<System.Text.Json.JsonException>(() => EvidenceJson.Read<JobEvidence>("null")).Message);
-        var json = EvidenceJson.Write(EvaluatorTests.Bundle().Evidence);
+        var json = EvidenceJson.Write(Bundle().Evidence);
         Assert.ThrowsExactly<System.Text.Json.JsonException>(() => EvidenceJson.Read<JobEvidence>(json.Replace("\"proofModule\"", "\"proofModul\"")));
         Assert.ThrowsExactly<System.Text.Json.JsonException>(() => EvidenceJson.Read<JobEvidence>("{ \"schema\": \"selvage.evidence/2\" }"));
         Assert.ThrowsExactly<System.Text.Json.JsonException>(() => EvidenceJson.Read<JobEvidence>(json.Replace("\"rule\": \"I01\"", "\"rule\": \"I01\", \"rule\": \"I02\"")));
@@ -405,25 +408,7 @@ public sealed class IdentityAndSerializationTests
 [TestClass]
 public sealed class ReleaseDecisionTests
 {
-    private static ResultDocument Evaluate(EvidenceBundle bundle, ReleaseExpectations? expectations = null, Catalog? catalog = null, Func<string, VerifierFacts?>? decode = null)
-        => ReleaseEvaluator.Evaluate(catalog ?? EvaluatorTests.Catalog("I01"), "p", expectations ?? EvaluatorTests.Expectations(), [bundle], decode ?? Decision.DecodeRaw);
-
-    private static EvidenceBundle Change(Func<JobEvidence, JobEvidence> change, string? raw = null) => EvaluatorTests.Bundle(raw: raw, change: change);
-
-    private static RuleResult AssertRejected(ResultDocument doc, ResultStatus status, string code, string reason)
-    {
-        Assert.AreEqual(1, doc.Results.Count);
-        var result = doc.Results[0];
-        Assert.AreEqual(status, result.Status, result.Reason);
-        Assert.AreEqual(code, result.Code, result.Reason);
-        StringAssert.Contains(result.Reason, reason);
-        Assert.AreEqual(EvidenceLevel.None, result.Level);
-        Assert.AreEqual(ExitCodes.From([status]), doc.ExitCode);
-        Assert.IsFalse(doc.Released);
-        Assert.IsNull(result.KernelChecked);
-        Assert.IsNull(result.GoalMatched);
-        return result;
-    }
+    private static EvidenceBundle Change(Func<JobEvidence, JobEvidence> change, string? raw = null) => Bundle(raw: raw, change: change);
 
     private static void AssertProven(ResultDocument doc, EvidenceLevel level = EvidenceLevel.Cil)
     {
@@ -434,11 +419,11 @@ public sealed class ReleaseDecisionTests
         Assert.IsTrue(doc.Released);
     }
 
-    private static string FailedRaw(string message) => EvaluatorTests.Report("SelvageGenerated.I01.required", 1, EvaluatorTests.Message("error", 7, message));
+    private static string FailedRaw(string message) => Report("SelvageGenerated.I01.required", 1, Message("error", 7, message));
 
     private static Catalog NamedCatalog(EvidenceLevel level)
     {
-        var catalog = EvaluatorTests.Catalog("I01");
+        var catalog = Catalog("I01");
         catalog.Rules[0] = catalog.Rules[0] with { Level = level, Statement = new CatalogStatement { Kind = "named", Module = "Spec.Filing", Definition = "Spec.Filing.safe" } };
         return catalog;
     }
@@ -449,25 +434,24 @@ public sealed class ReleaseDecisionTests
     [TestMethod]
     public void EvidenceOutsideTheRequiredSetIsIgnoredWithAHint()
     {
-        var doc = ReleaseEvaluator.Evaluate(EvaluatorTests.Catalog("I01"), "p", EvaluatorTests.Expectations(),
-            [EvaluatorTests.Bundle(), EvaluatorTests.Bundle("X9"), Change(e => e with { Rule = "Y1", Profile = "other" })], Decision.DecodeRaw);
+        var doc = Evaluate([Bundle(), Bundle("X9"), Change(e => e with { Rule = "Y1", Profile = "other" })]);
         CollectionAssert.AreEqual(new[] { "Evidence for X9 does not belong to the required set and is ignored." }, doc.Notes);
         Assert.IsEmpty(doc.Problems);
         StringAssert.Contains(Reports.Markdown(doc), "\nNote: Evidence for X9");
-        Assert.AreEqual(1, doc.Results.Count);
+        Assert.HasCount(1, doc.Results);
         AssertProven(doc);
     }
 
     [TestMethod]
     public void UnknownProfileIsATechnicalErrorWithoutResults()
     {
-        var doc = ReleaseEvaluator.Evaluate(EvaluatorTests.Catalog("I01"), "q", EvaluatorTests.Expectations(), [EvaluatorTests.Bundle()], Decision.DecodeRaw);
+        var doc = ReleaseEvaluator.Evaluate(Catalog("I01"), "q", Expectations(), [Bundle()], Decision.DecodeRaw);
         CollectionAssert.AreEqual(new[]
         {
             "SEL4019: Profile 'q' is not defined in the catalog.",
             "SEL4019: The required set for profile 'q' is empty. An empty check is not a release.",
         }, doc.Problems);
-        Assert.AreEqual(0, doc.Results.Count);
+        Assert.IsEmpty(doc.Results);
         Assert.AreEqual(ExitCodes.TechnicalError, doc.ExitCode);
         Assert.IsFalse(doc.Released);
         Assert.AreEqual("q", doc.Profile);
@@ -476,10 +460,10 @@ public sealed class ReleaseDecisionTests
     [TestMethod]
     public void DefinedProfileWithoutRulesIsNotARelease()
     {
-        var catalog = EvaluatorTests.Catalog("I01");
+        var catalog = Catalog("I01");
         catalog.Profiles["q"] = new CatalogProfile { TargetFramework = "net11.0", Configuration = "Release" };
-        var doc = ReleaseEvaluator.Evaluate(catalog, "q", EvaluatorTests.Expectations(), [], Decision.DecodeRaw);
-        Assert.AreEqual(1, doc.Problems.Count);
+        var doc = ReleaseEvaluator.Evaluate(catalog, "q", Expectations(), [], Decision.DecodeRaw);
+        Assert.HasCount(1, doc.Problems);
         Assert.AreEqual(ExitCodes.TechnicalError, doc.ExitCode);
         Assert.IsFalse(doc.Released);
     }
@@ -487,8 +471,8 @@ public sealed class ReleaseDecisionTests
     [TestMethod]
     public void RuleInAnUndefinedProfileIsNeverReleased()
     {
-        var catalog = EvaluatorTests.Catalog("I01") with { Profiles = [] };
-        var doc = Evaluate(EvaluatorTests.Bundle(), catalog: catalog);
+        var catalog = Catalog("I01") with { Profiles = [] };
+        var doc = Evaluate(Bundle(), catalog: catalog);
         Assert.AreEqual(ResultStatus.Proven, doc.Results[0].Status, "The rule itself is proven.");
         Assert.AreEqual(ExitCodes.TechnicalError, doc.ExitCode);
         Assert.IsFalse(doc.Released);
@@ -498,53 +482,53 @@ public sealed class ReleaseDecisionTests
     [TestMethod]
     public void ProfileComparesFrameworkExactlyAndConfigurationWithoutCase()
     {
-        var catalog = EvaluatorTests.Catalog("I01");
+        var catalog = Catalog("I01");
         catalog.Profiles["p"] = catalog.Profiles["p"] with { Configuration = "release" };
-        AssertProven(Evaluate(EvaluatorTests.Bundle(), catalog: catalog));
+        AssertProven(Evaluate(Bundle(), catalog: catalog));
 
         catalog.Profiles["p"] = catalog.Profiles["p"] with { TargetFramework = "NET11.0" };
-        AssertRejected(Evaluate(EvaluatorTests.Bundle(), catalog: catalog), ResultStatus.Error, Codes.ProfileMismatch, "net11.0/Release");
+        Rejected(Evaluate(Bundle(), catalog: catalog), ResultStatus.Error, Codes.ProfileMismatch, "net11.0/Release");
     }
 
     [TestMethod]
     public void UnknownEvidenceSchemaIsRejected()
-        => AssertRejected(Evaluate(Change(e => e with { Schema = "selvage.evidence/1" })), ResultStatus.Error, Codes.ReportInvalid, "Unknown evidence schema 'selvage.evidence/1'.");
+        => Rejected(Evaluate(Change(e => e with { Schema = "selvage.evidence/1" })), ResultStatus.Error, Codes.ReportInvalid, "Unknown evidence schema 'selvage.evidence/1'.");
 
     [TestMethod]
     public void EvidenceForAnotherCatalogVersionIsStale()
-        => AssertRejected(Evaluate(Change(e => e with { CatalogVersion = "2" })), ResultStatus.Error, Codes.EvidenceTampered, "a different catalog state");
+        => Rejected(Evaluate(Change(e => e with { CatalogVersion = "2" })), ResultStatus.Error, Codes.EvidenceTampered, "a different catalog state");
 
     [TestMethod]
     public void EvidenceForAnotherContractVersionIsStale()
-        => AssertRejected(Evaluate(Change(e => e with { ContractVersion = 2 })), ResultStatus.Error, Codes.EvidenceTampered, "contract version and is stale");
+        => Rejected(Evaluate(Change(e => e with { ContractVersion = 2 })), ResultStatus.Error, Codes.EvidenceTampered, "contract version and is stale");
 
     [TestMethod]
     public void OtherStatementKindIsRejected()
-        => AssertRejected(Evaluate(Change(e => e with { StatementKind = "named" })), ResultStatus.Error, Codes.StatementMismatch, "The kind of the required statement differs from the catalog.");
+        => Rejected(Evaluate(Change(e => e with { StatementKind = "named" })), ResultStatus.Error, Codes.StatementMismatch, "The kind of the required statement differs from the catalog.");
 
     [TestMethod]
     [DataRow(EvidenceLevel.CilRefinement)]
     [DataRow(EvidenceLevel.Model)]
     public void NamedStatementCarriesTheProtectedLevel(EvidenceLevel level)
     {
-        var doc = Evaluate(NamedBundle(), EvaluatorTests.Expectations() with { ContractDigests = new Dictionary<string, string>() }, NamedCatalog(level));
+        var doc = Evaluate(NamedBundle(), Expectations() with { ContractDigests = new Dictionary<string, string>() }, NamedCatalog(level));
         AssertProven(doc, level);
         Assert.AreEqual(level, doc.Results[0].RequiredLevel);
     }
 
     [TestMethod]
     public void OtherNamedStatementIsRejected()
-        => AssertRejected(Evaluate(NamedBundle("Spec.Filing.other"), catalog: NamedCatalog(EvidenceLevel.CilRefinement)),
+        => Rejected(Evaluate(NamedBundle("Spec.Filing.other"), catalog: NamedCatalog(EvidenceLevel.CilRefinement)),
             ResultStatus.Error, Codes.StatementMismatch, "The evidence concerns a different named required statement.");
 
     [TestMethod]
     public void OtherProofModuleIsRejected()
-        => AssertRejected(Evaluate(Change(e => e with { ProofModule = "Invoice.Other" })), ResultStatus.Error, Codes.StatementMismatch, "a different proof lemma");
+        => Rejected(Evaluate(Change(e => e with { ProofModule = "Invoice.Other" })), ResultStatus.Error, Codes.StatementMismatch, "a different proof lemma");
 
     [TestMethod]
     public void PipelineErrorKeepsItsOwnCodeAndMessage()
     {
-        var result = AssertRejected(Evaluate(Change(e => e with { Failure = new PipelineFailure(ResultStatus.Error, Codes.TargetNotFound, "The method does not exist.") })),
+        var result = Rejected(Evaluate(Change(e => e with { Failure = new PipelineFailure(ResultStatus.Error, Codes.TargetNotFound, "The method does not exist.") })),
             ResultStatus.Error, Codes.TargetNotFound, "The method does not exist.");
         Assert.AreEqual("p/I01", result.Evidence);
         Assert.IsNull(result.OpenGoals);
@@ -552,103 +536,103 @@ public sealed class ReleaseDecisionTests
 
     [TestMethod]
     public void PipelineUnsupportedIsNotAnError()
-        => AssertRejected(Evaluate(Change(e => e with { Failure = new PipelineFailure(ResultStatus.Unsupported, Codes.UnsupportedExtraction, "Instanzmethode.") })),
+        => Rejected(Evaluate(Change(e => e with { Failure = new PipelineFailure(ResultStatus.Unsupported, Codes.UnsupportedExtraction, "Instanzmethode.") })),
             ResultStatus.Unsupported, Codes.UnsupportedExtraction, "Instanzmethode.");
 
     [TestMethod]
     public void EvidenceWithoutSubjectIsRejected()
-        => AssertRejected(Evaluate(Change(e => e with { Subject = null })), ResultStatus.Error, Codes.SubjectMismatch, "names no identity of the checked artifact");
+        => Rejected(Evaluate(Change(e => e with { Subject = null })), ResultStatus.Error, Codes.SubjectMismatch, "names no identity of the checked artifact");
 
     [TestMethod]
     public void OtherAssemblyNameIsRejected()
-        => AssertRejected(Evaluate(Change(e => e with { Subject = e.Subject! with { AssemblyName = "Invoice.Copy" } })),
+        => Rejected(Evaluate(Change(e => e with { Subject = e.Subject! with { AssemblyName = "Invoice.Copy" } })),
             ResultStatus.Error, Codes.SubjectMismatch, "a different method than the one fixed in the catalog");
 
     [TestMethod]
     public void MissingDeliveryDigestIsRejected()
-        => AssertRejected(Evaluate(EvaluatorTests.Bundle(), EvaluatorTests.Expectations() with { DeliveredAssemblies = new Dictionary<string, string>() }),
+        => Rejected(Evaluate(Bundle(), Expectations() with { DeliveredAssemblies = new Dictionary<string, string>() }),
             ResultStatus.Error, Codes.SubjectMismatch, "There is no delivery digest for the assembly Invoice.");
 
     [TestMethod]
     public void BoundReferencesMustBePresentAndUnchanged()
     {
         var digest = new string('f', 64);
-        var expectations = EvaluatorTests.Expectations() with { References = new Dictionary<string, string> { ["Selvage.Contracts.dll"] = digest } };
-        AssertRejected(Evaluate(EvaluatorTests.Bundle(), expectations), ResultStatus.Error, Codes.SubjectMismatch, "The digest of the bound reference Selvage.Contracts.dll is missing from the evidence.");
+        var expectations = Expectations() with { References = new Dictionary<string, string> { ["Selvage.Contracts.dll"] = digest } };
+        Rejected(Evaluate(Bundle(), expectations), ResultStatus.Error, Codes.SubjectMismatch, "The digest of the bound reference Selvage.Contracts.dll is missing from the evidence.");
 
         EvidenceBundle With(string bound) => Change(e => e with
         {
             Subject = e.Subject! with { References = new SortedDictionary<string, string>(StringComparer.Ordinal) { ["Selvage.Contracts.dll"] = bound } },
         });
-        AssertRejected(Evaluate(With(new string('0', 64)), expectations), ResultStatus.Error, Codes.SubjectMismatch, "The bound reference Selvage.Contracts.dll was swapped.");
+        Rejected(Evaluate(With(new string('0', 64)), expectations), ResultStatus.Error, Codes.SubjectMismatch, "The bound reference Selvage.Contracts.dll was swapped.");
         AssertProven(Evaluate(With(digest), expectations));
     }
 
     [TestMethod]
     public void EvidenceWithoutToolIdentityIsRejected()
-        => AssertRejected(Evaluate(Change(e => e with { Tool = null })), ResultStatus.Error, Codes.ToolchainMismatch, "The evidence names no toolchain state.");
+        => Rejected(Evaluate(Change(e => e with { Tool = null })), ResultStatus.Error, Codes.ToolchainMismatch, "The evidence names no toolchain state.");
 
     [TestMethod]
     public void ProofTreeIsOnlyComparedWhenExpected()
-        => AssertProven(Evaluate(Change(e => e with { ProofTreeSha256 = new string('e', 64) }), EvaluatorTests.Expectations() with { ProofTreeSha256 = null }));
+        => AssertProven(Evaluate(Change(e => e with { ProofTreeSha256 = new string('e', 64) }), Expectations() with { ProofTreeSha256 = null }));
 
     [TestMethod]
     public void HandwrittenProofFilesAreCounted()
-        => AssertRejected(Evaluate(Change(e => e with { ApplicationProofFiles = 3 })), ResultStatus.Error, Codes.ProofPolicy, "The proof directory contains 3 application-specific Lean files.");
+        => Rejected(Evaluate(Change(e => e with { ApplicationProofFiles = 3 })), ResultStatus.Error, Codes.ProofPolicy, "The proof directory contains 3 application-specific Lean files.");
 
     [TestMethod]
     public void BoundarySearchCounterexampleRefutesWithoutExpectedValue()
     {
         var counterexample = new Counterexample { Args = ["0", "1"], Actual = "-1", Source = "boundary-search" };
         var doc = Evaluate(Change(e => e with { Observations = e.Observations! with { Counterexample = counterexample } }));
-        var result = AssertRejected(doc, ResultStatus.Refuted, Codes.Refuted, "Input (0, 1): expected the postcondition, the DLL returns -1.");
+        var result = Rejected(doc, ResultStatus.Refuted, Codes.Refuted, "Input (0, 1): expected the postcondition, the DLL returns -1.");
         Assert.AreSame(counterexample, result.Counterexample);
         Assert.AreEqual(ExitCodes.Refuted, doc.ExitCode);
     }
 
     [TestMethod]
     public void CatalogExampleCounterexampleNamesTheExpectedValue()
-        => AssertRejected(Evaluate(Change(e => e with
+        => Rejected(Evaluate(Change(e => e with
         {
             Observations = new Observations { Counterexample = new Counterexample { Args = ["100", "30"], Expected = "70", Actual = "throw System.OverflowException", Source = "catalog-example" } },
         })), ResultStatus.Refuted, Codes.ExampleViolated, "Input (100, 30): expected value 70, the DLL throws System.OverflowException.");
 
     [TestMethod]
     public void MissingReportDigestIsRejected()
-        => AssertRejected(Evaluate(Change(e => e with { RawReportSha256 = null })), ResultStatus.Error, Codes.MissingResult, "The verifier's original report is missing.");
+        => Rejected(Evaluate(Change(e => e with { RawReportSha256 = null })), ResultStatus.Error, Codes.MissingResult, "The verifier's original report is missing.");
 
     [TestMethod]
     public void DecoderWithoutResultIsAnInvalidReport()
-        => AssertRejected(Evaluate(EvaluatorTests.Bundle(), decode: _ => null), ResultStatus.Error, Codes.ReportInvalid, "Invalid report format from the verifier.");
+        => Rejected(Evaluate(Bundle(), decode: _ => null), ResultStatus.Error, Codes.ReportInvalid, "Invalid report format from the verifier.");
 
     [TestMethod]
     public void DecoderFailureIsAnInvalidReportWithItsCause()
     {
-        AssertRejected(Evaluate(EvaluatorTests.Bundle(), decode: _ => throw new KeyNotFoundException("theorem")), ResultStatus.Error, Codes.ReportInvalid, "Invalid report format: theorem");
-        AssertRejected(Evaluate(EvaluatorTests.Bundle(), decode: _ => throw new InvalidOperationException("not text")), ResultStatus.Error, Codes.ReportInvalid, "Invalid report format: not text");
-        AssertRejected(Evaluate(EvaluatorTests.Bundle(), decode: _ => throw new System.Text.Json.JsonException("not JSON")), ResultStatus.Error, Codes.ReportInvalid, "Invalid report format: not JSON");
+        Rejected(Evaluate(Bundle(), decode: _ => throw new KeyNotFoundException("theorem")), ResultStatus.Error, Codes.ReportInvalid, "Invalid report format: theorem");
+        Rejected(Evaluate(Bundle(), decode: _ => throw new InvalidOperationException("not text")), ResultStatus.Error, Codes.ReportInvalid, "Invalid report format: not text");
+        Rejected(Evaluate(Bundle(), decode: _ => throw new System.Text.Json.JsonException("not JSON")), ResultStatus.Error, Codes.ReportInvalid, "Invalid report format: not JSON");
     }
 
     [TestMethod]
     public void UnexpectedDecoderExceptionPropagates()
-        => Assert.ThrowsExactly<NotSupportedException>(() => Evaluate(EvaluatorTests.Bundle(), decode: _ => throw new NotSupportedException()));
+        => Assert.ThrowsExactly<NotSupportedException>(() => Evaluate(Bundle(), decode: _ => throw new NotSupportedException()));
 
     [TestMethod]
     public void EachNormalizedFieldMustMatchTheRawReport()
     {
         const string reason = "Normalized fields and original report do not match.";
-        AssertRejected(Evaluate(Change(e => e with { Verifier = e.Verifier! with { Theorem = "SelvageGenerated.I02.required" } })), ResultStatus.Error, Codes.EvidenceTampered, reason);
-        AssertRejected(Evaluate(Change(e => e with { Verifier = e.Verifier! with { Axioms = ["propext"] } })), ResultStatus.Error, Codes.EvidenceTampered, reason);
-        AssertRejected(Evaluate(Change(e => e with { Verifier = e.Verifier! with { ProofSha256 = new string('0', 64) } })), ResultStatus.Error, Codes.EvidenceTampered, reason);
-        AssertRejected(Evaluate(Change(e => e with { Verifier = e.Verifier! with { Verified = false } })), ResultStatus.Error, Codes.EvidenceTampered, reason);
+        Rejected(Evaluate(Change(e => e with { Verifier = e.Verifier! with { Theorem = "SelvageGenerated.I02.required" } })), ResultStatus.Error, Codes.EvidenceTampered, reason);
+        Rejected(Evaluate(Change(e => e with { Verifier = e.Verifier! with { Axioms = ["propext"] } })), ResultStatus.Error, Codes.EvidenceTampered, reason);
+        Rejected(Evaluate(Change(e => e with { Verifier = e.Verifier! with { ProofSha256 = new string('0', 64) } })), ResultStatus.Error, Codes.EvidenceTampered, reason);
+        Rejected(Evaluate(Change(e => e with { Verifier = e.Verifier! with { Verified = false } })), ResultStatus.Error, Codes.EvidenceTampered, reason);
     }
 
     [TestMethod]
     public void OpenProofNamesTheClausesThatAreNotShown()
     {
         var place = new SourcePlace(Path.Combine("src", "Prices.cs"), 12, 9, "(long r) => r >= 0L");
-        RuleResult Open(OpenParts parts, int inDomain) => AssertRejected(Evaluate(Change(e => e with { Open = parts, Observations = e.Observations! with { InDomain = inDomain } },
-            EvaluatorTests.Raw(failureKind: "elaboration-error"))), ResultStatus.Unknown, Codes.ProofOpen, "Proof open: not shown is ");
+        RuleResult Open(OpenParts parts, int inDomain) => Rejected(Evaluate(Change(e => e with { Open = parts, Observations = e.Observations! with { InDomain = inDomain } },
+            Raw(failureKind: "elaboration-error"))), ResultStatus.Unknown, Codes.ProofOpen, "Proof open: not shown is ");
 
         var clause = Open(new OpenParts(false, [new OpenClause(place, null)]), 4);
         Assert.AreEqual($"Proof open: not shown is (long r) => r >= 0L in {place.File}(12,9). None of the 4 inputs tried violates the rule, which proves nothing.", clause.Reason);
@@ -690,7 +674,7 @@ public sealed class ReleaseDecisionTests
     public void OpenLoopNamesItsFirstOpenConditionAndTheClause(LoopPart part, bool clause, string text)
     {
         var open = new OpenLoop(new SourcePlace("Fees.cs", 22, 9, "while (i < n)"), part, clause ? new SourcePlace("Fees.cs", 24, 30, "i >= 1") : null);
-        RuleResult Open(OpenParts parts) => AssertRejected(Evaluate(Change(e => e with { Open = parts, Observations = null }, EvaluatorTests.Raw(failureKind: "elaboration-error"))), ResultStatus.Unknown, Codes.ProofOpen, "Proof open: not shown is ");
+        RuleResult Open(OpenParts parts) => Rejected(Evaluate(Change(e => e with { Open = parts, Observations = null }, Raw(failureKind: "elaboration-error"))), ResultStatus.Unknown, Codes.ProofOpen, "Proof open: not shown is ");
 
         var one = Open(new OpenParts(true, []) { Loops = true, OpenLoops = [open] });
         Assert.AreEqual($"Proof open: not shown is {text}.", one.Reason);
@@ -709,7 +693,7 @@ public sealed class ReleaseDecisionTests
     public void ClauseThatDoesNotFollowFromALoopSaysWhatTheProofKnowsThere()
     {
         var clause = new OpenClause(new SourcePlace("Fees.cs", 12, 9, "(int r) => r == n"), null);
-        RuleResult Open(bool loops) => AssertRejected(Evaluate(Change(e => e with { Open = new OpenParts(false, [clause]) { Loops = loops }, Observations = null }, EvaluatorTests.Raw(failureKind: "elaboration-error"))),
+        RuleResult Open(bool loops) => Rejected(Evaluate(Change(e => e with { Open = new OpenParts(false, [clause]) { Loops = loops }, Observations = null }, Raw(failureKind: "elaboration-error"))),
             ResultStatus.Unknown, Codes.ProofOpen, "Proof open: not shown is ");
         Assert.AreEqual("Proof open: not shown is (int r) => r == n in Fees.cs(12,9) from what Spec.Invariant says where the loop ends.", Open(true).Reason);
         Assert.AreEqual("Proof open: not shown is (int r) => r == n in Fees.cs(12,9).", Open(false).Reason);
@@ -718,18 +702,14 @@ public sealed class ReleaseDecisionTests
     // issue 215
     [TestMethod]
     public void EvidenceOfThePreviousSchemaIsNotRead()
-        => AssertRejected(Evaluate(Change(e => e with { Schema = "selvage.evidence/7" })), ResultStatus.Error, Codes.ReportInvalid, "Unknown evidence schema");
+        => Rejected(Evaluate(Change(e => e with { Schema = "selvage.evidence/7" })), ResultStatus.Error, Codes.ReportInvalid, "Unknown evidence schema");
 
     // issue 203
     [TestMethod]
     public void ProofWithoutAnEndNamesTheClausesThatWereNotDecidedEither()
     {
         var place = new SourcePlace("/src/Rules.cs", 14, 9, "(int r) => r >= 0");
-        RuleResult Late(OpenParts? parts) => AssertRejected(Evaluate(EvaluatorTests.Bundle(change: e => e with
-        {
-            Verifier = null, RawReport = null, RawReportSha256 = null, Open = parts,
-            Failure = new PipelineFailure(ResultStatus.Unknown, Codes.Timeout, "The proof did not end within 50 s."),
-        }) with { RawReportText = null }), ResultStatus.Unknown, Codes.Timeout, "The proof did not end within 50 s.");
+        RuleResult Late(OpenParts? parts) => Rejected(Evaluate(WithoutReport(new PipelineFailure(ResultStatus.Unknown, Codes.Timeout, "The proof did not end within 50 s."), e => e with { Open = parts })), ResultStatus.Unknown, Codes.Timeout, "The proof did not end within 50 s.");
 
         var clause = Late(new OpenParts(false, [new OpenClause(place, null)]));
         Assert.AreEqual("The proof did not end within 50 s. Not decided in the time left: (int r) => r >= 0 in /src/Rules.cs(14,9).", clause.Reason);
@@ -748,7 +728,7 @@ public sealed class ReleaseDecisionTests
     [TestMethod]
     public void OutputOfTheProverIsNotPartOfTheMessageAboutAnOpenProof()
     {
-        var result = AssertRejected(Evaluate(EvaluatorTests.Bundle(raw: FailedRaw("omega could not prove the goal"))), ResultStatus.Unknown, Codes.ProofOpen, "Proof open: ");
+        var result = Rejected(Evaluate(Bundle(raw: FailedRaw("omega could not prove the goal"))), ResultStatus.Unknown, Codes.ProofOpen, "Proof open: ");
         Assert.DoesNotContain("omega", result.Reason);
     }
 
@@ -763,7 +743,7 @@ public sealed class ReleaseDecisionTests
         RuleResult Failed(string message)
         {
             var facts = new VerifierFacts { Verified = false, Stage = "lean", Theorem = "SelvageGenerated.I01.required", FailureKind = "tool-error", FailureMessage = message };
-            return AssertRejected(Evaluate(Change(e => e with { Verifier = facts }), decode: _ => facts), ResultStatus.Error, Codes.ToolFailure, "Verifier reports tool-error");
+            return Rejected(Evaluate(Change(e => e with { Verifier = facts }), decode: _ => facts), ResultStatus.Error, Codes.ToolFailure, "Verifier reports tool-error");
         }
 
         StringAssert.EndsWith(Failed("\n  " + new string('x', 300) + "\nsecond line").Reason, ": " + new string('x', 240) + "...");
@@ -772,7 +752,7 @@ public sealed class ReleaseDecisionTests
 
     [TestMethod]
     public void ErrorCodeWithoutAMessageOfLeanIsAToolFailure()
-        => AssertRejected(Evaluate(EvaluatorTests.Bundle(raw: EvaluatorTests.Raw(failureKind: "tool-error"))),
+        => Rejected(Evaluate(Bundle(raw: Raw(failureKind: "tool-error"))),
             ResultStatus.Error, Codes.ToolFailure, "Verifier reports tool-error in stage lean: Lean exited with code 1 without an error message.");
 
     /// <summary>What the run writes when Lean ended without a verdict: the report is there, its decoding is not.</summary>
@@ -780,11 +760,11 @@ public sealed class ReleaseDecisionTests
     public void FailureOfLeanIsRepeatedFromTheEvidence()
     {
         const string message = "Lean exited with code 134: deep recursion was detected";
-        var bundle = EvaluatorTests.Bundle(raw: EvaluatorTests.Raw(failureKind: "tool-error"),
+        var bundle = Bundle(raw: Raw(failureKind: "tool-error"),
             change: e => e with { Verifier = null, Failure = new PipelineFailure(ResultStatus.Error, Codes.ToolFailure, message) });
         Assert.IsNotNull(bundle.RawReportText);
         Assert.IsNotNull(bundle.Evidence.RawReportSha256);
-        Assert.AreEqual(message, AssertRejected(Evaluate(bundle), ResultStatus.Error, Codes.ToolFailure, message).Reason);
+        Assert.AreEqual(message, Rejected(Evaluate(bundle), ResultStatus.Error, Codes.ToolFailure, message).Reason);
     }
 
     [TestMethod]
@@ -792,54 +772,54 @@ public sealed class ReleaseDecisionTests
     {
         // The decoder always names a kind; a report without one is still never read as anything but a failure.
         var facts = new VerifierFacts { Verified = false, Stage = "lean", Theorem = "SelvageGenerated.I01.required" };
-        AssertRejected(Evaluate(Change(e => e with { Verifier = facts }), decode: _ => facts), ResultStatus.Error, Codes.ToolFailure, "Verifier reports an error in stage lean: no message");
+        Rejected(Evaluate(Change(e => e with { Verifier = facts }), decode: _ => facts), ResultStatus.Error, Codes.ToolFailure, "Verifier reports an error in stage lean: no message");
     }
 
     [TestMethod]
     public void EvidenceWithoutHullDigestIsRejected()
-        => AssertRejected(Evaluate(Change(e => e with { HullSha256 = null })), ResultStatus.Error, Codes.StatementMismatch, "The proof file checked is not the one");
+        => Rejected(Evaluate(Change(e => e with { HullSha256 = null })), ResultStatus.Error, Codes.StatementMismatch, "The proof file checked is not the one");
 
     [TestMethod]
     public void ReportAboutAnotherProofFileIsRejected()
-        => AssertRejected(Evaluate(EvaluatorTests.Bundle(raw: EvaluatorTests.Raw(sha: new string('c', 64)))),
+        => Rejected(Evaluate(Bundle(raw: Raw(sha: new string('c', 64)))),
             ResultStatus.Error, Codes.StatementMismatch, "The report of the verifier is about another proof file");
 
     [TestMethod]
     public void ForbiddenAxiomsAreListed()
-        => AssertRejected(Evaluate(EvaluatorTests.Bundle(raw: EvaluatorTests.Raw(axioms: "sorryAx, propext, Lean.ofReduceBool"))),
+        => Rejected(Evaluate(Bundle(raw: Raw(axioms: "sorryAx, propext, Lean.ofReduceBool"))),
             ResultStatus.Error, Codes.AxiomNotAllowed, "Axioms not allowed: Lean.ofReduceBool, sorryAx");
 
     [TestMethod]
     public void AutomatedRuleWithoutExamplesNeedsAnInputInsideThePrecondition()
     {
-        var catalog = EvaluatorTests.Catalog("I01");
+        var catalog = Catalog("I01");
         catalog.Rules[0] = catalog.Rules[0] with { Examples = [], Proof = catalog.Rules[0].Proof with { Kind = ProofKind.Automated } };
         var proven = Evaluate(Change(e => e with { Observations = new Observations { CandidatesTried = 50, InDomain = 1 } }), catalog: catalog);
         AssertProven(proven);
         Assert.AreEqual("Automated", proven.Results[0].ProofKind);
-        AssertRejected(Evaluate(Change(e => e with { Observations = new Observations { CandidatesTried = 50, InDomain = 0, ExamplesConfirmed = 1 } }), catalog: catalog),
+        Rejected(Evaluate(Change(e => e with { Observations = new Observations { CandidatesTried = 50, InDomain = 0, ExamplesConfirmed = 1 } }), catalog: catalog),
             ResultStatus.Error, Codes.EmptyDomain, "satisfies the precondition");
-        AssertRejected(Evaluate(Change(e => e with { Observations = null }), catalog: catalog), ResultStatus.Error, Codes.EmptyDomain, "satisfies the precondition");
+        Rejected(Evaluate(Change(e => e with { Observations = null }), catalog: catalog), ResultStatus.Error, Codes.EmptyDomain, "satisfies the precondition");
     }
 
     [TestMethod]
     public void AutomatedRuleWithExamplesNeedsAConfirmedExample()
     {
-        var catalog = EvaluatorTests.Catalog("I01");
+        var catalog = Catalog("I01");
         catalog.Rules[0] = catalog.Rules[0] with { Proof = catalog.Rules[0].Proof with { Kind = ProofKind.Automated } };
-        AssertRejected(Evaluate(Change(e => e with { Observations = new Observations { CandidatesTried = 50, InDomain = 9 } }), catalog: catalog),
+        Rejected(Evaluate(Change(e => e with { Observations = new Observations { CandidatesTried = 50, InDomain = 9 } }), catalog: catalog),
             ResultStatus.Error, Codes.EmptyDomain, "No admissible input was confirmed.");
-        AssertProven(Evaluate(EvaluatorTests.Bundle(), catalog: catalog));
+        AssertProven(Evaluate(Bundle(), catalog: catalog));
     }
 
     [TestMethod]
     public void ManualRuleWithoutObservationsIsNotProven()
-        => AssertRejected(Evaluate(Change(e => e with { Observations = null })), ResultStatus.Error, Codes.EmptyDomain, "No admissible input was confirmed.");
+        => Rejected(Evaluate(Change(e => e with { Observations = null })), ResultStatus.Error, Codes.EmptyDomain, "No admissible input was confirmed.");
 
     [TestMethod]
     public void RejectedResultKeepsIdentityOfTheEvidence()
     {
-        var result = AssertRejected(Evaluate(Change(e => e with { ApplicationProofFiles = 1, Run = "r7", DurationMs = 42, Strategy = "program", StrategySha256 = "s", ProofSource = "SelvageGenerated", FreshProof = true })),
+        var result = Rejected(Evaluate(Change(e => e with { ApplicationProofFiles = 1, Run = "r7", DurationMs = 42, Strategy = "program", StrategySha256 = "s", ProofSource = "SelvageGenerated", FreshProof = true })),
             ResultStatus.Error, Codes.ProofPolicy, "handwritten proofs are not allowed");
         Assert.AreEqual("Rule I01", result.Title);
         Assert.AreEqual("Manual", result.ProofKind);
@@ -857,8 +837,8 @@ public sealed class ReleaseDecisionTests
     [TestMethod]
     public void MissingResultCarriesNoEvidenceFields()
     {
-        var doc = ReleaseEvaluator.Evaluate(EvaluatorTests.Catalog("I01"), "p", EvaluatorTests.Expectations(), [], Decision.DecodeRaw);
-        var result = AssertRejected(doc, ResultStatus.Error, Codes.MissingResult, "There is no result for this required rule.");
+        var doc = Evaluate([]);
+        var result = Rejected(doc, ResultStatus.Error, Codes.MissingResult, "There is no result for this required rule.");
         Assert.IsNull(result.Subject);
         Assert.IsNull(result.Tool);
         Assert.IsNull(result.Evidence);
@@ -1052,7 +1032,7 @@ public sealed class ReportFormatTests
     [TestMethod]
     public void MarkdownOfAProvenRuleListsSubjectTheoremAxiomsAndTools()
     {
-        var bundle = EvaluatorTests.Bundle().Evidence;
+        var bundle = Bundle().Evidence;
         var proven = Result("I01", ResultStatus.Proven, "SEL0000", EvidenceLevel.Cil) with
         {
             Title = "Out|standing\nsecond line",
@@ -1083,11 +1063,9 @@ public sealed class ReportFormatTests
     [DataRow(true, "the optimised form", "on the optimised form.", "net11.0/Release, the optimised form of the build and not the DLL in its output directory")]
     public void MessagesNameTheOptimisedForm(bool optimised, string subject, string where, string assembly)
     {
-        var expectations = EvaluatorTests.Expectations() with { OptimisedForms = optimised ? new HashSet<string> { "Invoice" } : new HashSet<string> { "Other" } };
-        var proven = ReleaseEvaluator.Evaluate(EvaluatorTests.Catalog("I01"), "p", expectations, [EvaluatorTests.Bundle()], Decision.DecodeRaw);
-        var bundle = EvaluatorTests.Bundle();
-        var refuted = ReleaseEvaluator.Evaluate(EvaluatorTests.Catalog("I01"), "p", expectations,
-            [bundle with { Evidence = bundle.Evidence with { Observations = new Observations { Counterexample = new Counterexample { Args = ["0", "1"], Actual = "-1", Source = "boundary-search" } } } }], Decision.DecodeRaw);
+        var expectations = Expectations() with { OptimisedForms = optimised ? new HashSet<string> { "Invoice" } : new HashSet<string> { "Other" } };
+        var proven = Evaluate(Bundle(), expectations);
+        var refuted = Evaluate(Bundle(change: e => e with { Observations = new Observations { Counterexample = new Counterexample { Args = ["0", "1"], Actual = "-1", Source = "boundary-search" } } }), expectations);
 
         Assert.AreEqual(ResultStatus.Proven, proven.Results.Single().Status, proven.Results.Single().Reason);
         StringAssert.Contains(Reports.Markdown(proven), $", {assembly}\n");
@@ -1128,12 +1106,12 @@ public sealed class ReportFormatTests
     {
         var doc = Document(
             Result("I01", ResultStatus.Proven, "SEL0000", EvidenceLevel.Cil),
-            Result("I02", ResultStatus.Refuted, Codes.Refuted) with { SourceFile = "Amounts.cs", SourceLine = 16 },
-            Result("I03", ResultStatus.Unsupported, Codes.UnsupportedExtraction) with { SourceFile = "Amounts.cs" },
+            Result("I02", ResultStatus.Refuted, Codes.Refuted),
+            Result("I03", ResultStatus.Unsupported, Codes.UnsupportedExtraction),
             Result("I04", ResultStatus.Error, Codes.MissingResult),
             Result("I05", ResultStatus.Refuted, Codes.Refuted),
             Result("I06", ResultStatus.Unknown, Codes.ProofOpen));
-        var sarif = Reports.Sarif(doc, "9.9.9");
+        var sarif = Reports.Sarif(doc, "9.9.9", where: r => r.Rule == "I02" ? new SourcePlace("Amounts.cs", 16, 9, "") : null);
         Assert.IsFalse(sarif.Contains('\r'));
         using var parsed = System.Text.Json.JsonDocument.Parse(sarif);
         Assert.AreEqual("2.1.0", parsed.RootElement.GetProperty("version").GetString());
@@ -1153,9 +1131,80 @@ public sealed class ReportFormatTests
         var located = results[0].GetProperty("locations")[0].GetProperty("physicalLocation");
         Assert.AreEqual("Amounts.cs", located.GetProperty("artifactLocation").GetProperty("uri").GetString());
         Assert.AreEqual(16, located.GetProperty("region").GetProperty("startLine").GetInt32());
-        Assert.AreEqual(1, results[1].GetProperty("locations")[0].GetProperty("physicalLocation").GetProperty("region").GetProperty("startLine").GetInt32(),
-            "Without a line the result points to the start of the file.");
-        Assert.IsFalse(results[2].TryGetProperty("locations", out _));
+        Assert.AreEqual(9, located.GetProperty("region").GetProperty("startColumn").GetInt32());
+        Assert.IsFalse(results[1].TryGetProperty("locations", out _), "Nobody knows the place.");
+    }
+
+    /// <summary>The evaluator gives a refuted rule no place, and an open one only the name of the file. Both reports name the place that the message of the build has (issue 475).</summary>
+    // issue 475
+    [TestMethod]
+    [DataRow("/home/a/Price List/C#/100%/%20/My Prices.cs", "file:///home/a/Price%20List/C%23/100%25/%2520/My%20Prices.cs")]
+    [DataRow(@"C:\Price List\C#\100%\My Prices.cs", "file:///C:/Price%20List/C%23/100%25/My%20Prices.cs")]
+    [DataRow(@"\\server\Price List\A.cs", "file://server/Price%20List/A.cs")]
+    [DataRow("Price List/A:B.cs", "Price%20List/A%3AB.cs")]
+    public void ReportsNameThePlaceOfARefutedAndOfAnOpenRule(string file, string uri)
+    {
+        var refuted = Bundle("I01");
+        var document = ReleaseEvaluator.Evaluate(Catalog("I01", "I02", "I03"), "p", Expectations(ids: ["I01", "I02", "I03"]),
+            [refuted with { Evidence = refuted.Evidence with { Observations = new Observations { Counterexample = new Counterexample { Args = ["0"], Actual = "-1", Source = "boundary-search" } } } },
+                Bundle("I02", Raw("I02", failureKind: "unsolved-goal")), Bundle("I03")], Decision.DecodeRaw);
+        CollectionAssert.AreEqual(new[] { ResultStatus.Refuted, ResultStatus.Unknown, ResultStatus.Proven }, document.Results.Select(r => r.Status).ToArray());
+        SourcePlace? Where(RuleResult r) => new(file, r.Rule == "I01" ? 1234 : 7, 3, "");
+
+        var places = System.Text.Json.Nodes.JsonNode.Parse(Reports.Sarif(document, "1", null, Where))!["runs"]![0]!["results"]!.AsArray().Select(r => r!["locations"]!.AsArray().Single()!["physicalLocation"]!).ToList();
+        CollectionAssert.AreEqual(new[] { (uri, 1234, 3), (uri, 7, 3) },
+            places.Select(p => ((string)p["artifactLocation"]!["uri"]!, (int)p["region"]!["startLine"]!, (int)p["region"]!["startColumn"]!)).ToArray());
+        Assert.IsTrue(Uri.IsWellFormedUriString(uri, UriKind.RelativeOrAbsolute));
+
+        var markdown = Reports.Markdown(document, Where);
+        StringAssert.Contains(markdown, $"- Location: `{file}:1234:3`\n");
+        Assert.AreEqual(2, markdown.Split("- Location: ").Length - 1, "A proven rule needs none.");
+    }
+
+    /// <summary>A name, a value, a cause and a note come from the code. Each code span holds the whole text, and nothing else is markup (issue 475).</summary>
+    // issue 475
+    [TestMethod]
+    public void TextFromTheCodeIsNoMarkupInTheReport()
+    {
+        const string signature = "System.Int32 Amounts::OrZero(System.Nullable`1<System.Int32>)";
+        var rule = Result("I_1", ResultStatus.Refuted, Codes.Refuted) with
+        {
+            Title = "Of<Foo>(a|b)\u001b[2J",
+            Reason = "Cause <b>*x*</b>\r\n# y ``z`` \\|",
+            Subject = Bundle().Evidence!.Subject! with { Signature = signature },
+            Counterexample = new Counterexample { Args = ["\"a`b``c\"", "\"x\ny\""], Actual = "\"hello world\"", Expected = "", Source = "boundary-search" },
+        };
+        var other = Result("I02", ResultStatus.Refuted, Codes.Refuted) with { Counterexample = new Counterexample { Args = ["1"], Actual = "10, afterwards this._total = 1", Expected = " a ", Source = "s" } };
+        var document = Document(rule, other);
+        document.Notes.Add("See <Foo> and [x](y)\nz");
+        document.Problems.Add("SEL4002: ~~a~~ &amp; `b`");
+        var text = Reports.Markdown(document);
+
+        StringAssert.Contains(text, @"| I\_1 | Of\<Foo\>(a\|b) \[2J | Refuted | none | SEL2001 | Cause \<b\>\*x\*\</b\> # y \`\`z\`\` \\\| |" + "\n");
+        StringAssert.Contains(text, @"Note: See \<Foo\> and \[x\](y) z" + "\n");
+        StringAssert.Contains(text, @"**Error:** SEL4002: \~\~a\~\~ \&amp; \`b\`" + "\n");
+        StringAssert.Contains(text, $"- Method: `` {signature} ``\n");
+        StringAssert.Contains(text, "- Counterexample: input ``` (\"a`b``c\", \"x y\") ```, the DLL returns `\"hello world\"`, expected `  ` (source: boundary-search)\n");
+        StringAssert.Contains(text, "- Counterexample: input `(1)`, the DLL returns `10, afterwards this._total = 1`, expected `  a  ` (source: s)\n");
+        Assert.DoesNotContain("\u001b", text);
+    }
+
+    // issue 475
+    [TestMethod]
+    public void HintCounterexampleAndNextStepAreInTheConsoleInTheAnswerAndInTheReport()
+    {
+        var rule = Result("I01", ResultStatus.Refuted, Codes.Refuted) with
+        {
+            Hints = [new Hint("SEL2002", new SourcePlace("Amounts.cs", 1234, 5, "a == b"), "a is never negative")],
+            Counterexample = new Counterexample { Args = ["100", "30"], Expected = "70", Actual = "throw System.OverflowException", Source = "catalog-example" },
+        };
+        foreach (var text in new[] { Reports.Console(Document(rule)), Reports.One(rule), Reports.Markdown(Document(rule)) })
+        {
+            StringAssert.Contains(text, "Hint SEL2002: Amounts.cs:1234: a is never negative\n");
+            StringAssert.Contains(text, "(100, 30)");
+            StringAssert.Contains(text, "System.OverflowException");
+            StringAssert.Contains(text, "Next step: Correct the implementation or the contract;");
+        }
     }
 
     [TestMethod]

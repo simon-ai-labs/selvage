@@ -39,6 +39,75 @@ public sealed class FloatingContractTests
         Assert.AreEqual(width, target.Returns);
     }
 
+    /// <summary>With the options of the product: without the one for floating point <c>0.5 &lt; q</c> is refused earlier.</summary>
+    private static ImmutableArray<Diagnostic> Refusals(string method, out BindingResult result)
+    {
+        result = ContractBinder.Bind(TestSources.Compile("using Selvage;\npublic static class C\n{\n    " + method + "\n}\n"), floatingPoint: true);
+        return [.. result.Diagnostics];
+    }
+
+    // issue 469
+    /// <summary>C# converts both sides to <c>double?</c>, <c>float?</c> or <c>decimal?</c>, and a contract has none of them.</summary>
+    [TestMethod]
+    [DataRow("bool Q(int? q)", "Spec.Ensures((bool r) => r == (q > 0.5))", "SEL1006", "q", 1, "implicit conversion from int? to double? ")]
+    [DataRow("bool Q(int? q)", "Spec.Ensures((bool r) => r == (0.5 < q))", "SEL1006", "0.5", 0, "implicit conversion from double to double? ")]
+    [DataRow("bool Q(int? q)", "Spec.Ensures((bool r) => r == (q == 2.5f))", "SEL1006", "q", 1, "implicit conversion from int? to float? ")]
+    [DataRow("bool Q(int? q)", "Spec.Ensures((bool r) => r == (q > 0.5m))", "SEL1006", "q", 1, "implicit conversion from int? to decimal? ")]
+    [DataRow("bool Q(int? q, double d)", "Spec.Ensures((bool r) => r == (q > d))", "SEL1006", "q", 1, "implicit conversion from int? to double? ")]
+    [DataRow("bool Q(long? q, double d)", "Spec.Ensures((bool r) => r == (q > d))", "SEL1006", "q", 1, "implicit conversion from long? to double? ")]
+    [DataRow("bool Q(byte? q, double d)", "Spec.Ensures((bool r) => r == (q > d))", "SEL1006", "q", 1, "implicit conversion from byte? to double? ")]
+    [DataRow("int? Q(int q)", "Spec.Ensures((int? r) => r == 2.5)", "SEL1006", "r", 3, "implicit conversion from int? to double? ")]
+    [DataRow("bool Q(int? q)", "Spec.Requires(q < 0.5); Spec.Ensures((bool r) => r)", "SEL1006", "q", 2, "implicit conversion from int? to double? ")]
+    [DataRow("bool Q(int? q)", "Spec.Ensures((bool r) => r == (q + 0.5 > 1))", "SEL1001", "q + 0.5", 0, "'q + 0.5 of type double?' is outside")]
+    [DataRow("bool Q(int? q)", "Spec.Ensures((bool r) => r == (-(q + 0.5m) > 1))", "SEL1001", "-(q + 0.5m)", 0, " of type decimal?' is outside")]
+    [DataRow("bool Q(int? q)", "Spec.Ensures((bool r) => r == ((q > 1 ? q : 0.5) > 1))", "SEL1001", "q > 1 ? q : 0.5", 0, " of type double?' is outside", DisplayName = "no message about a conversion from double? to double?")]
+    public void ANullableBesideADoubleOrADecimalIsRefusedAtItsPlace(string head, string clauses, string code, string place, int occurrence, string says)
+    {
+        var diagnostics = Refusals("[Verify] public static " + head + " { " + clauses + "; return default; }", out _);
+        Assert.HasCount(1, diagnostics, TestSources.Show(diagnostics));
+        TestSources.AssertAt(TestSources.Single(diagnostics, code), place, occurrence);
+        StringAssert.Contains(diagnostics[0].GetMessage(System.Globalization.CultureInfo.InvariantCulture), says);
+    }
+
+    // issue 469
+    [TestMethod]
+    public void ANullableBesideADoubleInALoopIsRefusedToo()
+    {
+        var diagnostics = Refusals("[Verify] public static int Q(int n, int? q) { Spec.Requires(n >= 0); Spec.Ensures((int r) => r == n); var i = 0; while (i < n) { Spec.Invariant(() => i <= n && q < 0.5); Spec.Decreases(() => n - i); i++; } return i; }", out _);
+        TestSources.AssertAt(TestSources.Single(diagnostics, "SEL1006"), "q", 2);
+    }
+
+    // issue 469
+    [TestMethod]
+    [DataRow("int? q", "q > 1", null)]
+    [DataRow("int? q", "q >= 1L", null)]
+    [DataRow("int q", "q > 0.5", "SEL1006")]
+    [DataRow("int? q", "(q ?? 0) > 0.5", "SEL1006")]
+    [DataRow("double? q", "q > 0.5", "SEL1009")]
+    public void TheNeighboursKeepTheirAnswer(string parameter, string clause, string? code)
+    {
+        var diagnostics = Refusals("[Verify] public static bool Q(" + parameter + ") { Spec.Ensures((bool r) => r == (" + clause + ")); return " + clause + "; }", out var result);
+        CollectionAssert.AreEqual(code is null ? [] : new[] { code }, diagnostics.Select(d => d.Id).ToArray(), TestSources.Show(diagnostics));
+        Assert.HasCount(code is null ? 1 : 0, result.Rules.ToList());
+    }
+
+    // issue 469
+    [TestMethod]
+    public void TheEditorReportsTheOtherMethodsOfTheProjectToo()
+    {
+        var compilation = TestSources.Compile("""
+            using Selvage;
+            public static class C
+            {
+                [Verify] public static bool Q(int? q) { Spec.Ensures((bool r) => r == (q > 0.5)); return q > 0; }
+                [Verify] public static int Other(int a) { Spec.Ensures((int r) => r == System.Math.Sign(a)); return a; }
+            }
+            """);
+        // A crash of the analyzer would be AD0001 in place of all others.
+        var diagnostics = compilation.WithAnalyzers([new analyzers::Selvage.Analyzers.ContractAnalyzer()]).GetAnalyzerDiagnosticsAsync().GetAwaiter().GetResult();
+        CollectionAssert.AreEquivalent(new[] { "SEL1006", "SEL1002" }, diagnostics.Select(d => d.Id).ToArray(), TestSources.Show(diagnostics));
+    }
+
     // issue 351
     [TestMethod]
     [DataRow("Single", 32, 0x7f800000UL)]
@@ -150,7 +219,7 @@ public sealed class FloatingContractTests
         var rejected = ContractBinder.Bind(compilation).Diagnostics.Single();
         Assert.AreEqual("SEL1009", rejected.Id);
         TestSources.AssertAt(rejected, "M");
-        var bound = ContractBinder.Bind(compilation, default, floatingPoint: true);
+        var bound = ContractBinder.Bind(compilation, floatingPoint: true);
         Assert.IsEmpty(bound.Diagnostics, string.Join("\n", bound.Diagnostics));
         var rule = bound.Rules.Single().Rule;
         Assert.AreEqual(type, rule.Target.Returns);
@@ -184,7 +253,7 @@ public sealed class FloatingContractTests
                 }
             }
             """);
-        var bound = ContractBinder.Bind(compilation, default, floatingPoint: true);
+        var bound = ContractBinder.Bind(compilation, floatingPoint: true);
         Assert.IsEmpty(bound.Rules);
         var diagnostic = bound.Diagnostics.Single();
         Assert.AreEqual(code, diagnostic.Id);
@@ -206,7 +275,7 @@ public sealed class FloatingContractTests
                 }
             }
             """);
-        var bound = ContractBinder.Bind(compilation, default, floatingPoint: true);
+        var bound = ContractBinder.Bind(compilation, floatingPoint: true);
         Assert.IsEmpty(bound.Diagnostics, string.Join("\n", bound.Diagnostics));
         var comparison = bound.Rules.Single().Rule.Ensures.Children[1];
         Assert.AreEqual(IrOp.Eq, comparison.Op);
@@ -236,10 +305,10 @@ public sealed class FloatingContractTests
         TestSources.AssertAt(rejected[1], "X", 2);
         TestSources.AssertAt(rejected[2], "X", 3);
         TestSources.AssertAt(rejected[3], "0f");
-        var bound = ContractBinder.Bind(compilation, default, floatingPoint: true);
+        var bound = ContractBinder.Bind(compilation, floatingPoint: true);
         Assert.IsEmpty(bound.Diagnostics, string.Join("\n", bound.Diagnostics));
         var fields = bound.Rules.Single().Rule.Observed.Where(o => o.Type == IrType.Single).ToList();
-        Assert.AreEqual(2, fields.Count);
+        Assert.HasCount(2, fields);
         Assert.AreNotEqual(fields[0].Place.Old, fields[1].Place.Old);
     }
 }

@@ -100,13 +100,16 @@ For a clamp that returns its input when both comparisons fail, NaN passes throug
 `Spec.Requires(!double.IsNaN(x));` before `Spec.Ensures((double r) => r >= 0 && r <= 1);`. Otherwise handle NaN in the method.
 
 **Bounds and null guards.** With `Math.Clamp(value, min, max)`, reversed bounds throw `ArgumentException` in a method and violate an evaluated clause.
-An integer Math call expanding to more than 4096 expression nodes is refused. Split deeply nested expressions into smaller clauses.
 Use `Spec.Throws<ArgumentNullException>(order == null)` for `ArgumentNullException.ThrowIfNull(order)`.
+
+**Size of a clause.** An expression with more than 4096 terms when it is written out is refused (`SEL1001`). Short code can reach that, because `Math.Min`, `Max` and `Clamp`, `GetValueOrDefault`, conditionals over texts and nullable values,
+and joined texts use their operands more than once: two joined enums with 14 names each are too many, and so are eight conditionals joined into one text. Below that the proof can still need too much memory (`SEL3002`): two joined enums are proven with 8 names each and not with 9. Split such a clause into smaller ones, or join the texts of fewer enums.
 
 **Where a loop can stand.** Except for comparing two arrays or lists: in the marked method itself, not in one it calls, and not in a `catch` or `finally`. That method has only numbers and `bool` as
 local variables, so no `lock` and no `using`, and makes no object and writes no field before or in the loop. Otherwise the rule stays open. To store the result
 under a `lock`, run the loop first and hand the result to a method that has the `lock`. A static method on numbers and `bool` that admits at most 256 inputs is run for
-each of them; there loops without clauses, loops inside loops and short recursion work.
+each of them; there loops without clauses, loops inside loops and short recursion work. For that it and the methods it calls use no object, no array and no `Nullable`; otherwise it
+gets the ordinary proof, and a loop needs its clauses.
 
 **`lock`.** The rule needs `Spec.Requires(_gate != null)` for the field, and it says nothing about other threads.
 
@@ -324,6 +327,7 @@ The table names only what matters for you besides that.
 | `SEL1009` | Signature not supported | See "What can be proven" |
 | `SEL4003`, `SEL4004` | A rule approved by a person was removed or changed | Restore it. If the change is intended, tell the user; they approve it |
 | `SEL4034` | The rule is proven, but this build demands that a person approved it | Not your decision. Tell the user which rule it is and what it says; they approve it with `selvage approve` |
+| `SEL4035` | The command was stopped (Ctrl+C, `kill`) before it was done | Nothing was decided. Run it again if nobody wanted it to stop |
 | `SEL4030` | The code compiles only with the symbol `DEBUG` | The errors of the compiler before it name the lines. Move what they miss out of `#if DEBUG`, or what uses it into it |
 | `SEL4001` and "Lean could not be installed" | The prover is missing and could not be downloaded or unpacked | Not your code. Tell the user what the message names: network access, or the archive with `-p:SelvageLeanArchive=<file>`; or about 5 GB of free space, elsewhere with the environment variable `SELVAGE_HOME` |
 | `SEL4019`, "No method ... carries a [Verify] attribute" | The package is referenced, but the project has no rule | Write the rule. In a project that is to have none, such as a test project, tell the user that the reference to `Selvage.Build` does not belong there |
@@ -349,4 +353,4 @@ Check the nearest `selvage.config` above or beside the project. With `warning`, 
 
 `dotnet tool exec selvage start` sets up a project, the tool and the extension of the editor. It asks questions, so let the user start it; without a terminal it is `dotnet tool exec --yes selvage -- start --yes`. An editor with the Selvage extension verifies unsaved text and says "proven for this text". That is no proof of the build. Always finish with `dotnet build`. A Debug build can take proofs that Lean accepted for this user before (`local proof store`); they count like others.
 
-Skill revision: 7
+Skill revision: 8

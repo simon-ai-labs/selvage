@@ -22,11 +22,9 @@ public sealed class TokenLabelsTests
     private static ProgramExtraction Extract(string members, string front = "")
     {
         var image = TestAssemblies.Compile("Labels", $"{Types}{front}public static class T {{ {members} }}\n");
-        using var pe = new PEReader(new MemoryStream(image, writable: false));
-        var md = pe.GetMetadataReader();
-        var token = MetadataTokens.GetToken(md.TypeDefinitions.Select(md.GetTypeDefinition).Single(t => md.GetString(t.Name) == "T").GetMethods().Single(m => md.GetString(md.GetMethodDefinition(m).Name) == "M"));
+        var token = TestImage.Method(image);
         var extraction = ProgramExtractor.Extract(image, token, [], texts: IrText.Number);
-        Assert.IsNull(extraction.Unsupported);
+        Expect.Accepted(extraction.Unsupported);
         return extraction;
     }
 
@@ -86,7 +84,7 @@ public sealed class TokenLabelsTests
         var extraction = Extract("public static int M(int a) => a + 0x71000001;");
         Assert.IsEmpty(new TokenLabels(extraction.Image!).Labelled);
         StringAssert.Contains(ProgramText.Section(extraction, "s"), $"  entry := {ProgramText.Token(extraction.MethodToken)}\n");
-        Assert.AreNotEqual(0, new TokenLabels(Extract("public static int M(int a) => a + 0x72000001;").Image!).Labelled.Count);
+        Assert.IsNotEmpty(new TokenLabels(Extract("public static int M(int a) => a + 0x72000001;").Image!).Labelled);
     }
 
     [TestMethod]

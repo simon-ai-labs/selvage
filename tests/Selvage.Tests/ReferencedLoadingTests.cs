@@ -40,20 +40,17 @@ public sealed partial class ReferencedAssembliesTests
 
     private static byte[] Changed(string? from = null, string? to = null)
     {
-        Assert.IsTrue(from is null || Base.Contains(from, StringComparison.Ordinal), from);
-        return TestAssemblies.Compile("Lib", from is null ? Base : Base.Replace(from, to, StringComparison.Ordinal));
+        return TestAssemblies.Compile("Lib", from is null ? Base : TestAssemblies.Replaced(Base, from, to!));
     }
 
     /// <param name="types">The type K, with its brace open, and those around it in front.</param>
     private static byte[] Loading(string types, string name = "App")
-        => TestAssemblies.Compile(name, $$"""using System; using System.Collections.Generic; {{types}} public static bool Has() => true; } public static class T { public static bool M(int a) { if (a < 0) { if (K.Has()) throw new Exception(""); } return true; } }""", references: Changed());
+        => TestAssemblies.Compile(name, $$"""using System; using System.Collections.Generic; {{types}} public static bool Has() => true; } {{Asks()}}""", references: Changed());
 
     private static void IsNotLoaded(byte[] image, byte[] library, string reason)
     {
-        Assert.IsNull(Reason(image, Changed()), Reason(image, Changed()));
-        Assert.AreEqual("True", Run(image, Changed()));
-        Assert.AreEqual($"T::M needs {reason}; that is outside the profile.", Reason(image, library));
-        Assert.AreEqual("TypeLoadException", Run(image, library));
+        IsAnswered(null, "True", image, Changed());
+        IsAnswered(reason, "TypeLoadException", image, library);
     }
 
     [TestMethod]
@@ -222,8 +219,7 @@ public sealed partial class ReferencedAssembliesTests
     {
         var (image, library) = (Loading("public " + type), Changed(from, to));
 
-        Assert.IsNull(Reason(image, library), Reason(image, library));
-        Assert.AreEqual("True", Run(image, library));
+        IsAnswered(null, "True", image, library);
     }
 
     /// <summary>
@@ -239,7 +235,7 @@ public sealed partial class ReferencedAssembliesTests
     public void ATypeThatEndsTheRuntimeIsRefused(string type, string from, string to, string reason)
     {
         var library = Changed(from, to);
-        var image = TestAssemblies.Compile("App", $"using System; using System.Collections.Generic; public {type} public static bool Has() => true; }} public static class T {{ public static bool M(int a) {{ if (a < 0) {{ if (K.Has()) throw new Exception(\"\"); }} return true; }} }}", references: library);
+        var image = TestAssemblies.Compile("App", $"using System; using System.Collections.Generic; public {type} public static bool Has() => true; }} {Asks()}", references: library);
 
         Assert.AreEqual($"T::M needs {reason}; that is outside the profile.", Reason(image, library));
     }
@@ -252,8 +248,7 @@ public sealed partial class ReferencedAssembliesTests
     {
         var image = Loading("public class U { } " + type);
 
-        Assert.AreEqual(reason is null ? null : $"T::M needs {reason}; that is outside the profile.", Reason(image, Changed()));
-        Assert.AreEqual(reason is null ? "True" : "TypeLoadException", Run(image, Changed()));
+        IsAnswered(reason, reason is null ? "True" : "TypeLoadException", image, Changed());
     }
 
     /// <summary>The type of a constant is not looked for, that of a static field is.</summary>
@@ -265,33 +260,30 @@ public sealed partial class ReferencedAssembliesTests
         var library = Changed("public struct Node", "public enum Two { A, B } public struct Node");
         var image = TestAssemblies.Compile("App", $"using System; public class K {{ {field} public static bool Has() => true; }} public static class T {{ public static bool M(int a) {{ if (a < 0) {{ if (!K.Has()) throw new Exception(\"\"); }} return true; }} }}", references: library);
 
-        Assert.IsNull(Reason(image, library));
-        Assert.AreEqual(reason is null ? null : $"T::M needs Its.{reason}; that is outside the profile.", Reason(image, Changed()));
-        Assert.AreEqual(reason is null ? "True" : "TypeLoadException", Run(image, Changed()));
+        Expect.Accepted(Reason(image, library));
+        IsAnswered(reason is null ? null : $"Its.{reason}", reason is null ? "True" : "TypeLoadException", image, Changed());
     }
 
     /// <summary>A library that says another one has a type now needs a note for each type nested in it. A compiler writes those that it finds in the other library.</summary>
     [TestMethod]
-    [DataRow("Out.In", "public class In { public class De { } }", "Out/In, which Lib.dll does not have")]
-    [DataRow("Out.In.De", "public class In { public class De { } }", "Out/In/De, which Lib.dll does not have")]
-    [DataRow("Out.In.De", "public class De { }", "Out/In/De, which Lib.dll does not have")]
-    [DataRow("Out.In", "public class De { }", null)]
-    public void ANestedTypeNeedsItsOwnNote(string named, string missing, string? reason)
+    [DataRow("Out.In", "public class In { public class De { } }", "Out/In, which Lib.dll does not have", "Out/In, which Mid.dll does not have")]
+    [DataRow("Out.In.De", "public class In { public class De { } }", "Out/In/De, which Lib.dll does not have", "Out/In/De, which Mid.dll does not have")]
+    [DataRow("Out.In.De", "public class De { }", "Out/In/De, which Lib.dll does not have", "Out/In/De, which Mid.dll does not have")]
+    [DataRow("Out.In", "public class De { }", null, null)]
+    public void ANestedTypeNeedsItsOwnNote(string named, string missing, string? reason, string? inMid)
     {
         const string full = "public class Out { public class In { public class De { } } }";
         const string forwards = "[assembly: System.Runtime.CompilerServices.TypeForwardedTo(typeof(Out))]";
-        var image = TestAssemblies.Compile("App", $"using System; public class K : {named} {{ public static bool Has() => true; }} public static class T {{ public static bool M(int a) {{ if (a < 0) {{ if (K.Has()) throw new Exception(\"\"); }} return true; }} }}", references: TestAssemblies.Compile("Lib", full));
+        var image = TestAssemblies.Compile("App", $"using System; public class K : {named} {{ public static bool Has() => true; }} {Asks()}", references: TestAssemblies.Compile("Lib", full));
         var now = TestAssemblies.Compile("Real", full);
-        var less = TestAssemblies.Compile("Lib", forwards, references: TestAssemblies.Compile("Real", full.Replace(missing, "", StringComparison.Ordinal)));
+        var less = TestAssemblies.Compile("Lib", forwards, references: TestAssemblies.Compile("Real", TestAssemblies.Replaced(full, missing, "")));
         var first = TestAssemblies.Compile("Lib", forwards, references: TestAssemblies.Compile("Mid", full));
-        var second = TestAssemblies.Compile("Mid", forwards, references: TestAssemblies.Compile("Real", full.Replace(missing, "", StringComparison.Ordinal)));
+        var second = TestAssemblies.Compile("Mid", forwards, references: TestAssemblies.Compile("Real", TestAssemblies.Replaced(full, missing, "")));
 
-        Assert.IsNull(Reason(image, TestAssemblies.Compile("Lib", forwards, references: now), now));
-        Assert.AreEqual(reason is null ? null : $"T::M needs {reason}; that is outside the profile.", Reason(image, less, now));
-        Assert.AreEqual(reason is null ? "True" : "TypeLoadException", Run(image, less, now));
-        Assert.IsNull(Reason(image, first, TestAssemblies.Compile("Mid", forwards, references: now), now));
-        Assert.AreEqual(reason is null ? null : $"T::M needs {reason.Replace("Lib", "Mid", StringComparison.Ordinal)}; that is outside the profile.", Reason(image, first, second, now));
-        Assert.AreEqual(reason is null ? "True" : "TypeLoadException", Run(image, first, second, now));
+        Expect.Accepted(Reason(image, TestAssemblies.Compile("Lib", forwards, references: now), now));
+        IsAnswered(reason, reason is null ? "True" : "TypeLoadException", image, less, now);
+        Expect.Accepted(Reason(image, first, TestAssemblies.Compile("Mid", forwards, references: now), now));
+        IsAnswered(inMid, inMid is null ? "True" : "TypeLoadException", image, first, second, now);
     }
 
     /// <summary>Two methods whose parameters have the same type since it moved from one library to the other: two rows for one of them are too many. Methods without a row keep their places.</summary>
@@ -309,13 +301,11 @@ public sealed partial class ReferencedAssembliesTests
         const string moved = "namespace N { public class X { } }";
         var (first, second) = (TestAssemblies.Compile("La", moved), TestAssemblies.Compile("Lb", moved));
         const string above = "public class Up { public virtual object F(La::N.X a) => null; public virtual object F(Lb::N.X a) => null; } public interface IUp { void F(La::N.X a); void F(Lb::N.X a); } public interface IOther { object F(La::N.X a); string F(Lb::N.X a); } public interface IStatic { static virtual void F(La::N.X a) { } static virtual void F(Lb::N.X a) { } }";
-        var image = TestAssemblies.Compile("App", $"extern alias La; extern alias Lb; using System; {above} public {type} public static bool Has() => true; }} public static class T {{ public static bool M(int a) {{ if (a < 0) {{ if (K.Has()) throw new Exception(\"\"); }} return true; }} }}", references: [first, second]);
+        var image = TestAssemblies.Compile("App", $"extern alias La; extern alias Lb; using System; {above} public {type} public static bool Has() => true; }} {Asks()}", references: [first, second]);
         var later = TestAssemblies.Compile("Lb", "[assembly: System.Runtime.CompilerServices.TypeForwardedTo(typeof(N.X))]", references: first);
 
-        Assert.IsNull(Reason(image, first, second), Reason(image, first, second));
-        Assert.AreEqual("True", Run(image, first, second));
-        Assert.AreEqual(twice is null ? null : $"T::M needs K, which overrides {twice} in the assembly with more than one method; that is outside the profile.", Reason(image, first, later));
-        Assert.AreEqual(twice is null ? "True" : "TypeLoadException", Run(image, first, later));
+        IsAnswered(null, "True", image, first, second);
+        IsAnswered(twice is null ? null : $"K, which overrides {twice} in the assembly with more than one method", twice is null ? "True" : "TypeLoadException", image, first, later);
     }
 
     /// <summary>What a method names is asked the same: its variables, its casts, its calls.</summary>
@@ -329,9 +319,8 @@ public sealed partial class ReferencedAssembliesTests
     {
         var image = TestAssemblies.Compile("App", $"using System; using System.Collections.Generic; public class K {{ public List<Its.Val<string>> F; public static bool G(List<Its.Val<string>> a) => true; }} public static class T {{ public static bool M(int a) {{ if (a < 0) {{ {code} }} return true; }} }}", references: Changed());
 
-        Assert.IsNull(Reason(image, Changed("struct Val<P>", "struct Val<P> where P : class")), Reason(image, Changed()));
-        Assert.AreEqual("T::M needs Its.Val`1, whose type parameter P does not take System.String in Lib.dll; that is outside the profile.", Reason(image, Changed("struct Val<P>", "struct Val<P> where P : struct")));
-        Assert.AreEqual(thrown, Run(image, Changed("struct Val<P>", "struct Val<P> where P : struct")));
+        Expect.Accepted(Reason(image, Changed("struct Val<P>", "struct Val<P> where P : class")));
+        IsAnswered("Its.Val`1, whose type parameter P does not take System.String in Lib.dll", thrown, image, Changed("struct Val<P>", "struct Val<P> where P : struct"));
     }
 
     /// <summary>A call of a static method loads the type around it, also where the method needs nothing else and the smaller model covers it.</summary>
@@ -342,11 +331,9 @@ public sealed partial class ReferencedAssembliesTests
         const string from = "I : IFar { int A(); ";
         using var good = TestAssemblies.Beside(Changed(from, from + "int More() => 1; "));
         using var bad = TestAssemblies.Beside(Changed(from, from + "int More(); "));
-        using var pe = new PEReader(new MemoryStream(image, writable: false));
-        var md = pe.GetMetadataReader();
-        var token = MetadataTokens.GetToken(md.MethodDefinitions.Single(m => md.StringComparer.Equals(md.GetMethodDefinition(m).Name, "M")));
+        var token = TestImage.Method(image);
 
-        Assert.IsNull(Reason(image, good.Path));
+        Expect.Accepted(Reason(image, good.Path));
         Assert.IsNotNull(CilExtractor.Extract(image, token, good.Path).Extraction?.Decoding.Method);
         Assert.AreEqual("True", Run(image, Changed(from, from + "int More() => 1; ")));
         Assert.AreEqual("T::M needs T, which has no code for Its.I::More in Lib.dll; that is outside the profile.", Reason(image, bad.Path));
@@ -358,15 +345,15 @@ public sealed partial class ReferencedAssembliesTests
 
     /// <summary>A type of a library that a further library keeps from loading.</summary>
     [TestMethod]
-    [DataRow("class Thing : Far.I { public int A() => 1; }", "int A(); }", "int A(); int More() => 1; }", "int A(); int More(); }", "which has no code for Far.I::More in Further.dll", DisplayName = "an interface with one more method")]
-    [DataRow("class Thing : Far.Mid { }", "int B() => 1;", "int B() => 2;", "int B() => 1; public abstract int More();", "which has no code for Far.Mid::More in Further.dll", DisplayName = "an abstract class with one more method")]
-    [DataRow("class Thing : Far.I { int Far.I.A() => 1; }", "int A(); }", "int A(); int B() => 1; }", "long A(); }", "which overrides Far.I::A, no virtual method with these types", "MissingMethodException", DisplayName = "a method with another result")]
-    [DataRow("class Thing : Far.I { public int A() => 1; }", "public interface I {", "public partial interface I {", "internal interface I {", "which needs Far.I without access to it", DisplayName = "an interface that is internal now")]
-    [DataRow("class Thing : Far.I { public int A() => 1; }", "public interface I { int A(); }", "public interface I { int A(); int B() => 1; }", "public class I { }", "which implements Far.I, no interface or one of too many", DisplayName = "an interface that is a class now")]
-    [DataRow("class Thing : Far.Open { public struct In { Kept a; } public In A; }", "protected struct Kept", "protected internal struct Kept", "internal struct Kept", null, DisplayName = "a protected struct that is internal now")]
-    [DataRow("class Thing : Far.Open { }", "class Open", "partial class Open", "sealed class Open", "whose base class Far.Open is sealed or none", DisplayName = "a base class that is sealed now")]
-    [DataRow("class Thing : System.Collections.Generic.List<Far.Val> { }", "struct Val", "record struct Val", "class Val", null, DisplayName = "a struct that is a class now")]
-    [DataRow("class Thing : Far.Open { }", "class Open", "partial class Open", "class Gone", null, DisplayName = "a base class that is gone")]
+    [DataRow("class Thing : Far.I { public int A() => 1; }", "int A(); }", "int A(); int More() => 1; }", "int A(); int More(); }", "Its.Thing, which has no code for Far.I::More in Further.dll", DisplayName = "an interface with one more method")]
+    [DataRow("class Thing : Far.Mid { }", "int B() => 1;", "int B() => 2;", "int B() => 1; public abstract int More();", "Its.Thing, which has no code for Far.Mid::More in Further.dll", DisplayName = "an abstract class with one more method")]
+    [DataRow("class Thing : Far.I { int Far.I.A() => 1; }", "int A(); }", "int A(); int B() => 1; }", "long A(); }", "Its.Thing, which overrides Far.I::A, no virtual method with these types", "MissingMethodException", DisplayName = "a method with another result")]
+    [DataRow("class Thing : Far.I { public int A() => 1; }", "public interface I {", "public partial interface I {", "internal interface I {", "Its.Thing, which needs Far.I without access to it", DisplayName = "an interface that is internal now")]
+    [DataRow("class Thing : Far.I { public int A() => 1; }", "public interface I { int A(); }", "public interface I { int A(); int B() => 1; }", "public class I { }", "Its.Thing, which implements Far.I, no interface or one of too many", DisplayName = "an interface that is a class now")]
+    [DataRow("class Thing : Far.Open { public struct In { Kept a; } public In A; }", "protected struct Kept", "protected internal struct Kept", "internal struct Kept", "Its.Thing/In, which needs Far.Open/Kept without access to it", DisplayName = "a protected struct that is internal now")]
+    [DataRow("class Thing : Far.Open { }", "class Open", "partial class Open", "sealed class Open", "Its.Thing, whose base class Far.Open is sealed or none", DisplayName = "a base class that is sealed now")]
+    [DataRow("class Thing : System.Collections.Generic.List<Far.Val> { }", "struct Val", "record struct Val", "class Val", "Far.Val, which is written as another kind of type than it is in Further.dll", DisplayName = "a struct that is a class now")]
+    [DataRow("class Thing : Far.Open { }", "class Open", "partial class Open", "class Gone", "Open, which Further.dll does not have", DisplayName = "a base class that is gone")]
     [DataRow("class Thing { public Far.Val V; }", "struct Val", "record struct Val", "ref struct Val", "Its.Thing, whose field V holds Far.Val, a ref struct in Further.dll", DisplayName = "a ref struct in a field")]
     [DataRow("class Thing { public static Far.Val V; }", "struct Val", "record struct Val", "ref struct Val", "Its.Thing, whose field V holds Far.Val, a ref struct in Further.dll", DisplayName = "a ref struct in a static field")]
     [DataRow("class Thing { public Wrap<int> W; } public struct Wrap<P> { public Far.Val V; }", "struct Val", "record struct Val", "ref struct Val", "Its.Wrap`1, whose field V holds Far.Val, a ref struct in Further.dll", DisplayName = "a ref struct in a field of a generic struct")]
@@ -375,23 +362,20 @@ public sealed partial class ReferencedAssembliesTests
     [DataRow("class Thing : IGen<Far.Val[,]> { } public interface IGen<P> { }", "struct Val", "record struct Val", "ref struct Val", "Far.Val[,], an array of Far.Val, which is a ref struct in Further.dll", DisplayName = "an array with two dimensions of a ref struct in an interface")]
     [DataRow("class Thing : Up { public override Far.Val[] Of() => null; } public class Up { public virtual object Of() => null; }", "struct Val", "record struct Val", "ref struct Val", "Far.Val[], an array of Far.Val, which is a ref struct in Further.dll", DisplayName = "an array of a ref struct as a result in the place of another one")]
     [DataRow("class Thing { public void Of<Q>() where Q : Kept { } } public class Kept { public Far.Val V; }", "struct Val", "record struct Val", "ref struct Val", "Its.Kept, whose field V holds Far.Val, a ref struct in Further.dll", DisplayName = "a ref struct in the class that a method asks for")]
-    [DataRow("class Thing : Far.Cov { public override string C() => null; }", "class Cov { public virtual object C()", "partial class Cov { public virtual object C()", "class Cov { public object C()", "which overrides Far.Cov::C in Further.dll, although one of the two is not virtual", DisplayName = "a method that is not virtual now")]
-    [DataRow("class Thing : Far.Cov { public override string C() => null; }", "class Cov { public virtual object C()", "partial class Cov { public virtual object C()", "class Cup { public virtual object C() => null; } public class Cov : Cup { public new object C()", "which overrides Far.Cov::C in Further.dll, although one of the two is not virtual", DisplayName = "a method that is not virtual now and hides one that is")]
+    [DataRow("class Thing : Far.Cov { public override string C() => null; }", "class Cov { public virtual object C()", "partial class Cov { public virtual object C()", "class Cov { public object C()", "Its.Thing, which overrides Far.Cov::C in Further.dll, although one of the two is not virtual", DisplayName = "a method that is not virtual now")]
+    [DataRow("class Thing : Far.Cov { public override string C() => null; }", "class Cov { public virtual object C()", "partial class Cov { public virtual object C()", "class Cup { public virtual object C() => null; } public class Cov : Cup { public new object C()", "Its.Thing, which overrides Far.Cov::C in Further.dll, although one of the two is not virtual", DisplayName = "a method that is not virtual now and hides one that is")]
     [DataRow("class Thing { public Far.Of<In> V; public struct In { public Far.Of<In> V; } }", "struct Of<P> { ", "struct Of<P> { public static P Any; ", "struct Of<P> { public P Any; ", "Far.Of`1, which holds itself in a field of Its.Thing/In in Lib.dll", DisplayName = "a struct that holds itself behind one of another library")]
-    [DataRow("class Thing : Far.Low { public override string D() => null; }", "class Low : Mean", "partial class Low : Mean", "class Low : High", "which overrides Far.Mean::D, although it is no Far.Mean in Further.dll", DisplayName = "a base class that another one no longer has, with the method above both")]
-    public void ATypeOfALibraryIsAskedTheSame(string thing, string from, string good, string bad, string? reason, string thrown = "TypeLoadException")
+    [DataRow("class Thing : Far.Low { public override string D() => null; }", "class Low : Mean", "partial class Low : Mean", "class Low : High", "Its.Thing, which overrides Far.Mean::D, although it is no Far.Mean in Further.dll", DisplayName = "a base class that another one no longer has, with the method above both")]
+    public void ATypeOfALibraryIsAskedTheSame(string thing, string from, string good, string bad, string reason, string thrown = "TypeLoadException")
     {
         const string further = "namespace Far { public interface I { int A(); } public abstract class Mid { public virtual int B() => 1; } public class Open { protected struct Kept { } } public struct Val { } public class Cov { public virtual object C() => null; } public struct Of<P> { public int N; } public class High { public virtual object D() => null; } public class Mean : High { public override object D() => null; } public class Low : Mean { } }";
         StringAssert.Contains(further, from);
-        byte[] Further(string? to) => TestAssemblies.Compile("Further", to is null ? further : further.Replace(from, to, StringComparison.Ordinal));
+        byte[] Further(string? to) => TestAssemblies.Compile("Further", to is null ? further : TestAssemblies.Replaced(further, from, to));
         var library = TestAssemblies.Compile("Lib", $"[assembly: System.Reflection.AssemblyVersion(\"2.0.0.0\")] namespace Its {{ public {thing} }}", references: Further(null));
-        var image = TestAssemblies.Compile("App", "using System; public class K : Its.Thing { public static bool Has() => true; } public static class T { public static bool M(int a) { if (a < 0) { if (K.Has()) throw new Exception(\"\"); } return true; } }", references: [library, Further(null)]);
+        var image = TestAssemblies.Compile("App", "using System; public class K : Its.Thing { public static bool Has() => true; } " + Asks(), references: [library, Further(null)]);
 
-        Assert.IsNull(Reason(image, library, Further(good)), Reason(image, library, Further(good)));
-        Assert.AreEqual("True", Run(image, library, Further(good)));
-        var needed = reason is not null ? (reason.StartsWith("wh", StringComparison.Ordinal) ? "Its.Thing, " : "") + reason : bad.EndsWith("Kept", StringComparison.Ordinal) ? "Its.Thing/In, which needs Far.Open/Kept without access to it" : bad == "class Gone" ? "Open, which Further.dll does not have" : "Far.Val, which is written as another kind of type than it is in Further.dll";
-        Assert.AreEqual($"T::M needs {needed}; that is outside the profile.", Reason(image, library, Further(bad)));
-        Assert.AreEqual(thrown, Run(image, library, Further(bad)));
+        IsAnswered(null, "True", image, library, Further(good));
+        IsAnswered(reason, thrown, image, library, Further(bad));
     }
 
     /// <summary>
@@ -441,7 +425,7 @@ public sealed partial class ReferencedAssembliesTests
         static byte[] Library(string name, string type, params byte[][] references) => TestAssemblies.Compile(name, $"using System.Collections.Generic; public {type} {{ }}", references: references);
         var (la, lb) = (Library("La", first), Library("Lb", second));
         var (laterLa, laterLb) = (Library("La", laterFirst, lb), Library("Lb", laterSecond, la));
-        var image = TestAssemblies.Compile("App", $"using System; using System.Collections.Generic; {own}public {type} {{ public static bool Has() => true; }} public static class T {{ public static bool M(int a) {{ if (a < 0) {{ if (K.Has()) throw new Exception(\"\"); }} return true; }} }}", references: [la, lb]);
+        var image = TestAssemblies.Compile("App", $"using System; using System.Collections.Generic; {own}public {type} {{ public static bool Has() => true; }} {Asks()}", references: [la, lb]);
 
         IsAnswered(null, "True", image, la, lb);
         IsAnswered(null, "True", image, laterLa, lb);
@@ -453,7 +437,7 @@ public sealed partial class ReferencedAssembliesTests
     [TestMethod]
     public void NoInterfaceIsAboveItselfByWayOfTheDllOrANote()
     {
-        const string has = "public static bool Has() => true; } public static class T { public static bool M(int a) { if (a < 0) { if (K.Has()) throw new System.Exception(\"\"); } return true; } }";
+        var has = "public static bool Has() => true; } " + Asks();
         var plain = TestAssemblies.Compile("La", "public interface A { }");
         var image = TestAssemblies.Compile("App", "public interface IOwn : A { } public class K : IOwn { " + has, references: plain);
         var later = TestAssemblies.Compile("La", "public interface A : IOwn { }", references: TestAssemblies.Compile("App", "public interface IOwn { }"));
@@ -481,7 +465,7 @@ public sealed partial class ReferencedAssembliesTests
     {
         static byte[] Further(string member) => TestAssemblies.Compile("Further", $"namespace Far {{ public interface I<T> {{ {member} }} }}");
         var library = TestAssemblies.Compile("Lib", "namespace Its { public abstract class A<T> : Far.I<T> { public virtual void Of(int a) { } } public abstract class B<T> : A<T> { } }", references: Further(""));
-        var image = TestAssemblies.Compile("App", $"using System; public class {type} public static bool Has() => true; }} public static class T {{ public static bool M(int a) {{ if (a < 0) {{ if (K.Has()) throw new Exception(\"\"); }} return true; }} }}", references: [library, Further("")]);
+        var image = TestAssemblies.Compile("App", $"using System; public class {type} public static bool Has() => true; }} {Asks()}", references: [library, Further("")]);
 
         IsAnswered(null, "True", image, library, Further(""));
         IsAnswered(isRefused ? "K, which has no code for Far.I`1::Of in Further.dll" : null, isRefused ? "TypeLoadException" : "True", image, library, Further("void Of(T a);"));
@@ -500,7 +484,7 @@ public sealed partial class ReferencedAssembliesTests
     public void AFriendOverridesWithNoLessAccess(string compiled, string later, bool isLoaded)
     {
         const string kept = "protected internal virtual int Kept";
-        var image = TestAssemblies.Compile("Friend", $$"""using System; public class K : Its.Mid { {{compiled}} override int Kept() => 1; public static bool Has() => true; } public static class T { public static bool M(int a) { if (a < 0) { if (K.Has()) throw new Exception(""); } return true; } }""", references: Changed(kept, compiled + " virtual int Kept"));
+        var image = TestAssemblies.Compile("Friend", $$"""using System; public class K : Its.Mid { {{compiled}} override int Kept() => 1; public static bool Has() => true; } {{Asks()}}""", references: Changed(kept, compiled + " virtual int Kept"));
         var library = Changed(kept, later + " virtual int Kept");
 
         Assert.AreEqual(isLoaded ? null : "T::M needs K, which overrides Its.Top::Kept in Lib.dll without the access for that; that is outside the profile.", Reason(image, library));
@@ -514,10 +498,9 @@ public sealed partial class ReferencedAssembliesTests
         const string further = "namespace Far { public struct Val { } }";
         var library = TestAssemblies.Compile("Lib", "public class Thing { public Far.Val[] A; public static Far.Val[] B; public ref struct In { public Far.Val V; } public static In Of(In a) => a; }", references: TestAssemblies.Compile("Further", further));
         var image = TestAssemblies.Compile("App", "using System; public ref struct K { Thing.In a; public static bool Has() => true; } public class H : Thing { public static bool Has() => true; } public static class T { public static bool M(int a) { if (a < 0) { if (K.Has() || H.Has()) throw new Exception(\"\"); } return true; } }", references: [library, TestAssemblies.Compile("Further", further)]);
-        var later = TestAssemblies.Compile("Further", further.Replace("struct", "ref struct", StringComparison.Ordinal));
+        var later = TestAssemblies.Compile("Further", TestAssemblies.Replaced(further, "struct", "ref struct"));
 
-        Assert.IsNull(Reason(image, library, later), Reason(image, library, later));
-        Assert.AreEqual("True", Run(image, library, later));
+        IsAnswered(null, "True", image, library, later);
     }
 
     /// <summary>What a type parameter of a method asks for loads with the type. The runtime looks only later at whether it meets what others ask.</summary>
@@ -529,8 +512,7 @@ public sealed partial class ReferencedAssembliesTests
         var image = Loading($"public class K {{ static void Of<Q, R>() where Q : Its.Box<R> where R : {asked} {{ }} ");
         var library = Changed("class Box<P>", "class Box<P> where P : IFar");
 
-        Assert.AreEqual(reason is null ? null : $"T::M needs {reason}; that is outside the profile.", Reason(image, library));
-        Assert.AreEqual("True", Run(image, library));
+        IsAnswered(reason, "True", image, library);
     }
 
     /// <summary>With ever larger type arguments, a struct that holds itself never comes back to the same type.</summary>
@@ -539,10 +521,9 @@ public sealed partial class ReferencedAssembliesTests
     {
         var library = TestAssemblies.Compile("Lib", "public struct In<P> { public Of<In<In<P>>> V; }", references: TestAssemblies.Compile("Further", "public struct Of<P> { }"));
         var further = TestAssemblies.Compile("Further", "public struct Of<P> { public P Any; }");
-        var image = TestAssemblies.Compile("App", "using System; public class K { In<int> a; public static bool Has() => true; } public static class T { public static bool M(int a) { if (a < 0) { if (K.Has()) throw new Exception(\"\"); } return true; } }", references: library);
+        var image = TestAssemblies.Compile("App", "using System; public class K { In<int> a; public static bool Has() => true; } " + Asks(), references: library);
 
-        Assert.AreEqual("T::M needs In`1, which holds itself in a field of Of`1 in Further.dll; that is outside the profile.", Reason(image, library, further));
-        Assert.AreEqual("TypeLoadException", Run(image, library, further));
+        IsAnswered("In`1, which holds itself in a field of Of`1 in Further.dll", "TypeLoadException", image, library, further);
     }
 
     /// <summary>The runtime cannot read the constraint of a generic interface behind an array with several dimensions, also with the version the DLL was compiled against.</summary>
@@ -554,10 +535,9 @@ public sealed partial class ReferencedAssembliesTests
     public void AnArrayInTheConstraintKeepsATypeFromLoading(string constraint, string argument, string? named)
     {
         var library = TestAssemblies.Compile("Lib", $"using System.Collections.Generic; public class G<P> {constraint} {{ }}");
-        var image = TestAssemblies.Compile("App", $"using System; using System.Collections.Generic; public class K : G<{argument}> {{ public static bool Has() => true; }} public static class T {{ public static bool M(int a) {{ if (a < 0) {{ if (K.Has()) throw new Exception(\"\"); }} return true; }} }}", references: library);
+        var image = TestAssemblies.Compile("App", $"using System; using System.Collections.Generic; public class K : G<{argument}> {{ public static bool Has() => true; }} {Asks()}", references: library);
 
-        Assert.AreEqual(named is null ? null : $"T::M needs System.Collections.Generic.{named} as a constraint with an array of several dimensions, which .NET cannot read; that is outside the profile.", Reason(image, library));
-        Assert.AreEqual(named is null ? "True" : "BadImageFormatException", Run(image, library));
+        IsAnswered(named is null ? null : $"System.Collections.Generic.{named} as a constraint with an array of several dimensions, which .NET cannot read", named is null ? "True" : "BadImageFormatException", image, library);
     }
 
     /// <summary>In a row, the method and the one in whose place it stands are both virtual, but for a static one of an interface. No compiler writes others.</summary>
@@ -568,12 +548,9 @@ public sealed partial class ReferencedAssembliesTests
     public void AMethodInThePlaceOfAnotherIsVirtual(string type, string method, MethodAttributes removed, string? reason)
     {
         var image = Loading("public class K : " + type);
-        using var pe = new PEReader(new MemoryStream(image, writable: false));
-        var md = pe.GetMetadataReader();
-        var token = MetadataTokens.GetToken(md.MethodDefinitions.Single(m => md.StringComparer.Equals(md.GetMethodDefinition(m).Name, method)));
-        var changed = TestAssemblies.WithMethodFlags(image, token, 0, removed: removed);
+        var token = TestImage.Method(image, method, "K");
+        var changed = ImageChanges.WithMethodFlags(image, token, 0, removed: removed);
 
-        Assert.AreEqual(reason is null ? null : $"T::M needs {reason}; that is outside the profile.", Reason(changed, Changed()));
-        Assert.AreEqual(reason is null ? "True" : "TypeLoadException", Run(changed, Changed()));
+        IsAnswered(reason, reason is null ? "True" : "TypeLoadException", changed, Changed());
     }
 }

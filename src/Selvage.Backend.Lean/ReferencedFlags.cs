@@ -22,7 +22,11 @@ internal sealed partial class ReferencedAssemblies
     private static readonly HashSet<int> OfAnEnum = [.. Enumerable.Range((int)SignatureTypeCode.Boolean, SignatureTypeCode.UInt64 - SignatureTypeCode.Boolean + 1), (int)SignatureTypeCode.IntPtr, (int)SignatureTypeCode.UIntPtr];
 
     /// <summary>Why nothing of the DLL can be proven at all; null if nothing speaks against it.</summary>
-    public static string? DisorderOf(PEReader file) => IsOutOfOrder(file) ? "The metadata of the assembly is not in order: a table is not sorted, has two rows for one place, or a type is nested in one that comes after it." : null;
+    /// <remarks>Many loops here and in the rest of the tool follow a row to the next one, and a signature into its types, without a limit of their own. They rely on this question.</remarks>
+    public static string? DisorderOf(PEReader file, MetadataReader md)
+        => IsOutOfOrder(file) ? "The metadata of the assembly is not in order: a table is not sorted, has two rows for one place, or a type is nested in one that comes after it."
+            : new MetadataLimits(md).Problem() is { } problem ? $"The metadata of the assembly is damaged: it has {problem}."
+            : null;
 
     /// <summary>
     /// Whether a table that has to be sorted is not (ECMA-335 II.22), or has two rows for what can have only one. The runtime and this tool search such tables by halves and could each find another row. Also whether a type is nested in one
@@ -241,7 +245,7 @@ internal sealed partial class ReferencedAssemblies
         return kind is (int)SignatureTypeCode.ByReference or (int)SignatureTypeCode.TypedReference && (Has(FieldAttributes.Static) || !IsRefStruct(type)) ? "is a reference outside of a ref struct" : null;
     }
 
-    private string? WrongMethod(Shape type, MethodDefinition method)
+    private static string? WrongMethod(Shape type, MethodDefinition method)
     {
         bool Has(MethodAttributes flag) => (method.Attributes & flag) != 0;
         var (name, hasBody, isInterface) = (type.Md.GetString(method.Name), method.RelativeVirtualAddress != 0, type.IsInterface);

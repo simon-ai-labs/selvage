@@ -1,3 +1,5 @@
+using Selvage.Cli.Live;
+
 namespace Selvage.E2E.Tests;
 
 /// <summary>
@@ -68,19 +70,15 @@ public sealed class UnchangedTests
 
         var tool = Path.Combine(host, "tools");
         E2E.CopyTree(AppContext.BaseDirectory, tool, _ => true);
-        string dotnet;
-        if (OperatingSystem.IsWindows())
-        {
-            dotnet = Path.Combine(host, "dotnet.cmd");
-            File.WriteAllText(dotnet, $"@echo off\r\necho start>> \"{log}\"\r\n\"{Path.Combine(real, "dotnet.exe")}\" %*\r\n");
-        }
-        else
-        {
-            dotnet = Path.Combine(host, "dotnet");
-            File.WriteAllText(dotnet, $"#!/bin/sh\necho start >> \"{log}\"\nexec \"{Path.Combine(real, "dotnet")}\" \"$@\"\n");
-            File.SetUnixFileMode(dotnet, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-        }
+        var dotnet = StandIn.Write(host, "dotnet", $"""
+            echo start >> "{log}"
+            exec "{Path.Combine(real, "dotnet")}" "$@"
 
+            """, $"""
+            echo start>> "{log}"
+            "{Path.Combine(real, "dotnet.exe")}" %*
+
+            """);
         File.Copy(E2E.LockPath, Path.Combine(fixture.Directory, "lock.json"));
         BuildTests.AddProperties(fixture, $"""
             <SelvageCommand>"{dotnet}" exec --roll-forward LatestMajor "{Path.Combine(tool, "selvage.dll")}"</SelvageCommand>
@@ -127,6 +125,47 @@ public sealed class UnchangedTests
         await Changed("one file more in the directory of the tool", () => File.WriteAllText(Path.Combine(subject.Host, "tools", "more.txt"), ""));
         await Changed("another runtime", () => Directory.CreateDirectory(Path.Combine(subject.Runtimes, "99.0.0")));
         await File_("a DLL of the runtime", Directory.EnumerateFiles(subject.Runtimes, "System.Linq.dll", SearchOption.AllDirectories).First());
+    }
+
+    /// <summary>A directory for the evidence that cannot be created ends the build in one message. It says nothing about the changed source, so the last result stays outdated.</summary>
+    // issue 476
+    [TestMethod]
+    public async Task OutputThatCannotBeUsedSettlesNothing()
+    {
+        var subject = Create(Good);
+        await subject.AssertAsync(true, "The first build.");
+        File.WriteAllText(subject.Fixture.SourcePath, Source.Replace("RETURN", "0", StringComparison.Ordinal));
+        File.SetLastWriteTimeUtc(subject.Fixture.SourcePath, File.GetLastWriteTimeUtc(Path.Combine(subject.Out, "result.json")).AddTicks(1));
+        var (starts, build) = await subject.BuildAsync("-p:SelvageOutput=Code.cs/evidence");
+        Assert.AreNotEqual(0, build.ExitCode, build.StandardOutput);
+        Assert.AreEqual(0, starts, build.StandardOutput);
+        StringAssert.Contains(build.StandardOutput, "error SEL4010: ");
+        Assert.DoesNotContain("MSB4018", build.StandardOutput);
+        var last = LastResult.Find(subject.Fixture.ProjectPath).Result!;
+        Assert.IsNotNull(last.Outdated);
+    }
+
+    /// <summary>A build that finds nothing to verify still describes itself. Otherwise a new time, as after a checkout, leaves the answers outdated for good.</summary>
+    // issue 476
+    [TestMethod]
+    public async Task UnchangedBuildSettlesWhatOnlyLooksYounger()
+    {
+        var subject = Create(Good);
+        var project = subject.Fixture.ProjectPath;
+        await subject.AssertAsync(true, "The first build.");
+        foreach (var (what, change) in new (string, Action)[]
+        {
+            ("a new time of a source", () => { }), ("a comment in the project file", () => File.WriteAllText(project, File.ReadAllText(project).Replace("</Project>", "<!-- A remark. --></Project>", StringComparison.Ordinal))),
+        })
+        {
+            change();
+            File.SetLastWriteTimeUtc(subject.Fixture.SourcePath, File.GetLastWriteTimeUtc(Path.Combine(subject.Out, "result.json")).AddTicks(1));
+            StringAssert.Contains(LastResult.Find(project).Result!.Outdated, "is younger", what);
+            await subject.AssertAsync(false, what);
+            var last = LastResult.Find(project).Result!;
+            Assert.AreEqual((ResultStatus.Proven, null), (last.Status, last.Outdated), what);
+            Assert.IsNull(LiveProject.Read(project).Project!.Outdated(), what);
+        }
     }
 
     /// <summary>A list that was changed or cut off, a receipt that is gone, and what always asks for a new run.</summary>

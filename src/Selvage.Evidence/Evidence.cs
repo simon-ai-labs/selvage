@@ -197,7 +197,14 @@ public sealed record Counterexample
 
     /// <summary>What the DLL does, as a verb with its object: it returns a value or throws an exception.</summary>
     public static string Does(string actual)
-        => actual.StartsWith(Throw, StringComparison.Ordinal) ? "throws " + actual[Throw.Length..] : "returns " + actual;
+    {
+        var (verb, value) = Outcome(actual);
+        return $"{verb} {value}";
+    }
+
+    /// <summary>The verb and its object, for a report that marks the object.</summary>
+    public static (string Verb, string Value) Outcome(string actual)
+        => actual.StartsWith(Throw, StringComparison.Ordinal) ? ("throws", actual[Throw.Length..]) : ("returns", actual);
 }
 
 /// <summary>
@@ -224,19 +231,19 @@ public sealed record SecondKernelCheck
 
     /// <summary>Why the answer is no acceptance of this theorem in this proof file. Null: it is one.</summary>
     /// <param name="answer">What the kernel printed.</param>
-    /// <param name="throws">Whether the rule names exceptions; then the statement is another one.</param>
-    /// <param name="calls">Whether the statement must include preconditions at calls.</param>
-    /// <param name="independent">Whether the proof file also has to prove that the rule holds although other threads write.</param>
-    /// <param name="others">The theorems of the other rules, which the kernel may have been asked about together with this one.</param>
-    public string? Problem(string answer, string theorem, string proofSha256, IReadOnlyCollection<string> allowedAxioms, bool throws = false, bool calls = false, bool independent = false, IReadOnlyCollection<string>? others = null)
+    /// <param name="expected">The proof file the rule must have, and what its statement is about.</param>
+    /// <param name="others">The theorems of the other rules, which the kernel may have been asked about together with this one. It may be among them.</param>
+    public string? Problem(string answer, ExpectedProof expected, IReadOnlyCollection<string> allowedAxioms, IReadOnlyCollection<string> others)
     {
         ArgumentNullException.ThrowIfNull(answer);
-        ArgumentNullException.ThrowIfNull(theorem);
+        ArgumentNullException.ThrowIfNull(expected);
+        ArgumentNullException.ThrowIfNull(others);
         if (ExitCode != 0)
         {
             return $"it ended with code {ExitCode.ToString(System.Globalization.CultureInfo.InvariantCulture)}: {answer}";
         }
 
+        var (theorem, throws, calls, independent) = (expected.Theorem, expected.Throws, expected.Calls, expected.Independent);
         var space = Space(theorem);
         var parts = answer.ReplaceLineEndings("\n").Split("\n\n", StringSplitOptions.RemoveEmptyEntries).Select(p => string.Join(' ', p.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))).Where(p => p.Length > 0).ToList();
         var asked = $"{(throws ? "Throwing" : "Obligation")}{(calls ? "WithCalls" : "")} {space}.contract{(throws ? $" {space}.asked" : "")}{(calls ? $" {space}.calls" : "")}";
@@ -246,13 +253,13 @@ public sealed record SecondKernelCheck
         if (own.Count < (independent ? 4 : 3) || !models.Any(m => own[0] == $"theorem {theorem} : {m.Model}.{asked} {space}.Extracted.body := _"
                 && own[1] == $"theorem {space}.satisfiable : {m.Model}.Satisfiable {space}.contract{m.About} := _")
             || (independent && own[2] != $"theorem {space}.independent : Selvage.Program.Independent {space}.Extracted.body := _")
-            || own[^1] != $"def {Digest(theorem)} : String := \"{proofSha256}\"")
+            || own[^1] != $"def {Digest(theorem)} : String := \"{expected.ProofSha256}\"")
         {
             return "its answer does not name the required statement in this proof file";
         }
 
         // Everything else has to be an allowed axiom, or about another rule, which is judged on its own.
-        var known = (others ?? []).Where(o => o != theorem).SelectMany(o => Shown(o, independent: true)).ToHashSet(StringComparer.Ordinal);
+        var known = others.Where(o => o != theorem).SelectMany(o => Shown(o, independent: true)).ToHashSet(StringComparer.Ordinal);
         parts.RemoveRange(parts.IndexOf(own[0]), own.Count);
         return parts.Find(p => !allowedAxioms.Any(a => p.StartsWith($"axiom {a} ", StringComparison.Ordinal) || p.StartsWith($"axiom {a}.{{", StringComparison.Ordinal))
                 && !(p.Split(' ', 3) is ["theorem" or "def", var name, _] && known.Contains(name))) is { } other
@@ -279,9 +286,11 @@ public sealed record DefinitionsCheck
 
     /// <summary>Why the answer does not say that this theorem means the same. Null: it says so. Two empty texts are the same as well, so the theorem has to be named.</summary>
     /// <param name="answer">What the program printed.</param>
-    public string? Problem(string answer, string theorem, bool independent = false)
+    /// <param name="expected">The proof file the rule must have.</param>
+    public string? Problem(string answer, ExpectedProof expected)
     {
         ArgumentNullException.ThrowIfNull(answer);
+        ArgumentNullException.ThrowIfNull(expected);
         if (ExitCode != 0)
         {
             var what = ExitCode switch
@@ -294,7 +303,7 @@ public sealed record DefinitionsCheck
         }
 
         var lines = answer.ReplaceLineEndings("\n").Split('\n');
-        return SecondKernelCheck.Shown(theorem, independent).SkipLast(1).FirstOrDefault(t => !lines.Any(l => l.EndsWith($"theorem {t} justified by the solution", StringComparison.Ordinal))) is { } missing
+        return SecondKernelCheck.Shown(expected.Theorem, expected.Independent).SkipLast(1).FirstOrDefault(t => !lines.Any(l => l.EndsWith($"theorem {t} justified by the solution", StringComparison.Ordinal))) is { } missing
             ? $"The comparison of the definitions behind the proven statement ({Name}) does not name {missing[(missing.LastIndexOf('.') + 1)..]}." : null;
     }
 }
@@ -476,6 +485,10 @@ public sealed record ResultDocument
     public List<string> Notes { get; init; } = [];
 }
 
+/// <summary>Reads and writes an enum by the name of its value. .NET also takes a number, and any number.</summary>
+public sealed class EnumNameConverter<T>() : JsonStringEnumConverter<T>(namingPolicy: null, allowIntegerValues: false) where T : struct, Enum;
+
+/// <summary>The one reader and writer for the documents of Selvage.</summary>
 public static class EvidenceJson
 {
     public static readonly JsonSerializerOptions Options = new()
@@ -483,8 +496,9 @@ public static class EvidenceJson
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
         AllowDuplicateProperties = false,
-        // A null where the document needs a value makes it unreadable, instead of an exception wherever the value is used.
+        // A null or nothing where the document needs a value makes it unreadable, instead of an exception wherever the value is used.
         RespectNullableAnnotations = true,
+        TypeInfoResolver = new DefaultJsonTypeInfoResolver { Modifiers = { NothingMissing } },
         WriteIndented = true,
         NewLine = "\n",
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
@@ -494,4 +508,34 @@ public static class EvidenceJson
     public static string Write<T>(T value) => JsonSerializer.Serialize(value, Options) + "\n";
 
     public static T Read<T>(string json) => JsonSerializer.Deserialize<T>(json, Options) ?? throw new JsonException("Empty document.");
+
+    /// <summary>
+    /// What a record declares as not nullable in its parameters has to be there, and no list and no map has null as an entry. .NET checks neither: a missing parameter becomes null or 0,
+    /// and the annotations count for a property but not for the entries of a collection. <c>RespectRequiredConstructorParameters</c> would also ask for the parameters that may be null, which the writer leaves out.
+    /// </summary>
+    private static void NothingMissing(JsonTypeInfo type)
+    {
+        // Without a way to set it, a property belongs to an anonymous type, which is only written.
+        foreach (var property in type.Properties.Where(p => p is { Set: not null, AssociatedParameter: { IsNullable: false, HasDefaultValue: false } }))
+        {
+            property.IsRequired = true;
+        }
+
+        if (type.Kind == JsonTypeInfoKind.Enumerable)
+        {
+            type.OnDeserialized = list => Refuse((IEnumerable)list);
+        }
+        else if (type.Kind == JsonTypeInfoKind.Dictionary)
+        {
+            type.OnDeserialized = map => Refuse(((IDictionary)map).Values);
+        }
+
+        static void Refuse(IEnumerable entries)
+        {
+            if (entries.Cast<object?>().Contains(null))
+            {
+                throw new JsonException("A list or a map has null as an entry.");
+            }
+        }
+    }
 }

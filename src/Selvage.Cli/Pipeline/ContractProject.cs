@@ -194,7 +194,17 @@ public sealed record CompilationInputs
             return (null, $"The compiler inputs '{file}' were not found.");
         }
 
-        var (inputs, problem) = From(File.ReadAllLines(file).Where(l => l.Length > 0), $"The compiler inputs '{file}'");
+        string[] lines;
+        try
+        {
+            lines = File.ReadAllLines(file);
+        }
+        catch (Exception e) when (e.IsFileFailure)
+        {
+            return (null, $"The compiler inputs '{file}' cannot be read: {e.Message}");
+        }
+
+        var (inputs, problem) = From(lines.Where(l => l.Length > 0), $"The compiler inputs '{file}'");
         return inputs?.Missing is { } missing
             ? (null, $"The compiler inputs '{file}' name {missing}.")
             : (inputs, problem);
@@ -342,14 +352,14 @@ public sealed record CompilationInputs
 /// </summary>
 public static class ContractProject
 {
-    public static Task<BoundContracts> BindAsync(string projectPath, string configuration, CancellationToken ct = default)
+    public static Task<BoundContracts> BindAsync(string projectPath, string configuration, CancellationToken ct)
         => BindAsync(projectPath, configuration, null, ct);
 
-    public static Task<BoundContracts> BindAsync(string projectPath, string configuration, string? targetFramework, CancellationToken ct = default)
+    public static Task<BoundContracts> BindAsync(string projectPath, string configuration, string? targetFramework, CancellationToken ct)
         => BindAsync(projectPath, configuration, targetFramework, null, ProjectAccess.Build, ct);
 
     public static async Task<BoundContracts> BindAsync(string projectPath, string configuration, string? targetFramework,
-        CompilationInputs? captured, ProjectAccess access, CancellationToken ct = default)
+        CompilationInputs? captured, ProjectAccess access, CancellationToken ct)
     {
         var errors = new List<string>();
         if (!File.Exists(projectPath))
@@ -399,7 +409,7 @@ public static class ContractProject
 
         // In the order of the compiler, which is that of the attributes in the DLL: first its command line, then what the generators added. In which order they did is not known.
         var sources = inputs.Sources.Select(s => (Path: s, Generated: false)).Concat(inputs.Generated.Order(StringComparer.Ordinal).Select(g => (Path: g, Generated: true)))
-            .Select(s => new SourceFile(s.Path, File.ReadAllBytes(s.Path), s.Generated)).ToList();
+            .Select(s => new SourceFile(s.Path, RunFiles.Use(s.Path, File.ReadAllBytes), s.Generated)).ToList();
 
         // A check proves nothing. It accepts only evidence for the contract it reads, and another text of a clause is another contract.
         var ownCompilation = !access.MayBuild || (captured is null ? build : IsOutput(inputs, access));
@@ -433,7 +443,7 @@ public static class ContractProject
     /// </summary>
     private static bool IsOutput(CompilationInputs inputs, ProjectAccess access)
         => (access.Supplied.GetValueOrDefault(inputs.AssemblyName) ?? inputs.TargetPath) is var dll
-            && File.Exists(dll) && File.Exists(inputs.Output) && Hashing.Sha256File(dll) == Hashing.Sha256File(inputs.Output);
+            && File.Exists(dll) && File.Exists(inputs.Output) && RunFiles.Use(dll, Hashing.Sha256File) == RunFiles.Use(inputs.Output, Hashing.Sha256File);
 
     /// <summary>The compilation of the build, made from the same command line as by the compiler (CSharpCompiler.CreateCompilation). Null if its application configuration is not readable.</summary>
     internal static CSharpCompilation? Compile(CompilationInputs inputs, IEnumerable<SyntaxTree> trees, IEnumerable<MetadataReference> references)
@@ -447,7 +457,7 @@ public static class ContractProject
                 using var stream = File.OpenRead(configuration);
                 comparer = DesktopAssemblyIdentityComparer.LoadFromXml(stream);
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or System.Xml.XmlException)
+            catch (Exception e) when (e.IsFileFailure || e is ArgumentException or System.Xml.XmlException)
             {
                 return null;
             }
@@ -473,7 +483,7 @@ public static class ContractProject
     /// and its output was not recorded. Null if every method is known, or if <paramref name="dll"/> is no assembly,
     /// which the check of the rules reports. Names with '&lt;' belong to the compiler alone.
     /// </summary>
-    public static string? UndeclaredMethod(Compilation compilation, string assemblyPath, byte[] dll, CancellationToken ct = default)
+    public static string? UndeclaredMethod(Compilation compilation, string assemblyPath, byte[] dll, CancellationToken ct)
     {
         IReadOnlyList<MethodFact> built;
         try
@@ -506,10 +516,10 @@ public static class ContractProject
         }
     }
 
-    public static BoundContracts FromCompilation(Compilation compilation, CancellationToken ct = default)
+    public static BoundContracts FromCompilation(Compilation compilation, CancellationToken ct)
     {
         var errors = new List<string>();
-        var result = ContractBinder.Bind(compilation, ct, floatingPoint: true);
+        var result = ContractBinder.Bind(compilation, floatingPoint: true, ct);
         foreach (var diagnostic in result.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error))
         {
             errors.Add(diagnostic.ToString());
@@ -564,7 +574,7 @@ public static class ContractProject
                 Loops = declared.Loops,
                 AutoProof = auto,
                 ParameterNames = declared.Method.Parameters.Select(p => p.Name).ToList(),
-                Class = declared.Class is not { } standing ? null : new KeptClass(standing.Fields.Select(f => f.MetadataName).ToList(), standing.Keepers.Select(k => AttributeContracts.VerifyId(k))
+                Class = declared.Class is not { } standing ? null : new KeptClass(standing.Fields.Select(f => f.MetadataName).ToList(), standing.Keepers.Select(AttributeContracts.VerifyId)
                     .Select(id => rules.TryGetValue(id, out var kept) ? new Keeper(id, kept.Target.Signature, kept.Throws.Count > 0) : new Keeper(id, "", false)).ToList()),
                 Clauses = declared.IsContract ? [.. (declared.Class?.Clauses ?? []).Select(c => c.Syntax.NormalizeWhitespace(indentation: "", eol: " ").ToString()), .. Clauses(declared.Method, compilation)] : [],
                 Id = declared.Id,

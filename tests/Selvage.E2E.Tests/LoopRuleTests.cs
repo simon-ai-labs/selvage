@@ -39,6 +39,8 @@ public sealed class LoopRuleTests
             }
         """;
 
+    // Both and Sum have a limit for the number of rounds: the search for counterexamples runs them for many pairs of inputs, and with 2^31 rounds each it came close to
+    // its time budget. The other loops have no limit.
     [TestMethod]
     public async Task LoopsOfEveryFormAreProvenForAllInputs()
     {
@@ -101,7 +103,7 @@ public sealed class LoopRuleTests
                 [Verify]
                 public static long Sum(int count, int price)
                 {
-                    Spec.Requires(price >= 0 && price <= 1_000);
+                    Spec.Requires(price >= 0 && price <= 1_000 && count <= 1_000_000);
                     Spec.Throws<ArgumentOutOfRangeException>(count < 0);
                     Spec.Ensures((long r) => r >= count - 1L || price == 0);
 
@@ -335,7 +337,6 @@ public sealed class LoopRuleTests
 
         File.WriteAllText(file, EvidenceJson.Write(evidence with { Loops = [new LoopPlace(evidence.Loops![0].Head + 1, evidence.Loops[0].Slots)] }));
         var tampered = await fixture.RunAsync("check", outDir);
-        Assert.AreNotEqual(0, tampered.ExitCode, tampered.ToString());
-        StringAssert.Contains(tampered.Out + tampered.Error, Codes.StatementMismatch);
+        new RuleEvidence(outDir, results["Up"].Rule).IsRejected(tampered, Codes.StatementMismatch);
     }
 }

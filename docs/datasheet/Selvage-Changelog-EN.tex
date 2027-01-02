@@ -14,8 +14,8 @@
 \docsubtitle{What came with each version, and why}
 \doceyebrow{C\# contracts proved with Lean 4}
 \docshort{Selvage Change Log}
-\docversion{1.5.1}
-\docdate{1\,Jan\,2027}
+\docversion{1.6.0-dev}
+\docdate{2\,Jan\,2027}
 \docclassification{Public}
 
 \renewcommand\labsdisclaimer{%
@@ -47,10 +47,161 @@
 \labscover
   {Every version of Selvage with the functions, corrections and safeguards it brought. Each entry
    names the change in one line and explains in a few words what it does and why it was made.}
-  {\covermeta{State}{Toolchain 1.5.1}{Date}{1 January 2027}
+  {\covermeta{State}{Toolchain 1.6.0-dev}{Date}{2 January 2027}
    \covermeta{Repository}{\coverurl{github.com/simon-ai-labs/selvage}}{Classification}{Public}}
 
 \tableofcontents
+
+% =============================================================================
+\section{Version 1.6.0 (in development)}
+
+Not published yet. This version makes the code of Selvage and its tests clearer and sturdier. Each fact stands at one place, and where a
+stack trace, a wrong line or silence came before, a diagnostic says what is wrong. Each entry names what changes for the user.
+
+\subsection{Messages and tools}
+
+\change{471}{The editor shows what is wrong with a Spec.Always}
+{A \code{Spec.Always} that Selvage cannot use got its message \code{SEL1018} only from the build. The editor now shows it at the same place while you write, and no message about a contract can be missing there any more.}
+
+\change{470}{No Verify is left out without a message}
+{A method with a type that Selvage does not support was not proven and not reported if it had a clause at a loop, and \code{[method: Verify]} at a primary constructor or an event was ignored. Both are now \code{SEL1009}, so a project with such a method no longer passes.}
+
+\change{473}{selvage candidates names the right line and the right reason}
+{For a method outside the model the line could be that of another instruction, and the reason a call that is allowed or a sentence about code that no compiler writes. Line and reason are now those of the instruction that stands in the way, and \code{SEL1101} names the right method of \code{string} as well.}
+
+\change{563}{The editor shows what the calls of a rule mean}
+{The packages now contain the descriptions of \code{Spec.Requires}, \code{Spec.Ensures} and the rest beside the DLL, where an editor looks for them. A project with \code{Selvage.Sdk} no longer copies the contracts into its output, as it always was with \code{Selvage.Build}.}
+
+\change{467}{A rule about a set or dictionary that may be null is checked}
+{A rule that only asks whether a field with a set or dictionary is there ended in \code{SEL4010} if the keys were texts, a \code{Guid} or another type without a number. It is now proven or refuted like one about any other field.}
+
+\change{465}{A short method with an empty Nullable or an array is proven}
+{For a method with at most 256 inputs Selvage runs every case. It chose that also where the method uses an empty \code{Nullable} or reads an array, which the proof library refuses, and a true rule stayed open. Such a method now gets the ordinary proof, or a message that says what is missing.}
+
+\change{466}{The search of a method on long texts fits into its memory}
+{Every input of the search carried all texts of all inputs. For a limit such as 255 characters the process ran out of memory, and the rule ended in \code{SEL4010}. An input now has only the texts it uses, and none is tried twice.}
+
+\change{469}{An int? beside a double or a decimal gets a message}
+{A clause such as \code{q > 0.5} for an \code{int?} ended the tool with a stack trace, and in the editor all messages of the project were missing. It now gets \code{SEL1006} or \code{SEL1001} at its place, as the same comparison with an \code{int} does.}
+
+\change{476}{The last result is that of the project you ask for, also after a build that changed nothing}
+{\code{selvage result} kept calling a result outdated after a checkout, and could say that everything is proven about another project in the same directory or about a file saved while the verifier ran. The next build now settles the first, the others get no verdict, and \code{selvage status} follows \code{SelvageOutput} and \code{SelvageRequired} as the build does.}
+
+\change{468}{A violation stays known if a later input ends the process}
+{If a method overflowed the stack or ended the process at one input, the search forgot what it had found before, and the message was only that a tool failed. The inputs before that one now run again: a violation is \code{SEL2001} with its input, and otherwise \code{SEL4010} names the input at which the process ended.}
+
+\change{474}{A weaker contract on float or double is called weaker}
+{After a change of an approved contract the message says whether the new one is weaker, with an input that shows it. For \code{float} and \code{double} it claimed instead that the approval does not record the contract. A record that cannot be read now has a sentence of its own as well.}
+
+\change{477}{A failure ends ``Checking'', and live stop waits for the end of the service}
+{After some failures, such as a file in \code{obj} that another program held, the editor went on showing ``Checking'' although nobody was at work. It now says what is wrong, asks again with the next change, and makes one attempt to reach the service instead of one for each key. \code{selvage live stop} reports the end only when a new service can start.}
+
+\change{527}{Refused evidence names the theorem that differs}
+{If altered evidence named another theorem than the required one, \code{selvage check} refused it with a sentence that gave the same name twice. The sentence now has the name in the evidence and the required one. The unit tests check for every refusal which check refused it, and not only its code.}
+
+\change{475}{report.sarif points at the code, and report.md shows names and values as they are}
+{A refuted rule had no place in \code{report.sarif}, so that code scanning could not show it at the line. Every rule that is not proven now has the file, line and column of the message of the build. Backticks, \code{<Foo>} and line breaks from the code no longer break \code{report.md}, which also shows the hints, and \code{selvage inspect} prints one line for each method whatever its name contains.}
+
+\change{478}{Edits are checked with the same look at the Lean library, and share its places with the builds}
+{If the Lean package of a project changed while it was compiled, a build refused it and the verification of edits did not. Now both do, so no proof made with a changed library is stored for a later Debug build. The Lean processes that answer edits also count among those the machine may have, so that a build and an editor together need less memory.}
+
+\change{510}{New C\# files are noticed where the SDK compiles them, and linked directories stop nothing}
+{\code{selvage result} and the editor overlooked a new file in a directory such as \code{Storage/bin}, and took one in \code{.claude} for a part of the project. They now leave out exactly what the SDK leaves out. Directories that link to each other no longer keep \code{selvage result} or the verification of edits busy without end, and links in a circle no longer end \code{selvage mcp}.}
+
+\change{511}{No verdict stays on a text that Selvage could not read}
+{If an editor sent a change that could not be read, the old verdict stayed on the new text. It now goes, and the state names the file and says what to do. If the input is no message at all, \code{selvage lsp} says why before it ends.}
+
+\change{485}{Lean and the search end with Selvage}
+{If \code{selvage} was ended by a signal, Lean and a method under test went on, with up to 4\,GB or a core until somebody ended them. Ctrl+C and \code{kill} now end the tools first, and the command says \code{SEL4035}; if Selvage ends in any other way, Windows and Linux end its tools.}
+
+\change{486}{The time limit of a tool holds, and its output has a limit}
+{Selvage waited for the end of the output and not for the end of the tool. A process that a tool had left behind could hold it up for longer than allowed, and a success was reported as a used-up time limit. Now the end of the tool counts. A tool that writes more than 16 million characters is ended and named, and
+\code{leanexport} writes the 112\,MB for the second kernel into the file itself. A method under test has an empty console during the search, so what it logs no longer hides why the search failed.}
+
+\change{487}{A tool that used up its time limit is named as such}
+{When compiling the Lean library or a step of \code{selvage start} used up its time limit, the message said only that it had failed, or that the reason was above, where nothing stood. Now it names the time limit, or that the tool could not be started. If Lake cannot compile the library, \code{selvage init} says the
+exit code and the line of Lean that failed, always with \code{SEL4010}, as \code{selvage verify} did already.}
+
+\subsection{Damaged and unusual input}
+
+\change{479}{Damaged code in a class no longer ends the run}
+{If the DLL had damaged code in a method of a class with \code{Spec.Always}, the whole run ended with an exception, and no rule got a result. Now only the rules of this class are open with \code{SEL3004}, and the message names the method.}
+
+\change{480}{A damaged DLL or PDB gets a message}
+{A DLL or PDB that was cut off or changed while it was copied could end the run with an exception. Now \code{selvage inspect} says \code{SEL4005}, and for a damaged PDB or library the message names the file that cannot be read.}
+
+\change{481}{Limits for what a DLL can say about its types}
+{A DLL whose types or signatures have no end, or a library that puts types together from thousands of others, could use up the stack or the memory. Selvage now asks for that first: a damaged DLL ends with \code{SEL4005}, and a library that is damaged or needs too much is named in \code{SEL1101}.}
+
+\change{482}{Changed evidence gets a message in every case}
+{A \code{null} in a list, a missing value or a number in the place of a status could end \code{selvage check} and \code{selvage result} with an exception. Now they say \code{SEL4007}; a catalog written by hand needs the name of a level, such as \code{"Cil"}, and no longer takes its number.}
+
+\change{483}{No forbidden word hides behind a literal}
+{Selvage refuses an \code{axiom} and similar words in the Lean files of a project. A word behind a name, number or symbol that ends like the start of a text could be taken for a part of the text; now the filter splits the file as Lean does.}
+
+\change{484}{A limit for the size of every clause}
+{Joined texts, conditionals and \code{GetValueOrDefault} repeat their operands, and a short clause could grow until the memory was full. Now every expression with more than 4096 terms is refused with \code{SEL1001} at its place, as it was for the calls of \code{Math}.}
+
+\change{488}{A lock that cannot be opened is no longer waited for}
+{If a directory could not be written to and had the lock file of an earlier run, Selvage took every error for a lock that somebody holds. \code{selvage setup} and \code{selvage verify --out} then waited without end, and a build proved one rule at a time without a word. Now only a file that another process has open counts as
+held, and everything else is said at once with its reason.}
+
+\change{489}{\code{.mcp.json} and \code{selvage.required.json} stay whole if writing them fails}
+{\code{selvage mcp --configure} and \code{selvage approve} emptied the file before they filled it, so a full disk or the end of the process cost its old content, in \code{.mcp.json} also the entries of other servers. Now the new text is written beside the file, which is then replaced in one step. Links, access rights and
+the refusal of a read-only file stay. The command needs the right to write in the directory.}
+
+\change{490}{A place that cannot be used is a message and no crash}
+{If Selvage could not write where \code{--out} or \code{--required} pointed, for example below a file or on a full disk, the command ended with a stack trace, and \code{selvage bind --format json} gave no document. Now it ends with \code{SEL4010}, the path and the reason. Evidence that cannot be opened is a problem of its rule,
+\code{SEL4007}, and \code{selvage mcp --configure} no longer blames an argument when the file is the problem.}
+
+\subsection{Documentation}
+
+\change{524}{A private way to report a false proof or a weakness}
+{\code{SECURITY.md} says where to report, what belongs there and which versions are corrected. Until now only a public issue was possible, so everybody knew of a weakness before there was a corrected version.}
+
+\change{558}{What the next Lean means for the second kernel}
+{Lean 4.38 no longer contains \code{nanoda}, the second kernel of every release. The decision about the second kernel now says so, names the ways on, and keeps Lean 4.37.1 until one is chosen, so that no update drops the check in passing.}
+
+\change{559}{The limit of the list of axioms is written down}
+{In Lean 4.37.1 the list of axioms that Selvage checks after each proof can miss axioms of imported declarations. No wrong proof is known from this; the documents now name the limit and the checks that stand beside it.}
+
+\subsection{For contributors}
+
+\change{555}{When code becomes a lambda, a local function, a method or a class}
+{\code{AGENTS.md} has ten short rules about the form of code, each with its origin and most with an example. The question came up in nearly every change, and each was answered anew. Nothing is rewritten only to follow them.}
+
+\change{519}{A new .NET SDK no longer stops the checks}
+{The workflows took the newest .NET SDK, so the next feature band would have blocked every merge and release with \code{SEL4009}. The packages are now built with exactly SDK 11.0.101, and tried with the newest patch of 11.0.1xx. Which SDKs a user may have is unchanged.}
+
+\change{518}{The build reports lost tasks, unused code and wrong layout}
+{The rules of .NET 11 and a fixed layout are on for the source and the tests of Selvage, and each rule that is off has its reason beside it. They found a \code{selvage mcp} that waited forever when its input failed with an unexpected error: it now ends with that error.}
+
+\change{520}{The container and the tests of VS Code are tried by themselves}
+{The container of the README could not write into a project that belongs to somebody else. The command now has \code{--user}, and a workflow runs it each week. Every test of the extension for VS Code runs when an editor changes and for each release, and the conformance cases are compared with the script that writes them.}
+
+\change{538}{A failed test says which value was wrong}
+{The tests use MSTest 4.5.3, because only the latest version is supported, and its rules are on. At about 200 places a test only said that something was not true; now it names the value or the list it looked at.}
+
+\change{529}{End-to-end tests of a refusal name the status and the code}
+{Some tests with the real prover only asked that a rule is not proven or that the exit code is not 0. An error of a tool fits that as well, so such a test could be green and have checked nothing. They now name the status, the code and a part of the reason.}
+
+\change{536}{No test passes on Windows with half of its checks left out}
+{Two tests ended early on Windows and were reported as passed, one of them before it had tried that a wrong proof library is refused. One now runs there as a whole, the part of the other about links is reported as skipped, and a check finds the next test of this kind.}
+
+\change{528}{Every check on a kept proof has a test}
+{A proof that \code{selvage.proofs.json} keeps must not claim a report of Lean, a second kernel or another DLL. Only two of these nine claims were really tested, so the check of another one could have disappeared unnoticed. Now a test fails for each of them, and for a second kernel beside a proof of the local store.}
+
+\change{517}{The decision about one rule stands in short steps}
+{The method that decides whether a rule counts as proven had 390 lines and derived in nine places where a proof comes from. It now names that origin once, and every group of checks is a step of its own, in the same order and with the same codes and messages. A test lists for each origin which fields the evidence must have and which it must not.}
+
+\change{526}{A test about a refused method names the reason}
+{About a hundred cases only asked whether Selvage refuses a method. If a check disappeared and another one refused the same method, nobody learned of it; three cases already tested something else than their name says. Every case now names its reason, and a test that expects a method to be accepted shows why it is not.}
+
+\change{530}{The tests find, load and run a method in one way}
+{Nearly every test class had its own copy of the code that finds the method under test, asks the extractor about it and runs it. They now share one, which also keeps a loaded DLL for the whole run, as the measurement of the coverage needs it. A test that changes a source now fails if the text to replace is not there; before, it went on with the unchanged source.}
+
+\change{531}{A test that changes a DLL fails at once if it does not change the place it means}
+{Many tests show that Selvage refuses a DLL that no compiler writes. They now name the instruction or the row they change, and a change that finds its place not at all or more than once ends the test with that reason; before, it could land somewhere else in the file without a word.}
 
 % =============================================================================
 \section{Version 1.5.2 (in development)}

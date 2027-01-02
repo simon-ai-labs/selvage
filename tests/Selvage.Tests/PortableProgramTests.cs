@@ -23,11 +23,9 @@ public sealed class PortableProgramTests
     private static ProgramImage Extract(string members, string front = "")
     {
         var image = TestAssemblies.Compile("Portable", $"using System;\n{front}{Types}public static class T {{ {members} }}\n");
-        using var pe = new PEReader(new MemoryStream(image, writable: false));
-        var md = pe.GetMetadataReader();
-        var token = MetadataTokens.GetToken(md.TypeDefinitions.Select(md.GetTypeDefinition).Single(t => md.GetString(t.Name) == "T").GetMethods().Single(m => md.GetString(md.GetMethodDefinition(m).Name) == "M"));
+        var token = TestImage.Method(image);
         var extraction = ProgramExtractor.Extract(image, token, [], texts: IrText.Number);
-        Assert.IsNull(extraction.Unsupported);
+        Expect.Accepted(extraction.Unsupported);
         return extraction.Image!;
     }
 
@@ -44,7 +42,7 @@ public sealed class PortableProgramTests
     {
         var (before, after) = (Extract(members), Extract(members, Front));
         Assert.AreNotEqual(ProgramText.Token(before.Entry), ProgramText.Token(after.Entry));
-        Assert.IsTrue(before.Methods.Zip(after.Methods).Any(m => !m.First.Body.SequenceEqual(m.Second.Body)), "The bytes name what moved.");
+        Assert.Contains(m => !m.First.Body.SequenceEqual(m.Second.Body), before.Methods.Zip(after.Methods), "The bytes name what moved.");
         var (first, second) = (PortableProgram.Of(before)!, PortableProgram.Of(after)!);
         var text = ProgramText.Section(first);
         Assert.AreEqual(text, ProgramText.Section(second));
@@ -100,7 +98,7 @@ public sealed class PortableProgramTests
         var sum = string.Concat(Enumerable.Repeat("a = checked(a * 31 + 1000000); ", 30));
         var image = Extract($"public static int M(int a) {{ try {{ {sum} return a; }} catch (OverflowException) {{ return 0; }} }}", Front);
         var method = PortableProgram.Of(image)!.Image.Methods.Single();
-        Assert.AreEqual(image.Methods.Single().Body.Length, method.Body.Length);
+        Assert.HasCount(image.Methods.Single().Body.Length, method.Body);
         Assert.AreEqual(0x01000001, BinaryPrimitives.ReadInt32LittleEndian(method.Body.AsSpan(method.Body.Length - 4)));
     }
 
@@ -130,7 +128,7 @@ public sealed class PortableProgramTests
         var emitted = compilation.Emit(buffer);
         Assert.IsTrue(emitted.Success, string.Join("\n", emitted.Diagnostics));
         var image = buffer.ToArray();
-        var bound = ContractProject.FromCompilation(compilation);
+        var bound = ContractProject.FromCompilation(compilation, CancellationToken.None);
         Assert.IsEmpty(bound.Errors, string.Join("\n", bound.Errors));
         var source = bound.CodeRules.Single(c => c.Signature.Contains($"::{method}(", StringComparison.Ordinal));
         var token = System.Reflection.Assembly.Load(image).GetType("T")!.GetMethod(method)!.MetadataToken;

@@ -307,8 +307,8 @@ public sealed class IrTypeCheckerTests
         CollectionAssert.Contains(Errors(null, Items(), Items(old: false)).ToList(), "observe: a rule compares at most one pair of arrays or lists.");
         CollectionAssert.Contains(Errors(IrExpr.Param(0, IrType.Bool), Items(old: false)).ToList(), "observe/0: the precondition reads fields as they are before the call.");
         CollectionAssert.Contains(Errors(null, Items(read: [Items()])).ToList(), "observe/0: entries are not compared as arrays.");
-        Assert.IsTrue(Errors(null, Items(same: IrExpr.Param(0, IrType.Int32))).Any(e => e.EndsWith("postcondition must be Bool.", StringComparison.Ordinal)));
-        Assert.IsTrue(Errors(null, Items(same: Ir.Bin(IrOp.Eq, IrExpr.Param(0, IrType.Int32), IrExpr.Param(9, IrType.Int32)))).Any(e => e.Contains("parameter index 9", StringComparison.Ordinal)));
+        Assert.Contains(e => e.EndsWith("postcondition must be Bool.", StringComparison.Ordinal), Errors(null, Items(same: IrExpr.Param(0, IrType.Int32))));
+        Assert.Contains(e => e.Contains("parameter index 9", StringComparison.Ordinal), Errors(null, Items(same: Ir.Bin(IrOp.Eq, IrExpr.Param(0, IrType.Int32), IrExpr.Param(9, IrType.Int32)))));
     }
 
     [TestMethod]

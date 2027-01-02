@@ -6,7 +6,6 @@ namespace Selvage.Tests;
 /// an SDK that the toolchain lock does not admit.
 /// </summary>
 [TestClass]
-[DoNotParallelize]
 public sealed class ProofLibraryTests
 {
     private const string ProfileName = "net11-release";
@@ -101,10 +100,10 @@ public sealed class ProofLibraryTests
         };
         var exit = await (command switch
         {
-            "verify" => VerifyPipeline.RunAsync(options),
-            "check" => Decision.DecideAsync(options),
-            "accept" => VerifyPipeline.AcceptAsync(options),
-            _ => VerifyPipeline.ApproveAsync(options),
+            "verify" => VerifyPipeline.RunAsync(options, CancellationToken.None),
+            "check" => Decision.DecideAsync(options, CancellationToken.None),
+            "accept" => VerifyPipeline.AcceptAsync(options, CancellationToken.None),
+            _ => VerifyPipeline.ApproveAsync(options, CancellationToken.None),
         });
         return (exit, output.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries));
     }
@@ -159,7 +158,7 @@ public sealed class ProofLibraryTests
 
         if (command != "approve")
         {
-            Assert.IsFalse(decisions.Any(File.Exists), "No decision of an earlier run is left.");
+            Assert.DoesNotContain(File.Exists, decisions, "No decision of an earlier run is left.");
         }
     }
 
@@ -377,6 +376,82 @@ public sealed class ProofLibraryTests
         Assert.AreEqual(counts, rule.Reason == $"The proof directory '{Proofs}' changed while the library was compiled. Verify again.", rule.Reason);
     }
 
+    private async Task<(LiveTools? Tools, string? Problem)> PrepareForEditsAsync(FakeTool tool, LeanGate? gate = null)
+        => await VerifyPipeline.PrepareAsync(Edits(tool), Path.Combine(_directory.Path, "lean-1"), gate ?? new LeanGate(1), CancellationToken.None);
+
+    private VerifyOptions Edits(FakeTool tool) => new() { LockPath = _lock, Profile = ProfileName, ProofRoot = Proofs, Library = Library, OutDir = Out, Lake = tool.Executable, Out = TextWriter.Null };
+
+    private static FakeTool Lake() => new FakeTool().Prints($"Lean (version {LeanVersion}, x86_64-unknown-linux-gnu, commit 0123456789ab, Release)\n");
+
+    /// <summary>The live service looks at the library as a build does. Otherwise a proof made with a changed library would be stored under the digest of the clean one.</summary>
+    // issue 478
+    [TestMethod]
+    [DataRow(Expr, true)]
+    [DataRow("lakefile.toml", true)]
+    [DataRow("lake-manifest.json", false)]
+    public async Task SourceThatChangesWhileTheLibraryIsCompiledGivesNoToolsForEdits(string file, bool counts)
+    {
+        using var tool = Lake().Changes(Path.Join(Proofs, file));
+        var (tools, problem) = await PrepareForEditsAsync(tool);
+        StringAssert.Contains(File.ReadAllText(Path.Join(Proofs, file)), "-- built", "The build of the library ran.");
+        Assert.AreEqual(counts ? $"SEL4010: The proof directory '{Proofs}' changed while the library was compiled. Verify again." : null, problem);
+        Assert.AreEqual(counts, tools is null);
+    }
+
+    // issue 478
+    [TestMethod]
+    public async Task EveryLeanProcessOfAnEditWaitsAtTheGateOfTheService()
+    {
+        using var tool = Lake();
+        var gate = new LeanGate(1);
+        var (tools, problem) = await PrepareForEditsAsync(tool, gate);
+        Assert.IsNotNull(tools, problem);
+        Assert.AreSame(gate, tools.Fast.Gate);
+        Assert.AreSame(gate, tools.Ordinary.Gate);
+    }
+
+    // issue 478
+    [TestMethod]
+    public async Task ForbiddenConstructGivesNoToolsForEditsAndTheSentenceOfTheBuild()
+    {
+        foreach (var directory in new[] { Library, Proofs })
+        {
+            File.WriteAllText(Path.Combine(directory, Expr), Original + "@[implemented_by a] def b := 1\n");
+        }
+
+        using var tool = Lake();
+        var (tools, problem) = await PrepareForEditsAsync(tool);
+        Assert.IsNull(tools);
+        StringAssert.StartsWith(problem, $"{Codes.ProofPolicy}: {Expr}:3: ");
+        var (_, lines) = await RunAsync("verify", "text", tool.Executable);
+        CollectionAssert.Contains(lines, "Error: " + problem);
+        Assert.IsFalse(tool.WasAsked);
+    }
+
+    // issue 478
+    [TestMethod]
+    public async Task ToolsForEditsFitUntilTheLockOrTheLibraryChanges()
+    {
+        using var tool = Lake();
+        var (tools, problem) = await PrepareForEditsAsync(tool);
+        Assert.IsNotNull(tools, problem);
+        bool Fit() => VerifyPipeline.StillFit(tools, Edits(tool));
+        Assert.IsTrue(Fit());
+
+        var (toolLock, library) = (File.ReadAllText(_lock), Path.Combine(Proofs, Expr));
+        File.WriteAllText(_lock, toolLock.ReplaceLineEndings("\r\n"));
+        Assert.IsTrue(Fit(), "Git may write other line endings.");
+
+        File.WriteAllText(_lock, toolLock + " ");
+        Assert.IsFalse(Fit());
+        File.WriteAllText(_lock, toolLock);
+        File.WriteAllText(library, Original + "-- Two.\n");
+        Assert.IsFalse(Fit());
+
+        File.WriteAllText(library, Original.ReplaceLineEndings("\r\n"));
+        Assert.IsFalse(Fit(), "The digest of the directory counts every byte of the library. The tools are only prepared once more.");
+    }
+
     /// <summary>
     /// A file that cannot be read ends each command with a diagnostic, not with an exception. Nothing is known about the library then, so Lean
     /// is not asked about the changed contract either.
@@ -515,15 +590,15 @@ public sealed class ProofLibraryTests
             File.WriteAllText(path, text.ReplaceLineEndings("\r\n"));
             Assert.IsNull(ProofWorkspace.LibraryProblem(Proofs, None, "test", false), text);
             File.AppendAllText(path, "srcDir = \"other\"\n");
-            StringAssert.Contains(ProofWorkspace.LibraryProblem(Proofs, None, "test", false)!, path);
+            StringAssert.Contains(ProofWorkspace.LibraryProblem(Proofs, None, "test", false), path);
         }
 
         File.Delete(path);
-        StringAssert.Contains(ProofWorkspace.LibraryProblem(Proofs, Library, "test", false)!, path);
+        StringAssert.Contains(ProofWorkspace.LibraryProblem(Proofs, Library, "test", false), path);
         File.WriteAllText(path, ProofWorkspace.Lakefile("Rules"));
         var alternative = Path.Combine(Proofs, "lakefile.lean");
         File.WriteAllText(alternative, "-- alternative");
-        StringAssert.Contains(ProofWorkspace.LibraryProblem(Proofs, Library, "test", false)!, alternative);
+        StringAssert.Contains(ProofWorkspace.LibraryProblem(Proofs, Library, "test", false), alternative);
     }
 
     /// <summary>The lakefile as 1.1.0 wrote it, or 1.0.1, which named the package after the assembly.</summary>

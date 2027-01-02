@@ -30,14 +30,17 @@ public sealed record ToolchainLockFile(string Path, ToolchainLock? Lock, string 
         return a.SinglePath(OptionNames.Lock) ?? (File.Exists(bundled) ? bundled : a.Required(OptionNames.Lock));
     }
 
-    public static async Task<ToolchainLockFile> ReadAsync(string path, CancellationToken ct = default)
+    /// <summary>The digest of the text of a lock. Git may write other line endings; they change nothing.</summary>
+    internal static string DigestOf(string text) => Hashing.Sha256Hex(text.ReplaceLineEndings("\n"));
+
+    public static async Task<ToolchainLockFile> ReadAsync(string path, CancellationToken ct)
     {
         try
         {
             var text = await File.ReadAllTextAsync(path, ct).ConfigureAwait(false);
-            return new(path, EvidenceJson.Read<ToolchainLock>(text), "") { Digest = Hashing.Sha256Hex(text.ReplaceLineEndings("\n")) };
+            return new(path, EvidenceJson.Read<ToolchainLock>(text), "") { Digest = DigestOf(text) };
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
+        catch (Exception e) when (e.IsFileFailure || e is JsonException)
         {
             return new(path, null, e.Message);
         }

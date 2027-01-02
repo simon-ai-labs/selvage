@@ -88,18 +88,16 @@ public static class Hints
     {
         try
         {
-            if (!image.Pe.TryOpenAssociatedPortablePdb(dll, p => File.Exists(p) ? new MemoryStream(File.ReadAllBytes(p), writable: false) : null, out var provider, out _))
+            using var symbols = image.Symbols(dll);
+            if (symbols is null)
             {
                 return false;
             }
 
-            using (provider)
-            {
-                read(provider!.GetMetadataReader());
-                return true;
-            }
+            read(symbols.GetMetadataReader());
+            return true;
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or BadImageFormatException)
+        catch (Exception e) when (e.IsFileFailure || e is BadImageFormatException)
         {
             return false;
         }

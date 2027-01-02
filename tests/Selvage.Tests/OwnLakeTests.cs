@@ -8,7 +8,6 @@ namespace Selvage.Tests;
 /// <c>init</c> compiles nothing with another Lean than the pinned one. Lake is a stand-in (<see cref="FakeTool"/>) that prints a version.
 /// </summary>
 [TestClass]
-[DoNotParallelize]
 public sealed class OwnLakeTests
 {
     private const string FakeToolExit = "SELVAGE_FAKE_EXIT";
@@ -142,6 +141,34 @@ public sealed class OwnLakeTests
         Assert.AreEqual(ExitCodes.TechnicalError, exit, output);
         StringAssert.StartsWith(error, "Error: SEL4010: '.lake/build/lib/lean/Selvage.olean' of the proof library");
         Assert.IsFalse(Directory.Exists(entry));
+    }
+
+    /// <summary>What Lake wrote stands in the output, and the message names the line of Lean that failed.</summary>
+    [TestMethod] // issue 487
+    [DataRow(false, DisplayName = "the library of the machine")]
+    [DataRow(true, DisplayName = "the library of a package with a name of its own")]
+    public void ALibraryThatLakeCannotCompileIsNamedWithItsCode(bool package)
+    {
+        const string why = "error: Selvage/Expr.lean:3:1: unknown identifier";
+        using var tool = new FakeTool().Prints(Version(Pinned) + why + "\n").Complains("error: build failed\n");
+        var library = Library();
+        Environment.SetEnvironmentVariable(FakeTool.BuildExitVariable, "1");
+        try
+        {
+            string[] place = package ? ["--proofs", Proofs, "--name", "App"] : ["--out", Path.Combine(_directory.Path, "out")];
+            File.WriteAllText(Path.Combine(library, "lean-toolchain"), Pinned + "\n");
+
+            var (exit, output, error) = Run(null, tool.Home, ["init", "--lock", Path.Combine(Repo.Root, "eng", "toolchain.lock.json"), "--library", library, .. place]);
+
+            Assert.AreEqual(ExitCodes.TechnicalError, exit, output);
+            Assert.AreEqual($"Error: {Codes.ToolFailure}: lake build Selvage exited with code 1: {why} | error: build failed\n", error.ReplaceLineEndings("\n"));
+            StringAssert.Contains(output, "\n" + why);
+            Assert.AreEqual("build Selvage", tool.Arguments);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(FakeTool.BuildExitVariable, null);
+        }
     }
 
     // issue 210

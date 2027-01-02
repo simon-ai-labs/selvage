@@ -35,11 +35,10 @@ public sealed class ReferencedMemberTests
         }
         """;
 
-    private static object? Call(byte[] image, byte[]? library = null, byte[]? middle = null)
+    private static bool Call(byte[] image, byte[]? library = null, byte[]? middle = null)
     {
-        var context = new AssemblyLoadContext("referenced members", isCollectible: false);
-        context.Resolving += (c, name) => (name.Name == "Domain" ? library : name.Name == "Middle" ? middle : null) is { } found ? c.LoadFromStream(new MemoryStream(found)) : null;
-        return context.LoadFromStream(new MemoryStream(image)).GetType("Shop")!.GetMethod("Pos")!.Invoke(null, [123456789]);
+        var subject = TestImage.Load(image, (c, name) => (name.Name == "Domain" ? library : name.Name == "Middle" ? middle : null) is { } found ? c.LoadFromStream(new MemoryStream(found)) : null);
+        return (bool)subject.GetType("Shop")!.GetMethod("Pos")!.Invoke(null, [123456789])!;
     }
 
     /// <summary>
@@ -61,7 +60,7 @@ public sealed class ReferencedMemberTests
     private static void IsRefused(Fixture fixture, CliResult run, string reason)
     {
         Assert.AreEqual(ExitCodes.Open, run.ExitCode, run.ToString());
-        Assert.IsTrue(run.Out.Split('\n').Any(l => l.StartsWith(fixture.SourcePath + "(8,24)", StringComparison.Ordinal) && l.Contains("SEL1101", StringComparison.Ordinal) && l.Contains(reason, StringComparison.Ordinal)), run.ToString());
+        Assert.Contains(l => l.StartsWith(fixture.SourcePath + "(8,24)", StringComparison.Ordinal) && l.Contains("SEL1101", StringComparison.Ordinal) && l.Contains(reason, StringComparison.Ordinal), run.Out.Split('\n'), run.ToString());
     }
 
     /// <summary>The example of the issue: the reference to <c>string.Trim</c> says that it returns an <c>object</c>.</summary>
@@ -73,10 +72,10 @@ public sealed class ReferencedMemberTests
         Assert.AreEqual(ExitCodes.Fulfilled, compiled.ExitCode, "Neighbouring case, the DLL of the compiler: " + compiled);
 
         var image = File.ReadAllBytes(fixture.AssemblyPath);
-        Assert.AreEqual(true, Call(image));
+        Assert.IsTrue(Call(image));
         // An instance method without parameters that returns a string, with its length in front (ECMA-335 II.23.2.2).
         byte[] signature = [3, 0x20, 0, 0x0E];
-        image[image.AsSpan().IndexOf(signature) + 3] = 0x1C;
+        image.AsSpan(ImageChanges.Only(image, signature))[3] = 0x1C;
         var thrown = Assert.ThrowsExactly<System.Reflection.TargetInvocationException>(() => Call(image));
         Assert.IsInstanceOfType<MissingMethodException>(thrown.InnerException, "The rule is false for the changed DLL.");
         var changed = fixture.WithImage(image);
@@ -99,7 +98,7 @@ public sealed class ReferencedMemberTests
         Assert.AreEqual(ExitCodes.Fulfilled, (await fixture.RunAsync("check", outDir)).ExitCode);
         var image = File.ReadAllBytes(fixture.AssemblyPath);
         var neighbour = Path.Combine(Path.GetDirectoryName(fixture.AssemblyPath)!, "Domain.dll");
-        Assert.AreEqual(true, Call(image, File.ReadAllBytes(neighbour)));
+        Assert.IsTrue(Call(image, File.ReadAllBytes(neighbour)));
 
         WriteLibrary(neighbour, text.Replace("Of(int n)", "Of(long n)", StringComparison.Ordinal));
         var thrown = Assert.ThrowsExactly<System.Reflection.TargetInvocationException>(() => Call(image, File.ReadAllBytes(neighbour)));
@@ -130,7 +129,7 @@ public sealed class ReferencedMemberTests
         Assert.AreEqual(ExitCodes.Fulfilled, compiled.ExitCode, compiled.ToString());
         var image = File.ReadAllBytes(fixture.AssemblyPath);
         var neighbour = Path.Combine(Path.GetDirectoryName(fixture.AssemblyPath)!, "Domain.dll");
-        Assert.AreEqual(true, Call(image, File.ReadAllBytes(neighbour)));
+        Assert.IsTrue(Call(image, File.ReadAllBytes(neighbour)));
 
         WriteLibrary(neighbour, "namespace Domain; " + after);
         var thrown = Assert.ThrowsExactly<System.Reflection.TargetInvocationException>(() => Call(image, File.ReadAllBytes(neighbour)));
@@ -151,7 +150,7 @@ public sealed class ReferencedMemberTests
         var neighbour = Fixture.Create("Shop", source);
         var loaded = await neighbour.RunAsync("verify", neighbour.NewOut());
         Assert.AreEqual(ExitCodes.Fulfilled, loaded.ExitCode, "Neighbouring case: " + loaded);
-        Assert.AreEqual(true, Call(File.ReadAllBytes(neighbour.AssemblyPath)));
+        Assert.IsTrue(Call(File.ReadAllBytes(neighbour.AssemblyPath)));
 
         var fixture = Fixture.Create("Shop", source.Replace("where T : class, U", "where T : U", StringComparison.Ordinal));
         IsRefused(fixture, await fixture.RunAsync("verify", fixture.NewOut(), "--format", "msbuild"), "Shop::Slow needs Only`1, whose type parameter T does not take T[] in the assembly");
@@ -167,7 +166,7 @@ public sealed class ReferencedMemberTests
         var neighbour = Fixture.Create("Shop", source);
         var loaded = await neighbour.RunAsync("verify", neighbour.NewOut());
         Assert.AreEqual(ExitCodes.Fulfilled, loaded.ExitCode, "Neighbouring case: " + loaded);
-        Assert.AreEqual(true, Call(File.ReadAllBytes(neighbour.AssemblyPath)));
+        Assert.IsTrue(Call(File.ReadAllBytes(neighbour.AssemblyPath)));
 
         var fixture = Fixture.Create("Shop", source.Replace("class Low", "interface Low", StringComparison.Ordinal));
         IsRefused(fixture, await fixture.RunAsync("verify", fixture.NewOut(), "--format", "msbuild"), "Shop::Slow needs Needs`1, whose type parameter T does not take Low in the assembly");
@@ -197,7 +196,7 @@ public sealed class ReferencedMemberTests
         {
             if (name == "Middle.dll")
             {
-                Assert.AreEqual(true, Called());
+                Assert.IsTrue(Called());
                 var alone = await fixture.RunAsync("verify", fixture.NewOut("alone"), "--assembly", "Shop=" + fixture.AssemblyPath);
                 Assert.AreEqual(ExitCodes.Fulfilled, alone.ExitCode, "Neighbouring case, one later version: " + alone);
             }
@@ -209,7 +208,7 @@ public sealed class ReferencedMemberTests
         Assert.IsInstanceOfType<TypeLoadException>(thrown.InnerException, "The rule is false with both later versions.");
         IsRefused(fixture, await fixture.RunAsync("verify", fixture.NewOut("later"), "--format", "msbuild", "--assembly", "Shop=" + fixture.AssemblyPath), "Shop::Slow needs Middle.ITwo, an interface that is above itself");
 
-        object? Called() => Call(File.ReadAllBytes(fixture.AssemblyPath), File.ReadAllBytes(Path.Combine(directory, "Domain.dll")), File.ReadAllBytes(Path.Combine(directory, "Middle.dll")));
+        bool Called() => Call(File.ReadAllBytes(fixture.AssemblyPath), File.ReadAllBytes(Path.Combine(directory, "Domain.dll")), File.ReadAllBytes(Path.Combine(directory, "Middle.dll")));
     }
 
     /// <summary>
@@ -228,7 +227,7 @@ public sealed class ReferencedMemberTests
         AddReference(near, other);
         var accepted = await near.RunAsync("verify", near.NewOut());
         Assert.AreEqual(ExitCodes.Fulfilled, accepted.ExitCode, "Neighbouring case: " + accepted);
-        Assert.AreEqual(true, Call(File.ReadAllBytes(near.AssemblyPath), File.ReadAllBytes(other.AssemblyPath)));
+        Assert.IsTrue(Call(File.ReadAllBytes(near.AssemblyPath), File.ReadAllBytes(other.AssemblyPath)));
 
         var domain = Fixture.Create("Domain", $"namespace Domain; public static class Text {{ {members} }}");
         var fixture = Fixture.Create("Shop", Source(message));
@@ -236,7 +235,7 @@ public sealed class ReferencedMemberTests
         IsRefused(fixture, await fixture.RunAsync("verify", fixture.NewOut(), "--format", "msbuild"), "Shop::Slow uses Domain.Text::" + (message.Contains("Native", StringComparison.Ordinal) ? "Native, " : "Of, ") + reason);
         if (exception == typeof(InvalidProgramException) && OperatingSystem.IsWindows())
         {
-            Assert.AreEqual(true, Call(File.ReadAllBytes(fixture.AssemblyPath), File.ReadAllBytes(domain.AssemblyPath)), "Only .NET on Windows has such methods.");
+            Assert.IsTrue(Call(File.ReadAllBytes(fixture.AssemblyPath), File.ReadAllBytes(domain.AssemblyPath)), "Only .NET on Windows has such methods.");
             return;
         }
 
@@ -285,7 +284,7 @@ public sealed class ReferencedMemberTests
         var image = File.ReadAllBytes(fixture.AssemblyPath);
 
         var neighbour = WithFlag(MethodAttributes.SpecialName);
-        Assert.AreEqual(true, Call(neighbour));
+        Assert.IsTrue(Call(neighbour));
         var loaded = await fixture.RunAsync("verify", fixture.NewOut("neighbour"), "--assembly", "Shop=" + fixture.WithImage(neighbour));
         Assert.AreEqual(ExitCodes.Fulfilled, loaded.ExitCode, "Neighbouring case: " + loaded);
 
@@ -295,17 +294,8 @@ public sealed class ReferencedMemberTests
         IsRefused(fixture, await fixture.RunAsync("verify", fixture.NewOut("changed"), "--format", "msbuild", "--assembly", "Shop=" + fixture.WithImage(changed)),
             "Shop::Slow needs Box, whose Unused is virtual and also static or native in the assembly, as no compiler writes it");
 
-        byte[] WithFlag(MethodAttributes flag)
-        {
-            using var pe = new PEReader(new MemoryStream(image, writable: false));
-            var md = pe.GetMetadataReader();
-            var row = MetadataTokens.GetRowNumber(md.MethodDefinitions.Single(m => md.StringComparer.Equals(md.GetMethodDefinition(m).Name, "Unused")));
-            // The flags stand behind the address and the flags of the implementation (ECMA-335 II.22.26).
-            var at = pe.PEHeaders.MetadataStartOffset + md.GetTableMetadataOffset(TableIndex.MethodDef) + (row - 1) * md.GetTableRowSize(TableIndex.MethodDef) + 6;
-            var result = (byte[])image.Clone();
-            BitConverter.GetBytes((ushort)(BitConverter.ToUInt16(image, at) | (int)flag)).CopyTo(result, at);
-            return result;
-        }
+        // The flags stand behind the address and the flags of the implementation (ECMA-335 II.22.26).
+        byte[] WithFlag(MethodAttributes flag) => ImageChanges.WithRow(image, TableIndex.MethodDef, TestImage.Method(image, "Unused", "Box") & 0xFFFFFF, 6, f => f | (int)flag);
     }
 
     /// <summary>
@@ -376,10 +366,10 @@ public sealed class ReferencedMemberTests
         var image = File.ReadAllBytes(fixture.AssemblyPath);
         var library = Path.Combine(Path.GetDirectoryName(fixture.AssemblyPath)!, "Domain.dll");
         var middle = between is null ? null : File.ReadAllBytes(Path.Combine(Path.GetDirectoryName(fixture.AssemblyPath)!, "Middle.dll"));
-        Assert.AreEqual(true, Call(image, File.ReadAllBytes(library), middle));
+        Assert.IsTrue(Call(image, File.ReadAllBytes(library), middle));
 
         WriteLibrary(library, "namespace Domain; " + neighbour);
-        Assert.AreEqual(true, Call(image, File.ReadAllBytes(library), middle));
+        Assert.IsTrue(Call(image, File.ReadAllBytes(library), middle));
         var loaded = await fixture.RunAsync("verify", fixture.NewOut("neighbour"), "--assembly", "Shop=" + fixture.AssemblyPath);
         Assert.AreEqual(ExitCodes.Fulfilled, loaded.ExitCode, "Neighbouring case: " + loaded);
 

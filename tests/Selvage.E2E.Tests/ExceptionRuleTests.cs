@@ -304,32 +304,24 @@ public sealed class ExceptionRuleTests
         CollectionAssert.AreEquivalent(new[] { "Other Proven", "Sibling Proven" }, Statuses(compiledOut), "Neighbouring case, the DLL of the compiler: " + compiled);
 
         var image = File.ReadAllBytes(fixture.AssemblyPath);
-        var module = System.Reflection.Assembly.Load(image).ManifestModule;
-        int Called(string type, string method, bool constructor)
-        {
-            var from = module.GetType(type)!;
-            System.Reflection.MethodBase body = constructor ? from.GetConstructors().Single() : from.GetMethod(method)!;
-            var il = body.GetMethodBody()!.GetILAsByteArray()!;
-            // The last call of the method.
-            return BitConverter.ToInt32(il, Enumerable.Range(0, il.Length - 4).Last(i => il[i] == 0x28 && il[i + 4] is 0x06 or 0x0A) + 1);
-        }
-
+        // The last call of the method.
+        Range Call(string type, string method) => ImageChanges.Operands(image, TestImage.Method(image, method, type), ProgramOp.Call)[^1];
         foreach (var (method, thrown) in new[] { ("Other", "Fault"), ("Sibling", "Wrong") })
         {
-            var (from, to) = (Called("Shop", method, false), Called(thrown, "", true));
-            byte[] call = [0x28, .. BitConverter.GetBytes(from)];
-            var at = image.AsSpan().IndexOf(call);
-            Assert.IsGreaterThan(0, at);
-            Assert.AreEqual(-1, image.AsSpan(at + 1).IndexOf(call), "There is one such call.");
-            BitConverter.GetBytes(to).CopyTo(image, at + 1);
+            image.AsSpan(Call(thrown, ".ctor")).CopyTo(image.AsSpan(Call("Shop", method)));
         }
 
         var changed = fixture.WithImage(image);
         var run = await fixture.RunAsync("verify", changedOut, "--assembly", "Spoiled=" + changed);
 
-        Assert.HasCount(2, Statuses(changedOut));
-        Assert.IsFalse(Statuses(changedOut).Any(s => s.EndsWith(" Proven", StringComparison.Ordinal)), string.Join(", ", Statuses(changedOut)) + run);
-        Console.WriteLine(run);
+        // issue 529
+        Assert.AreEqual(ExitCodes.Open, run.ExitCode, run.ToString());
+        CollectionAssert.AreEquivalent(new[] { "Other Unsupported", "Sibling Unsupported" }, Statuses(changedOut), run.ToString());
+        foreach (var rule in E2E.ReadResult(changedOut).Results)
+        {
+            Assert.AreEqual(Codes.UnsupportedExtraction, rule.Code, rule.Reason);
+            Assert.Contains("as one of another type", rule.Reason);
+        }
     }
 
     [TestMethod]
@@ -360,17 +352,9 @@ public sealed class ExceptionRuleTests
 
         // The same evidence, but Lean is said to have checked the statement without exceptions.
         var id = results["Guard"].Rule;
-        var job = Directory.GetFiles(outDir, "lean.raw.json", SearchOption.AllDirectories).Single(f => File.ReadAllText(f).Contains(id, StringComparison.Ordinal));
-        var raw = File.ReadAllText(job);
-        var weaker = raw.Replace("Throwing", "Obligation", StringComparison.Ordinal).Replace($" SelvageGenerated.{id}.asked", "", StringComparison.Ordinal);
-        Assert.AreNotEqual(raw, weaker);
-        File.WriteAllText(job, weaker);
-        var evidence = Path.Combine(Path.GetDirectoryName(job)!, "evidence.json");
-        File.WriteAllText(evidence, File.ReadAllText(evidence).Replace(Hashing.Sha256Hex(raw), Hashing.Sha256Hex(weaker), StringComparison.Ordinal));
-
-        var check = await fixture.RunAsync("check", outDir);
-        Assert.AreNotEqual(0, check.ExitCode, check.ToString());
-        StringAssert.Contains(check.Out + check.Error, Codes.StatementMismatch);
+        var evidence = new RuleEvidence(outDir, id);
+        evidence.ReplaceInReport(raw => raw.Replace("Throwing", "Obligation", StringComparison.Ordinal).Replace($" SelvageGenerated.{id}.asked", "", StringComparison.Ordinal));
+        evidence.IsRejected(await fixture.RunAsync("check", outDir), Codes.StatementMismatch);
     }
 
     // issue 353
@@ -394,7 +378,7 @@ public sealed class ExceptionRuleTests
             [Verify] public static int BadGuard(Account a) { Spec.Ensures((int r) => r == 1); ArgumentNullException.ThrowIfNull(a); return 1; }
             """);
         Assert.AreEqual("SEL1101", results["OtherMax"].Code, run.All);
-        Assert.Contains("Enumerable::Max", results["OtherMax"].Reason!);
+        Assert.Contains("Enumerable::Max", results["OtherMax"].Reason);
         foreach (var name in new[] { "Minimum", "Maximum", "Limit", "Guard" })
         {
             Assert.AreEqual(ResultStatus.Proven, results[name].Status, run.All);

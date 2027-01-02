@@ -27,13 +27,13 @@ public sealed record EarlierRun(bool Found, JobEvidence? Evidence, string? Hull)
             // nosemgrep: csharp.lang.security.filesystem.unsafe-path-combine.unsafe-path-combine - fixed name in the directory of the rule
             read = EvidenceJson.Read<JobEvidence>(await File.ReadAllTextAsync(evidence, ct).ConfigureAwait(false));
         }
-        catch (JsonException)
+        catch (Exception e) when (e.IsFileFailure || e is JsonException)
         {
             read = null;
         }
 
         // nosemgrep: csharp.lang.security.filesystem.unsafe-path-combine.unsafe-path-combine - fixed name in the directory of the rule
-        return new EarlierRun(true, read, File.Exists(hull) ? await File.ReadAllTextAsync(hull, ct).ConfigureAwait(false) : null);
+        return new EarlierRun(true, read, File.Exists(hull) ? await RunFiles.ReadAsync(hull, ct).ConfigureAwait(false) : null);
     }
 }
 

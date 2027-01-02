@@ -252,7 +252,7 @@ public sealed class ApprovalAndInputsTests
         using var build = new Handover();
         var project = Handover.Write(Path.Combine(build.Root, "A.csproj"), "<Project />");
 
-        var errors = (await ContractProject.BindAsync(project, configuration, null, build.Read(build.Lines()).Inputs, ProjectAccess.Build)).Errors;
+        var errors = (await ContractProject.BindAsync(project, configuration, null, build.Read(build.Lines()).Inputs, ProjectAccess.Build, CancellationToken.None)).Errors;
 
         Assert.AreEqual(expected?.Replace("{0}", project, StringComparison.Ordinal), errors.SingleOrDefault(e => e.Contains("--configuration", StringComparison.Ordinal)));
     }
@@ -400,7 +400,7 @@ public sealed class ApprovalAndInputsTests
         var target = Path.Combine(build.Root, "form.rsp");
         using var state = new ProcessState();
 
-        var exit = await Selvage.Cli.Commands.OptimisedFormCommand.RunAsync(Arguments.Parse(["--compilation", Path.Combine(build.Root, "compilation.txt"), "--out", target]));
+        var exit = await Selvage.Cli.Commands.OptimisedFormCommand.RunAsync(Arguments.Parse(["--compilation", Path.Combine(build.Root, "compilation.txt"), "--out", target]), CancellationToken.None);
 
         Assert.AreEqual(expected, exit, state.Out);
         Assert.AreEqual(expected == 0, File.Exists(target));
@@ -465,6 +465,21 @@ public sealed class ApprovalAndInputsTests
         Assert.DoesNotContain("Lean is needed", output);
     }
 
+    /// <summary>A virus scanner or another program can hold the file. That is a message and no stack trace.</summary>
+    // issue 477
+    [TestMethod]
+    public void CompilerInputsThatCannotBeReadAreNamed()
+    {
+        using var build = new Handover();
+        var project = Handover.Write(Path.Combine(build.Root, "A.csproj"), "<Project />");
+        var compilation = Handover.Write(Path.Combine(build.Root, "compilation.txt"), "");
+        using var held = new FileStream(compilation, FileMode.Open, FileAccess.Read, FileShare.None);
+        var (exit, output, error) = ProcessState.Run("build-verify", "debug", "--if-prepared", "--project", project, "--lock", Path.Combine(Repo.Root, "eng", "toolchain.lock.json"), "--compilation", compilation, "--proofs", Path.Combine(build.Root, "proofs"),
+            "--out", Path.Combine(build.Root, "out"), "--format", "msbuild");
+        Assert.AreEqual(ExitCodes.TechnicalError, exit, output + error);
+        StringAssert.Contains(output, $"error SEL4019: The compiler inputs '{compilation}' cannot be read: ");
+    }
+
     /// <summary>The key is looked for as the compiler does it. Without it the internal members a clause can name are not known, and "no key" would be another answer.</summary>
     [TestMethod]
     public async Task KeyOfASignedProjectHasToExist()
@@ -483,7 +498,7 @@ public sealed class ApprovalAndInputsTests
 
         File.Delete(nextToTheOutput);
         File.Delete(key);
-        var bound = await ContractProject.BindAsync(project, "Release", null, inputs, ProjectAccess.Build);
+        var bound = await ContractProject.BindAsync(project, "Release", null, inputs, ProjectAccess.Build, CancellationToken.None);
 
         StringAssert.Contains(build.Read(lines).Problem, $"'{key}', which does not exist. The project is signed with this key.");
         StringAssert.StartsWith(bound.Errors.Single(), $"{Codes.CatalogInvalid}: The project '{project}' needs '{key}', which does not exist. The project is signed with this key.");
@@ -539,7 +554,7 @@ public sealed class ApprovalAndInputsTests
         async Task<BoundContracts> Bind(params string[] sources)
         {
             string[] lines = [.. Handover.References, .. build.Lines([.. sources.Select(s => "argument=" + s), .. generated.AsEnumerable().Reverse().Select(g => "generated=" + g)])];
-            var bound = await ContractProject.BindAsync(project, "Release", null, build.Read(lines).Inputs, ProjectAccess.Build);
+            var bound = await ContractProject.BindAsync(project, "Release", null, build.Read(lines).Inputs, ProjectAccess.Build, CancellationToken.None);
             Assert.IsEmpty(bound.Errors, string.Join('\n', bound.Errors));
             return bound;
         }
@@ -582,7 +597,7 @@ public sealed class ApprovalAndInputsTests
             ? Method("Value", "    [Verify]", ensures) + Method("Other", "    [Verify]", ensures)
             : Method("Value", "", "") + Method("Other", "", "") + Chain("Value") + Chain("Other")) + "}\n");
         var inputs = build.Read([.. Handover.References, .. build.Lines()]).Inputs;
-        var bound = await ContractProject.BindAsync(project, "Release", null, inputs, ProjectAccess.Build);
+        var bound = await ContractProject.BindAsync(project, "Release", null, inputs, ProjectAccess.Build, CancellationToken.None);
         Assert.IsEmpty(bound.Errors, string.Join('\n', bound.Errors));
         Assert.HasCount(2, bound.Rules);
         Assert.HasCount(form == "marked" ? 2 : 0, bound.CodeRules);
@@ -604,7 +619,7 @@ public sealed class ApprovalAndInputsTests
         };
 
         var access = new ProjectAccess(true, new Dictionary<string, string>(), [Path.Combine(build.Root, "compilation.txt")]);
-        var read = await CodeCatalog.ForCatalogAsync(catalog, project, "Release", null, profile, access);
+        var read = await CodeCatalog.ForCatalogAsync(catalog, project, "Release", null, profile, access, CancellationToken.None);
 
         string[] expected = !refused ? []
             : form == "marked" ? [$"{Codes.CatalogInvalid}: The method '{signature}' carries [Verify], but the catalog requires no rule {other} for it in the profile '{profile}'. Write the catalog again with 'selvage catalog'."]
@@ -636,7 +651,7 @@ public sealed class ApprovalAndInputsTests
         var inputs = build.Read([.. build.Lines().Prepend("argument=/appconfig:app.config")]).Inputs!;
         CollectionAssert.Contains(inputs.Files.ToList(), configuration);
 
-        var bound = await ContractProject.BindAsync(project, "Release", null, inputs, ProjectAccess.Build);
+        var bound = await ContractProject.BindAsync(project, "Release", null, inputs, ProjectAccess.Build, CancellationToken.None);
 
         Assert.AreEqual(readable, bound.Errors.Count == 0, string.Join('\n', bound.Errors));
         if (!readable)
@@ -663,7 +678,7 @@ public sealed class ApprovalAndInputsTests
         async Task<string> Bind(bool mayBuild = true, string? supplied = null, params string[] first)
         {
             var access = new ProjectAccess(mayBuild, supplied is null ? new Dictionary<string, string>() : new Dictionary<string, string> { ["A"] = supplied }, []);
-            return string.Join('\n', (await ContractProject.BindAsync(project, "Release", null, build.Read([.. first, .. lines]).Inputs, access)).Errors);
+            return string.Join('\n', (await ContractProject.BindAsync(project, "Release", null, build.Read([.. first, .. lines]).Inputs, access, CancellationToken.None)).Errors);
         }
 
         var unknown = $"{Codes.CatalogInvalid}: '{build.Source}' is not UTF-8 (line 2, column 4), and the project states no CodePage.";
@@ -693,7 +708,7 @@ public sealed class ApprovalAndInputsTests
         var project = Handover.Write(Path.Combine(build.Root, "A.csproj"), "<Project />");
         File.Copy(typeof(object).Assembly.Location, build.Library, overwrite: true);
         var generated = Handover.Write(Path.Combine(build.Root, "obj", "generated", "Signs.cs"), "class Signs { }");
-        async Task<BoundContracts> Bind() => await ContractProject.BindAsync(project, "Release", null, build.Read([.. build.Lines(), "generated=" + generated]).Inputs, ProjectAccess.Build with { MayBuild = mayBuild });
+        async Task<BoundContracts> Bind() => await ContractProject.BindAsync(project, "Release", null, build.Read([.. build.Lines(), "generated=" + generated]).Inputs, ProjectAccess.Build with { MayBuild = mayBuild }, CancellationToken.None);
 
         StringAssert.StartsWith((await Bind()).Errors.Single(), $"{Codes.CatalogInvalid}: '{generated}' was written by a source generator without a byte order mark.");
         File.WriteAllText(generated, "class Signs { }", new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
@@ -710,7 +725,7 @@ public sealed class ApprovalAndInputsTests
         build.Read(build.Lines());
         var dll = Handover.Write(Path.Combine(build.Root, "handed", "A.dll"), "some bytes");
         var access = new ProjectAccess(true, new Dictionary<string, string> { ["A"] = dll }, [Path.Combine(build.Root, "compilation.txt")]);
-        Task<CodeCatalogResult> Read() => CodeCatalog.ForCatalogAsync(null, project, "Release", null, "net11-release", access);
+        Task<CodeCatalogResult> Read() => CodeCatalog.ForCatalogAsync(null, project, "Release", null, "net11-release", access, CancellationToken.None);
 
         var there = await Read();
         Assert.IsEmpty(there.Errors, string.Join('\n', there.Errors));
@@ -755,7 +770,7 @@ public sealed class ApprovalAndInputsTests
         var project = Handover.Write(Path.Combine(build.Root, "A.csproj"), "<Project />");
         File.Copy(typeof(object).Assembly.Location, build.Library, overwrite: true);
         var inputs = build.Read(build.Lines()).Inputs;
-        var bound = await ContractProject.BindAsync(project, "Release", null, inputs, ProjectAccess.Build);
+        var bound = await ContractProject.BindAsync(project, "Release", null, inputs, ProjectAccess.Build, CancellationToken.None);
         var dll = Handover.Write(Path.Combine(build.Root, "handed", "A.dll"), "");
         using (var image = File.Create(dll))
         using (var pdb = File.Create(Path.ChangeExtension(dll, ".pdb")))
@@ -764,7 +779,7 @@ public sealed class ApprovalAndInputsTests
         }
 
         var access = new ProjectAccess(mayBuild, new Dictionary<string, string> { ["A"] = dll }, [Path.Combine(build.Root, "compilation.txt")]);
-        var read = await CodeCatalog.ForCatalogAsync(null, project, "Release", null, "net11-release", access);
+        var read = await CodeCatalog.ForCatalogAsync(null, project, "Release", null, "net11-release", access, CancellationToken.None);
 
         Assert.IsEmpty(read.Errors, string.Join('\n', read.Errors));
         if (expected is null)

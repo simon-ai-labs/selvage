@@ -11,7 +11,6 @@ namespace Selvage.Tests;
 
 /// <summary>The server passes commands on, and nothing that is no answer of a command becomes one (issue 412).</summary>
 [TestClass]
-[DoNotParallelize]
 public sealed class McpTests
 {
     private string root = "";
@@ -54,11 +53,13 @@ public sealed class McpTests
         CollectionAssert.AreEquivalent(ToolCatalog.All.Select(t => t.Name).ToList(), System.Text.RegularExpressions.Regex.Matches(skill, "`(selvage_[a-z]+)`").Select(m => m.Groups[1].Value).Distinct().ToList());
     }
 
+    private static readonly JsonSerializerOptions Indented = new(ModelContextProtocol.McpJsonUtilities.DefaultOptions) { WriteIndented = true, NewLine = "\n" };
+
     /// <summary>A changed name, input, schema or hint changes what every assistant sees. It is changed on purpose, and then the recorded list with it.</summary>
     [TestMethod]
     public void TheToolsAreTheRecordedOnes()
     {
-        var now = JsonSerializer.Serialize(ToolCatalog.All.Select(ToolCatalog.Describe), new JsonSerializerOptions(ModelContextProtocol.McpJsonUtilities.DefaultOptions) { WriteIndented = true, NewLine = "\n" }) + "\n";
+        var now = JsonSerializer.Serialize(ToolCatalog.All.Select(ToolCatalog.Describe), Indented) + "\n";
         var recorded = File.ReadAllText(Path.Combine(Repo.Root, "tests", "Selvage.Tests", "mcp-tools.json")).ReplaceLineEndings("\n");
         Assert.AreEqual(recorded, now, "The tools now:\n" + now);
         var commands = ToolCatalog.All.Select(t => t.Command).ToList();
@@ -140,6 +141,20 @@ public sealed class McpTests
         }
     }
 
+    /// <summary>Such a call ended the whole server with a stack overflow, and the assistant lost all its tools.</summary>
+    // issue 510
+    [TestMethod]
+    public async Task LinksInACircleAreAnAnswerAndNotTheEndOfTheServer()
+    {
+        Directory.CreateSymbolicLink(Path.Combine(root, "inner"), Path.Combine("inner", "x"));
+        using var calls = new ToolCalls(new ProjectRoot(root), null, (_, _) => throw new AssertFailedException("No command runs."));
+        var given = new Dictionary<string, JsonElement> { [ToolCatalog.ProjectInput] = JsonSerializer.SerializeToElement("inner/A.csproj") };
+        var answer = await calls.CallAsync(ToolCatalog.All.Single(t => t.Name == "selvage_result"), given, CancellationToken.None);
+        Assert.IsTrue(answer.IsError);
+        StringAssert.Contains(answer.StructuredContent!.Value.GetRawText(), "SEL4022");
+        StringAssert.Contains(answer.StructuredContent!.Value.GetRawText(), "lead in a circle");
+    }
+
     [TestMethod]
     public void TheOnlyProjectNeedsNoName()
     {
@@ -171,7 +186,7 @@ public sealed class McpTests
         var (result, _) = await Call(GuideAnswer.ToolName, "{}", Ended(2, text));
         Assert.IsFalse(result.IsError, "Refuted is an answer.");
         Assert.AreEqual(text, ((TextContentBlock)result.Content.Single()).Text);
-        Assert.IsTrue(JsonElement.DeepEquals(JsonDocument.Parse(text).RootElement, result.StructuredContent!.Value));
+        Assert.IsTrue(JsonElement.DeepEquals(JsonElement.Parse(text), result.StructuredContent!.Value));
     }
 
     /// <summary>Each case is something that must not look like an answer.</summary>
@@ -273,6 +288,31 @@ public sealed class McpTests
         await serving;
     }
 
+    /// <summary>issue 518: what goes wrong with the input is not lost. Without the end of the pipe this test would not end either.</summary>
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false, DisplayName = "neighbour: an input that can no longer be read has ended")]
+    public async Task AnInputThatFailsEndsTheServer(bool unexpected)
+    {
+        var input = new FailingStream(unexpected ? new ObjectDisposedException("input") : new IOException("input"));
+        var serving = McpCommand.ServeAsync(input, Stream.Null, new ProjectRoot(root), null, (_, _) => throw new InvalidOperationException());
+        if (unexpected)
+        {
+            await Assert.ThrowsExactlyAsync<ObjectDisposedException>(() => serving);
+        }
+        else
+        {
+            await serving;
+        }
+    }
+
+    private sealed class FailingStream(Exception failure) : MemoryStream
+    {
+        public override Task CopyToAsync(Stream destination, int bufferSize, CancellationToken cancellationToken) => Task.FromException(failure);
+
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) => ValueTask.FromException<int>(failure);
+    }
+
     [TestMethod]
     public async Task AToolThatDoesNotExistIsRefused()
     {
@@ -308,6 +348,22 @@ public sealed class McpTests
         Assert.IsFalse(ProcessState.Run("mcp", "--configure", "--root", root).Out.Contains("no tool manifest", StringComparison.Ordinal));
     }
 
+    /// <summary>An editor that watches the file never sees half of it, and after a failure the old one is there.</summary>
+    [TestMethod] // issue 489
+    public void WhoeverReadsTheConfigurationGetsTheWholeOldText()
+    {
+        var file = Path.Combine(root, ".mcp.json");
+        const string before = """{"mcpServers":{"other":{"command":"a"}}}""";
+        File.WriteAllText(file, before);
+        using var reader = new StreamReader(new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
+
+        Assert.AreEqual(0, ProcessState.Run("mcp", "--configure", "--root", root).Exit);
+
+        Assert.AreEqual(before, reader.ReadToEnd());
+        StringAssert.Contains(File.ReadAllText(file), "selvage");
+        Assert.IsEmpty(Directory.GetFiles(root, "*.tmp"));
+    }
+
     [TestMethod]
     public void ConfigureKeepsWhatIsThere()
     {
@@ -332,6 +388,18 @@ public sealed class McpTests
         Assert.AreEqual(ExitCodes.TechnicalError, exit);
         StringAssert.Contains(error, "SEL4022: .mcp.json was not changed: ");
         Assert.AreEqual(content, File.ReadAllText(file));
+    }
+
+    /// <summary>The argument is right then. Only a file that is no JSON stays SEL4022.</summary>
+    [TestMethod] // issue 490
+    public void ConfigureNamesAFileThatCannotBeUsed()
+    {
+        var file = Path.Combine(root, ".mcp.json");
+        Directory.CreateDirectory(file);
+        var (exit, text, error) = ProcessState.Run("mcp", "--configure", "--root", root);
+        Assert.AreEqual(ExitCodes.TechnicalError, exit);
+        Assert.AreEqual("", text);
+        StringAssert.StartsWith(error, $"Error: {Codes.ToolFailure}: '{file}' cannot be used: ");
     }
 
     [TestMethod]

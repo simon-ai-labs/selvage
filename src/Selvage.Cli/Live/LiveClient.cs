@@ -35,17 +35,17 @@ public sealed class LiveClient : IAsyncDisposable
         try
         {
             await pipe.ConnectAsync(patience, ct).ConfigureAwait(false);
-            await client.SendAsync(new LiveRequest { Type = LiveRequest.Hello, Id = "hello", Version = LiveFrames.Version, Selvage = VerifyPipeline.ToolVersion }, ct).ConfigureAwait(false);
+            await client.SendAsync(new LiveRequest.Hello("hello", LiveFrames.Version, VerifyPipeline.ToolVersion), ct).ConfigureAwait(false);
             var answer = await client.ReceiveAsync(ct).ConfigureAwait(false);
-            if (answer is { Type: LiveEvent.Hello })
+            if (answer is LiveEvent.Hello)
             {
                 return (client, null);
             }
 
             await client.DisposeAsync().ConfigureAwait(false);
-            return (null, answer?.Text ?? "The service closed the connection.");
+            return (null, (answer as LiveEvent.Error)?.Text ?? "The service closed the connection.");
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or TimeoutException or ProtocolException)
+        catch (Exception e) when (e.IsFileFailure || e is TimeoutException or ProtocolException)
         {
             await client.DisposeAsync().ConfigureAwait(false);
             return (null, e is TimeoutException ? "The service for the verification of edits does not run." : e.Message);

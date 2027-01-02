@@ -29,11 +29,9 @@ public sealed class ThreadReadsTests
 
     private static ProgramImage Extract(byte[] image, string type, string method)
     {
-        using var pe = new PEReader(new MemoryStream(image, writable: false));
-        var md = pe.GetMetadataReader();
-        var token = MetadataTokens.GetToken(md.TypeDefinitions.Select(md.GetTypeDefinition).Single(t => md.GetString(t.Name) == type).GetMethods().Single(m => md.GetString(md.GetMethodDefinition(m).Name) == method));
+        var token = TestImage.Method(image, method, type);
         var extraction = ProgramExtractor.Extract(image, token, [], texts: IrText.Number);
-        Assert.IsNull(extraction.Unsupported, extraction.Unsupported);
+        Expect.Accepted(extraction.Unsupported);
         return extraction.Image!;
     }
 

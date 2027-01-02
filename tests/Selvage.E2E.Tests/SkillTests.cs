@@ -65,7 +65,10 @@ public sealed partial class SkillTests
     {
         await VerifyRejected([.. SkillTable.Cases.Where(c => !c.Works && c.Rejected && !c.Alone)]);
         await VerifyEntries(false);
-        foreach (var alone in SkillTable.Cases.Where(c => c.Alone)) await (alone.Rejected ? VerifyRejected([alone]) : VerifyEntries(false, alone));
+        foreach (var alone in SkillTable.Cases.Where(c => c.Alone))
+        {
+            await (alone.Rejected ? VerifyRejected([alone]) : VerifyEntries(false, alone));
+        }
     }
 
     private static async Task VerifyRejected(List<SkillCase> rejected)
@@ -76,8 +79,8 @@ public sealed partial class SkillTests
         Assert.DoesNotContain("error CS", run.All);
         foreach (var (i, entry) in rejected.Index())
         {
-            Assert.IsTrue(run.All.Split('\n').Any(line => line.Contains($"Code.cs({i + 2},", StringComparison.Ordinal)
-                && line.Contains("error SEL10", StringComparison.Ordinal)), $"{entry} expected a binding diagnostic on line {i + 2}.\n{run.All}");
+            Assert.Contains(line => line.Contains($"Code.cs({i + 2},", StringComparison.Ordinal)
+                && line.Contains("error SEL10", StringComparison.Ordinal), run.All.Split('\n'), $"{entry} expected a binding diagnostic on line {i + 2}.\n{run.All}");
         }
     }
 
@@ -96,7 +99,7 @@ public sealed partial class SkillTests
         var fixture = Project(cases);
         var output = fixture.NewOut();
         var run = await fixture.RunAsync("verify", output, "--format", "msbuild");
-        var bound = await ContractProject.BindAsync(fixture.ProjectPath, "Release");
+        var bound = await ContractProject.BindAsync(fixture.ProjectPath, "Release", CancellationToken.None);
         Assert.IsEmpty(bound.Errors, string.Join("\n", bound.Errors));
         var results = E2E.ReadResult(output).Results.ToDictionary(r => r.Rule, StringComparer.Ordinal);
         var failures = new List<string>();

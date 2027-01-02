@@ -80,6 +80,7 @@ structured result, where the build places the message at the method.
 | SEL4032 | `LiveTests.TheServiceIsStartedAskedAndStoppedByHand` | `LiveTests.TheServiceIsStartedAskedAndStoppedByHand` | run |
 | SEL4033 | `BuildTests.ReleaseIsRefusedIfADefinitionBehindTheStatementIsAnotherOne` | `ToolTests.ProofOfAnotherStatementIsFoundByItsDefinitions` | result |
 | SEL4034 | `BuildTests.DemandedApprovalStopsTheBuildAtTheMethod` | `ReleaseTests.DemandedApprovalStopsVerifyAcceptAndCheckAtEveryRuleNobodyApproved` | method |
+| SEL4035 | `StopTests.AStoppedCommandStartsNothingAndLeavesNoReceipt` | `StopTests.ACancellationThatNobodyAskedForPassesUnchanged` | run |
 | SEL5001 | `HintTests.UnreachedBranchIsNamedAtItsLineAndOnlyThere` | `HintTests.UnreachedBranchIsNamedAtItsLineAndOnlyThere` | line |
 | SEL5002 | `HintTests.UnreachedBranchIsNamedAtItsLineAndOnlyThere` | `HintsTests.MessageNamesThePlaceAndTheReason` | line |
 | SEL5003 | `ThreadTests.EachRuleSaysWhetherItNeedsThatNoOtherThreadWrites` | `ThreadReadsTests.EachFieldReadOnceNeedsNoAssumption` | line |
@@ -93,10 +94,16 @@ for a used-up budget of Lean, `SEL4010` for a used-up budget of the probe proces
 process itself. How a recorded timeout is evaluated is tested (`EvaluatorTests.PipelineTimeoutIsUnknown`,
 `EvidenceDetailTests.ProofWithoutAnEndNamesTheClausesThatWereNotDecidedEither`). For the same reason no test shows that the questions about an open rule stop
 when their time is used up, that the clauses are asked on their own after a proof that reached its limit, that a run says every 30 seconds which rules are at work, and that the search for `SEL5001` ends when its time is used up, with the line that says so;
-what is left of the time and the text of that line are tested with given values.
+what is left of the time and the text of that line are tested with given values. Nor does one show that Selvage waits at most 5 seconds for the output once a tool has ended, which matters only if the tool left a process
+behind that holds the output open.
 
 `SEL2002`, `SEL3002`, `SEL4013`, `SEL4014`, `SEL4016` and `SEL4026` are produced from prepared evidence in component
 tests, not by a run of the real prover. `SEL4016` is also produced by a build: `BuildTests.ReleaseBuildWithoutOptimizeStops`.
+
+`SEL4035` is produced by a cancelled token in the place of the signal. That a signal cancels it, and that the system ends the tools when `selvage` is gone, only a process shows that gets one; this was tried by hand ([status.md](status.md#never-run-so-far)).
+
+`SEL4010` also stands for every file and directory of a run that cannot be used. `CommandLineTests.AnOutputBelowAFileIsNamed` and `McpTests.ConfigureNamesAFileThatCannotBeUsed` produce it, `UnusablePathTests` with the commands that build a project, and
+`ArchitectureTests.AFileThatCannotBeUsedEndsTheCommand` shows that no step goes on without the file. `EvidenceStoreTests.EvidenceThatCannotBeOpenedIsAProblemOfItsRule` produces `SEL4007` for evidence that is there and cannot be read.
 
 `SEL4022` stands for every argument that cannot be used. `CommandLineTests.TimeoutOutsideItsBoundsIsAUsageError` produces it for a value
 outside its range, and `CommandLineTests.OnlyAnUnusableArgumentIsAUsageError` shows that an exception from inside a command does not end in it.

@@ -12,8 +12,8 @@ public sealed class BranchSearchTests
     {
         var name = $"{rule}.unreached{block}";
         string[] messages = never
-            ? [EvaluatorTests.Message("information", 1, $"{name} : S {name}"), EvaluatorTests.Message("information", 2, $"'{name}' does not depend on any axioms"), EvaluatorTests.Message("information", 3, $"The kernel holds {name}")]
-            : [EvaluatorTests.Message("error", 1, $"Unknown identifier `{name}`"), EvaluatorTests.Message("error", 2, $"Unknown constant `{name}`")];
+            ? [EvidenceSamples.Message("information", 1, $"{name} : S {name}"), EvidenceSamples.Message("information", 2, $"'{name}' does not depend on any axioms"), EvidenceSamples.Message("information", 3, $"The kernel holds {name}")]
+            : [EvidenceSamples.Message("error", 1, $"Unknown identifier `{name}`"), EvidenceSamples.Message("error", 2, $"Unknown constant `{name}`")];
         return string.Join('\n', messages) + "\n";
     }
 

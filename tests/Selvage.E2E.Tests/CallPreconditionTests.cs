@@ -49,7 +49,7 @@ public sealed class CallPreconditionTests
         Assert.AreEqual(ResultStatus.Refuted, book.Status);
         Assert.AreEqual("SEL2003", book.Code);
         var args = book.Counterexample!.Args;
-        Assert.IsTrue(long.Parse(args[1], CultureInfo.InvariantCulture) > long.Parse(args[0], CultureInfo.InvariantCulture));
+        Assert.IsGreaterThan(long.Parse(args[0], CultureInfo.InvariantCulture), long.Parse(args[1], CultureInfo.InvariantCulture));
         var (line, text) = (await File.ReadAllLinesAsync(fixture.SourcePath)).Index().Single(l => l.Item.Contains("return Remaining", StringComparison.Ordinal));
         StringAssert.Contains(run.All, $"{fixture.SourcePath}({line + 1},{text.IndexOf("Remaining", StringComparison.Ordinal) + 1}): error SEL2003");
         StringAssert.Contains(book.Reason, "Remaining");
@@ -387,9 +387,9 @@ public sealed class CallPreconditionTests
 
     // issue 293
     [TestMethod]
-    [DataRow(100_000L, true)]
-    [DataRow(1_000_001L, false)]
-    public async Task ACallOnANewObjectIsCheckedAfterItsConstructorRan(long most, bool valid)
+    [DataRow(100_000L, ExitCodes.Fulfilled, ResultStatus.Proven, "SEL0000")]
+    [DataRow(1_000_001L, ExitCodes.Refuted, ResultStatus.Refuted, Codes.CallRefuted)]
+    public async Task ACallOnANewObjectIsCheckedAfterItsConstructorRan(long most, int exit, ResultStatus status, string code)
     {
         // The constructor calls the one of object, which has no body in the program: that call enters nothing and has no precondition to show.
         var fixture = Fixture.Create("NewObject", $$"""
@@ -416,17 +416,16 @@ public sealed class CallPreconditionTests
             """);
         var output = fixture.NewOut();
         var run = await fixture.RunAsync("verify", output);
-        Assert.AreEqual(valid ? 0 : 2, run.ExitCode, run.All);
+        Assert.AreEqual(exit, run.ExitCode, run.All);
         var rule = E2E.ReadResult(output).Results.Single(r => r.Rule.StartsWith("DOUBLE", StringComparison.Ordinal));
-        Assert.AreEqual(valid ? ResultStatus.Proven : ResultStatus.Refuted, rule.Status, run.All);
-        Assert.AreEqual(valid ? null : "SEL2003", valid ? null : rule.Code, run.All);
+        Assert.AreEqual((status, code), (rule.Status, rule.Code), run.All);
     }
 
     // issue 293
     [TestMethod]
-    [DataRow("Spec.Requires(x <= 100L);", "", true)]
-    [DataRow("", "Spec.Requires(x <= 100L);", false)]
-    public async Task ThePreconditionOfTheOverrideThatRunsApplies(string onBase, string onOverride, bool valid)
+    [DataRow("Spec.Requires(x <= 100L);", "", ExitCodes.Fulfilled, ResultStatus.Proven, "SEL0000")]
+    [DataRow("", "Spec.Requires(x <= 100L);", ExitCodes.Refuted, ResultStatus.Refuted, Codes.CallRefuted)]
+    public async Task ThePreconditionOfTheOverrideThatRunsApplies(string onBase, string onOverride, int exit, ResultStatus status, string code)
     {
         var fixture = Fixture.Create("Overrides", $$"""
             using Selvage;
@@ -459,11 +458,11 @@ public sealed class CallPreconditionTests
             """);
         var output = fixture.NewOut();
         var run = await fixture.RunAsync("verify", output);
+        Assert.AreEqual(exit, run.ExitCode, run.All);
         var results = E2E.ReadResult(output).Results;
         Assert.HasCount(3, results, run.All);
         var caller = results.Single(r => r.Rule.StartsWith("TWICE", StringComparison.Ordinal));
-        Assert.AreEqual(valid ? ResultStatus.Proven : ResultStatus.Refuted, caller.Status, run.All);
-        Assert.AreEqual(valid ? null : "SEL2003", caller.Status == ResultStatus.Proven ? null : caller.Code);
+        Assert.AreEqual((status, code), (caller.Status, caller.Code), run.All);
         Assert.IsTrue(results.Where(r => r != caller).All(r => r.Status == ResultStatus.Proven), run.All);
     }
 
@@ -597,18 +596,8 @@ public sealed class CallPreconditionTests
         var run = await fixture.RunAsync("verify", output);
         Assert.AreEqual(0, run.ExitCode, run.All);
         var caller = E2E.ReadResult(output).Results.Single(r => r.Rule.StartsWith("APPLY", StringComparison.Ordinal));
-        var job = Path.Combine(E2E.ProfileDirectory(output), caller.Rule);
-        var file = Path.Combine(job, "hull.lean");
-        var original = File.ReadAllText(file);
-        var altered = original.Replace("contract.ObligationWithCalls calls ", "contract.Obligation ", StringComparison.Ordinal);
-        Assert.AreNotEqual(original, altered);
-        File.WriteAllText(file, altered);
-        var evidence = Path.Combine(job, "evidence.json");
-        var data = E2E.ReadJson(evidence);
-        data["hullSha256"] = Hashing.Sha256Hex(altered);
-        File.WriteAllText(evidence, data.ToJsonString());
-        var check = await fixture.RunAsync("check", output);
-        Assert.AreNotEqual(0, check.ExitCode);
-        Assert.AreEqual("SEL4012", E2E.ReadResult(output).Results.Single(r => r.Rule == caller.Rule).Code, check.All);
+        var evidence = new RuleEvidence(output, caller.Rule);
+        evidence.ReplaceInProof("contract.ObligationWithCalls calls ", "contract.Obligation ");
+        evidence.IsRejected(await fixture.RunAsync("check", output), Codes.StatementMismatch);
     }
 }

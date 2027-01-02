@@ -7,23 +7,7 @@ namespace Selvage.Analyzers
     [DiagnosticAnalyzer(LanguageNames.CSharp)]
     public sealed class ContractAnalyzer : DiagnosticAnalyzer
     {
-        public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics { get; } = ImmutableArray.Create(
-            SelDiagnostics.UnsupportedConstruct,
-            SelDiagnostics.UnsupportedConversion,
-            SelDiagnostics.Dynamic,
-            SelDiagnostics.Capture,
-            SelDiagnostics.IncompleteRule,
-            SelDiagnostics.UnknownCall,
-            SelDiagnostics.InvalidRuleId,
-            SelDiagnostics.DuplicateRuleId,
-            SelDiagnostics.UnsupportedTarget,
-            SelDiagnostics.OverloadedOperator,
-            SelDiagnostics.MisplacedClause,
-            SelDiagnostics.OrphanedClause,
-            SelDiagnostics.InvalidInitialState,
-            SelDiagnostics.StepLeavesStates,
-            SelDiagnostics.UnknownException,
-            SelDiagnostics.MisplacedChain);
+        public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => SelDiagnostics.All;
 
         public override void Initialize(AnalysisContext context)
         {
@@ -33,7 +17,7 @@ namespace Selvage.Analyzers
             // compilation only appear there after a build.
             context.RegisterCompilationStartAction(start =>
             {
-                var bound = new System.Lazy<BindingResult>(() => ContractBinder.Bind(start.Compilation, start.CancellationToken, floatingPoint: true));
+                var bound = new System.Lazy<BindingResult>(() => ContractBinder.Bind(start.Compilation, floatingPoint: true, start.CancellationToken));
                 start.RegisterSemanticModelAction(model =>
                 {
                     foreach (var diagnostic in bound.Value.Diagnostics)

@@ -28,7 +28,11 @@ public sealed class JoinedTextTests
             """);
         var outDir = fixture.NewOut();
         var run = await fixture.RunAsync("verify", outDir);
-        if (!Directory.EnumerateFiles(outDir, "result.json", SearchOption.AllDirectories).Any()) Assert.Fail(run.ToString());
+        if (!Directory.EnumerateFiles(outDir, "result.json", SearchOption.AllDirectories).Any())
+        {
+            Assert.Fail(run.ToString());
+        }
+
         return (E2E.ReadResult(outDir).Results.ToDictionary(r => r.Title!, StringComparer.Ordinal), run);
     }
 
@@ -218,9 +222,12 @@ public sealed class JoinedTextTests
         var (results, run) = await VerifyAsync([Asking("Enough", "65535", "65535"), Asking("Huge", "-1", "int.MaxValue"), Asking("Long", "int.MaxValue", "0"), Asking("More", "65536", "0")]);
 
         Assert.AreEqual(ResultStatus.Proven, results["Enough"].Status, run.ToString());
+        // issue 529: a better search may refute these rules, because they are false. An error says nothing about them.
+        (ResultStatus, string)[] allowed = [(ResultStatus.Unknown, Codes.ProofOpen), (ResultStatus.Refuted, Codes.Refuted)];
+        Assert.Contains(run.ExitCode, new[] { ExitCodes.Open, ExitCodes.Refuted }, run.ToString());
         foreach (var name in new[] { "Huge", "Long", "More" })
         {
-            Assert.AreNotEqual(ResultStatus.Proven, results[name].Status, name + run);
+            Assert.Contains((results[name].Status, results[name].Code), allowed, name + run);
         }
     }
 

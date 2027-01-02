@@ -34,7 +34,15 @@ public sealed class ReleaseTests
         fixture.WriteSource(both);
         Assert.AreEqual(1, Missing(await Run("verify", outDir, ExitCodes.TechnicalError, "--require-approval")));
         StringAssert.Contains(await Run("verify", outDir, 0), "Not approved yet");
-        await Run("approve", fixture.NewOut("approve"), 0, "--required", file);
+        // issue 489: whoever reads the approval meanwhile gets all of the old one.
+        var earlier = await File.ReadAllTextAsync(file);
+        using (var reader = new StreamReader(new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)))
+        {
+            await Run("approve", fixture.NewOut("approve"), 0, "--required", file);
+            Assert.AreEqual(earlier, await reader.ReadToEndAsync());
+            Assert.AreNotEqual(earlier, await File.ReadAllTextAsync(file));
+        }
+
         await Run("verify", outDir, 0, "--require-approval");
 
         // Neighbouring case: a refuted rule keeps its own code.
@@ -138,6 +146,42 @@ public sealed class ReleaseTests
         StringAssert.Contains(again.Out, "newly approved: Outstanding");
         StringAssert.Contains(again.Out, exact);
         StringAssert.Contains(again.Out, "It is weaker: for the input (");
+    }
+
+    // issue 474
+    [TestMethod]
+    public async Task AWeakerContractOnDoubleIsShownWithAnInput()
+    {
+        static string Source(string clause) => $$"""
+            using Selvage;
+            namespace Prices;
+            public static class Price
+            {
+                [Verify]
+                public static bool Cheaper(double a, double b)
+                {
+                    Spec.Ensures((bool r) => {{clause}});
+                    return a < b;
+                }
+            }
+            """;
+        var fixture = Fixture.Create("Prices", Source("r == (a < b)"));
+        var required = Path.Combine(fixture.Directory, "selvage.required.json");
+        var approve = await fixture.RunAsync("approve", fixture.NewOut(), "--required", required);
+        Assert.AreEqual(0, approve.ExitCode, approve.ToString());
+
+        fixture.WriteSource(Source("!r || a <= b"));
+        var weakened = await fixture.RunAsync("check", fixture.NewOut("weakened"), "--required", required);
+        Assert.AreEqual(ExitCodes.TechnicalError, weakened.ExitCode, weakened.ToString());
+        StringAssert.Contains(weakened.Out, Codes.ContractMismatch);
+        StringAssert.Contains(weakened.Out, "It is weaker: for the input (a = ");
+        StringAssert.Contains(weakened.Out, "it admits result = true, which the approved contract does not.");
+
+        var again = await fixture.RunAsync("approve", fixture.NewOut(), "--required", required);
+        Assert.AreEqual(0, again.ExitCode, again.ToString());
+        fixture.WriteSource(Source("r == (a < b)"));
+        var strengthened = await fixture.RunAsync("check", fixture.NewOut("strengthened"), "--required", required);
+        StringAssert.Contains(strengthened.Out, "Lean does not compare contracts about float or double.");
     }
 
     /// <summary>The missing clause forbids the result 7 for the kind 98765. The search does not try that kind, and Lean gives up on the comparison.</summary>
@@ -296,7 +340,7 @@ public sealed class ReleaseTests
             Assert.AreEqual(1, summary["proven"]!.GetValue<int>());
             Assert.AreEqual(1, summary["rules"]!.GetValue<int>());
             Assert.AreEqual(ResultStatus.Proven, result.Status, result.Reason);
-            Assert.AreEqual(true, result.FreshProof);
+            Assert.IsTrue(result.FreshProof);
             StringAssert.StartsWith(result.SecondKernel, "nanoda ");
             Assert.AreEqual(summary["run"]!.GetValue<string>(), result.Run);
             Assert.AreEqual(result.Run, document.Run, "Each document names its own run, not the release run.");

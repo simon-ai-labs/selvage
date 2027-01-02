@@ -91,7 +91,7 @@ public sealed class DerivationTests
     {
         var legacy = await Shared.LegacyAsync();
 
-        var bound = await Cli.InToolEnvironmentAsync(() => ContractProject.BindAsync(legacy.Fixture.ProjectPath, "Release"));
+        var bound = await Cli.InToolEnvironmentAsync(() => ContractProject.BindAsync(legacy.Fixture.ProjectPath, "Release", CancellationToken.None));
 
         Assert.IsEmpty(bound.Errors);
         Assert.AreEqual("Legacy", bound.AssemblyName);
@@ -129,8 +129,57 @@ public sealed class DerivationTests
         StringAssert.Contains(unbound.Error, "SEL1005");
         Assert.IsFalse(File.Exists(Path.Combine(directory, "never.json")));
         StringAssert.Contains(notBuilt.Error, "CS0103");
-        Assert.IsTrue(notRestored.Error.Trim().Length > 0);
+        Assert.IsGreaterThan(0, notRestored.Error.Trim().Length);
         StringAssert.Contains(noOption.Error, "--contracts");
+    }
+
+    /// <summary>The signature of <c>Sum</c> is outside the profile. With the clauses at its loop nothing said so, and the run was green.</summary>
+    [TestMethod]
+    public async Task BindNamesAMethodOutsideTheProfileThatHasClausesAtALoop() // issue 470
+    {
+        var fixture = Fixture.Create("LoopOutside", """
+            using System;
+            using Selvage;
+
+            namespace LoopOutside;
+
+            public static class Sums
+            {
+                [Verify]
+                public static int Good(int a)
+                {
+                    Spec.Ensures((int r) => r == a);
+
+                    return a;
+                }
+
+                [Verify]
+                public static int Sum(int n, DateTime when)
+                {
+                    Spec.Requires(n >= 0);
+                    Spec.Ensures((int r) => r == 999);
+
+                    int i = 0;
+                    while (i < n)
+                    {
+                        Spec.Invariant(() => i <= n);
+                        Spec.Decreases(() => n - i);
+                        i++;
+                    }
+
+                    return i;
+                }
+            }
+            """);
+
+        var run = await Cli.RunAsync("bind", "--contracts", fixture.ProjectPath);
+
+        Assert.AreEqual(ExitCodes.TechnicalError, run.ExitCode, run.ToString());
+        Assert.AreEqual("", run.Out);
+        var lines = run.Error.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        Assert.HasCount(1, lines, run.ToString());
+        StringAssert.Contains(lines[0], fixture.SourcePath + "(17,23): error SEL1009");
+        StringAssert.Contains(lines[0], "parameter type System.DateTime is outside the profile");
     }
 
     [TestMethod]

@@ -33,7 +33,7 @@ public sealed class LiveCompiler
         {
             return CompileCurrent(project, buffers.GroupBy(b => b.Key, LiveProject.Paths).ToDictionary(g => g.Key, g => g.Last().Value, LiveProject.Paths), directory, ct);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch (Exception e) when (e.IsFileFailure)
         {
             // A file that another program writes, or that is gone since the build. The next edit or build asks again.
             return (null, $"A file of the project cannot be read: {e.Message}");
@@ -58,7 +58,7 @@ public sealed class LiveCompiler
             return (null, $"The last build read {missing}.");
         }
 
-        if (Unknown(project, inputs, buffers) is { } added)
+        if (Unknown(project, inputs, buffers, ct) is { } added)
         {
             return (null, $"'{added}' is newer than the last build, which did not compile it. Build the project once.");
         }
@@ -131,8 +131,15 @@ public sealed class LiveCompiler
         var target = Path.Combine(directory, inputs.AssemblyName + ".dll");
         return Emit(inputs, compilation, target, ct) is { } failed ? (null, failed) : (new LiveSnapshot(bound with
         {
-            TargetPath = target, AssemblyName = inputs.AssemblyName, SdkVersion = inputs.SdkVersion, CompilerPath = inputs.CompilerPath, Beside = inputs.Beside,
-            IsOptimisedForm = true, Compilation = compilation, CodePage = inputs.Compiler.Encoding, OwnCompilation = true,
+            TargetPath = target,
+            AssemblyName = inputs.AssemblyName,
+            SdkVersion = inputs.SdkVersion,
+            CompilerPath = inputs.CompilerPath,
+            Beside = inputs.Beside,
+            IsOptimisedForm = true,
+            Compilation = compilation,
+            CodePage = inputs.Compiler.Encoding,
+            OwnCompilation = true,
         }, changed), null);
     }
 
@@ -140,13 +147,11 @@ public sealed class LiveCompiler
     /// A source file in the directory of the project that is newer than the last build and was no part of it, open or on the disk; null if there is none. It can change which overload
     /// a call takes, and only MSBuild says whether it belongs to the project.
     /// </summary>
-    private static string? Unknown(LiveProject project, CompilationInputs inputs, IReadOnlyDictionary<string, string> buffers)
+    private static string? Unknown(LiveProject project, CompilationInputs inputs, IReadOnlyDictionary<string, string> buffers, CancellationToken ct)
     {
         var known = inputs.Sources.ToHashSet(StringComparer.OrdinalIgnoreCase);
         var built = File.GetLastWriteTimeUtc(project.Compilation);
-        bool Belongs(string path) => path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase) && Path.GetRelativePath(project.Directory, path) is var inside
-            && !Path.IsPathRooted(inside) && !inside.Split('/', '\\').SkipLast(1).Any(p => p is ".." or "bin" or "obj" || p.StartsWith('.'));
-        return buffers.Keys.Concat(Directory.EnumerateFiles(project.Directory, "*.cs", SearchOption.AllDirectories)).Where(p => !known.Contains(p) && Belongs(p))
+        return buffers.Keys.Where(b => ProjectTree.IsSource(project.Directory, b)).Concat(ProjectTree.Sources(project.Directory, ct)).Where(p => !known.Contains(p))
             .FirstOrDefault(p => !File.Exists(p) || File.GetLastWriteTimeUtc(p) > built);
     }
 

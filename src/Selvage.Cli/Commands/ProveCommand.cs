@@ -8,7 +8,7 @@ public static class ProveCommand
     /// <summary>The directory below the output of the project. A build and <c>selvage check</c> look only into the one of a profile beside it.</summary>
     private const string OutputDirectory = "prove";
 
-    public static async Task<int> RunAsync(Arguments a)
+    public static async Task<int> RunAsync(Arguments a, CancellationToken ct)
     {
         var method = a.Positional(0) is { } named && !Arguments.IsBlank(named) ? named : throw new UsageException("prove needs the name of a method: selvage prove <method>.");
         var project = Path.GetFullPath(a.SinglePath(OptionNames.Project) ?? OnlyProject(Environment.CurrentDirectory));
@@ -18,7 +18,7 @@ public static class ProveCommand
         a.RejectUnused();
         var seconds = timeout is null ? (int?)null : PipelineOptions.Seconds(OptionNames.Timeout, timeout);
 
-        var (places, problem) = await ProjectPlaces.AskAsync(project).ConfigureAwait(false);
+        var (places, problem) = await ProjectPlaces.AskAsync(project, ct).ConfigureAwait(false);
         if (places is null)
         {
             Console.Out.WriteLine($"Error: {Codes.CatalogInvalid}: {problem}");
@@ -36,7 +36,7 @@ public static class ProveCommand
             Reuse = true,
             ProofFile = Path.Combine(directory, ProofIndex.FileName),
         });
-        return await VerifyPipeline.ProveOneAsync(seconds is { } s ? o with { Timeout = TimeSpan.FromSeconds(s) } : o, method).ConfigureAwait(false);
+        return await VerifyPipeline.ProveOneAsync(seconds is { } s ? o with { Timeout = TimeSpan.FromSeconds(s) } : o, method, ct).ConfigureAwait(false);
     }
 
     public static string OnlyProject(string directory)
@@ -74,7 +74,7 @@ public static class ProveCommand
     {
         var plain = Plain(method.Split('(')[0]);
         using var image = AssemblyImage.Read(assembly);
-        var md = image.Metadata;
+        var md = image.Followed;
         return md.TypeDefinitions.Any(t => md.GetTypeDefinition(t).GetMethods()
             .Any(m => IsNamed(Plain(AssemblyImage.NameOf(md, t)) + "." + md.GetString(md.GetMethodDefinition(m).Name), plain)));
     }

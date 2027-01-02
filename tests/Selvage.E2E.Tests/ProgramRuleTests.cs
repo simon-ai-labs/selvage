@@ -111,20 +111,10 @@ public sealed class ProgramRuleTests
         // The called constructor is another one; the method itself has the same bytes. The proof file belongs to the program, so it does not fit.
         var sample = await Proven.Value;
         var outDir = sample.CopyEvidence("tables");
-        var job = Path.Combine(E2E.ProfileDirectory(outDir), Result(outDir, "Add").Rule);
-        var hull = File.ReadAllText(Path.Combine(job, "hull.lean"));
-        var altered = hull.Replace("(some 0x71000003", "(some 0x71000002", StringComparison.Ordinal);
-        Assert.AreNotEqual(hull, altered);
-        var evidence = E2E.ReadJson(Path.Combine(job, "evidence.json"));
-        evidence["hullSha256"] = Hashing.Sha256Hex(altered);
-        File.WriteAllText(Path.Combine(job, "hull.lean"), altered);
-        File.WriteAllText(Path.Combine(job, "evidence.json"), evidence.ToJsonString());
+        var evidence = new RuleEvidence(outDir, Result(outDir, "Add").Rule);
+        evidence.ReplaceInProof("(some 0x71000003", "(some 0x71000002");
 
-        var run = await sample.Fixture.RunAsync("check", outDir);
-
-        Assert.AreEqual(ExitCodes.TechnicalError, run.ExitCode, run.ToString());
-        Assert.AreEqual(ResultStatus.Error, Result(outDir, "Add").Status);
-        Assert.AreEqual(Codes.StatementMismatch, Result(outDir, "Add").Code, Result(outDir, "Add").Reason);
+        evidence.IsRejected(await sample.Fixture.RunAsync("check", outDir), Codes.StatementMismatch);
         Assert.AreEqual(ResultStatus.Proven, Result(outDir, "Of").Status, "The neighbouring rule keeps its evidence.");
     }
 
@@ -490,17 +480,17 @@ public sealed class ProgramRuleTests
         Is(ResultStatus.Proven, "Number", "Name", "Chosen", "Line", "Same", "Is", "Never", "Kept");
         Is(ResultStatus.Refuted, "NumberWrong", "AlwaysNamed");
         Is(ResultStatus.Unsupported, "Flags", "Doubled", "InLong", "Foreign", "Local", "Long", "Format", "Current", "Hole");
-        Assert.Contains("n = 12", Result(outDir, "NumberWrong").Reason!);
-        Assert.Contains("[Flags]", Result(outDir, "Flags").Reason!);
-        Assert.Contains("One and Eins have the same value", Result(outDir, "Doubled").Reason!);
-        Assert.Contains("an enum of uint, long or ulong", Result(outDir, "InLong").Reason!);
-        Assert.Contains("only ToString() of an enum of the assembly", Result(outDir, "Foreign").Reason!);
+        Assert.Contains("n = 12", Result(outDir, "NumberWrong").Reason);
+        Assert.Contains("[Flags]", Result(outDir, "Flags").Reason);
+        Assert.Contains("One and Eins have the same value", Result(outDir, "Doubled").Reason);
+        Assert.Contains("an enum of uint, long or ulong", Result(outDir, "InLong").Reason);
+        Assert.Contains("only ToString() of an enum of the assembly", Result(outDir, "Foreign").Reason);
         foreach (var other in new[] { "Local", "Long", "Format" })
         {
-            Assert.Contains("only ToString(CultureInfo.InvariantCulture) of an int", Result(outDir, other).Reason!);
+            Assert.Contains("only ToString(CultureInfo.InvariantCulture) of an int", Result(outDir, other).Reason);
         }
 
-        Assert.Contains("on a variable or a field", Result(outDir, "Current").Reason!);
+        Assert.Contains("on a variable or a field", Result(outDir, "Current").Reason);
     }
 
     /// <summary><c>Any</c> and <c>All</c> over an array and a list, in the code and in the rule (ADR-63).</summary>
@@ -623,6 +613,40 @@ public sealed class ProgramRuleTests
         // What a set says about null is not described, and neither is that a list has its own entries.
         Is(ResultStatus.Unknown, "Null", "Entry");
         Is(ResultStatus.Unsupported, "Add", "Text");
+    }
+
+    // issue 467
+    /// <summary>A rule can ask whether any set or dictionary is there, also one whose keys the model has no numbers for.</summary>
+    [TestMethod]
+    public async Task WhetherASetOrADictionaryIsThereIsProvenAndRefuted()
+    {
+        var fixture = Fixture.Create("Registers", """
+            using System;
+            using System.Collections.Generic;
+            using Selvage;
+
+            namespace Registers;
+
+            public sealed class Register(Dictionary<Guid, int>? ids, HashSet<string>? names)
+            {
+                private readonly Dictionary<Guid, int>? _ids = ids;
+                private readonly HashSet<string>? _names = names;
+                [Verify] public bool HasIds() { Spec.Ensures((bool r) => r == (_ids != null)); return _ids != null; }
+                [Verify] public bool HasNames() { Spec.Ensures((bool r) => r == (_names != null)); return _names != null; }
+                [Verify] public bool HasIdsWrong() { Spec.Ensures((bool r) => r == (_ids == null)); return _ids != null; }
+                [Verify] public bool HasNamesWrong() { Spec.Ensures((bool r) => r); return _names != null; }
+            }
+            """);
+        var outDir = fixture.NewOut();
+        var run = await fixture.RunAsync("verify", outDir, "--format", "msbuild");
+
+        Assert.AreEqual(ExitCodes.Refuted, run.ExitCode, run.ToString());
+        Assert.AreEqual(ResultStatus.Proven, Result(outDir, "HasIds").Status, run.ToString());
+        Assert.AreEqual(ResultStatus.Proven, Result(outDir, "HasNames").Status, run.ToString());
+        Assert.AreEqual(ResultStatus.Refuted, Result(outDir, "HasIdsWrong").Status, run.ToString());
+        Assert.AreEqual(ResultStatus.Refuted, Result(outDir, "HasNamesWrong").Status, run.ToString());
+        StringAssert.Contains(run.Out, "this._ids = ");
+        StringAssert.Contains(run.Out, "this._names = null");
     }
 
     /// <summary>

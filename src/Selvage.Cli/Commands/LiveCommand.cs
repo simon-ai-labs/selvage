@@ -19,7 +19,7 @@ public static class LiveCommand
     /// <summary>How long a started service may take until it answers.</summary>
     internal static readonly TimeSpan Patience = TimeSpan.FromSeconds(30);
 
-    public static async Task<int> RunAsync(Arguments a, CancellationToken ct = default)
+    public static async Task<int> RunAsync(Arguments a, CancellationToken ct)
     {
         var action = a.Positional(0);
         var project = action == Verify ? Path.GetFullPath(a.RequiredPath(OptionNames.Project)) : null;
@@ -79,7 +79,7 @@ public static class LiveCommand
     }
 
     /// <summary><c>selvage lsp</c>: the language server on the standard streams. It starts the service with the first change that it has to verify.</summary>
-    public static async Task<int> ServeEditorAsync(Arguments a, CancellationToken ct = default)
+    public static async Task<int> ServeEditorAsync(Arguments a, CancellationToken ct)
     {
         var trusted = a.Flag(OptionNames.Trust);
         _ = a.Flag("stdio");
@@ -88,7 +88,7 @@ public static class LiveCommand
 
         // Whatever else writes to the console would break the protocol.
         Console.SetOut(TextWriter.Null);
-        return await LspServer.RunAsync(Console.OpenStandardInput(), output, trusted, async stop =>
+        return await LspServer.RunAsync(Console.OpenStandardInput(), output, Console.Error, trusted, async stop =>
         {
             var (endpoint, problem) = LiveEndpoint.In(Toolchain.Home, VerifyPipeline.ToolVersion);
             return endpoint is null ? (null, problem) : await LiveClient.ConnectAsync(endpoint, StartService, Patience, stop).ConfigureAwait(false);
@@ -103,8 +103,8 @@ public static class LiveCommand
 
     private static async Task<int> StatusAsync(LiveClient client, CancellationToken ct)
     {
-        await client.SendAsync(new LiveRequest { Type = LiveRequest.Status, Id = Status }, ct).ConfigureAwait(false);
-        if (await client.ReceiveAsync(ct).ConfigureAwait(false) is not { Status: { } status })
+        await client.SendAsync(new LiveRequest.Status(Status), ct).ConfigureAwait(false);
+        if (await client.ReceiveAsync(ct).ConfigureAwait(false) is not LiveEvent.Status { Now: var status })
         {
             return Unavailable("The service ended.");
         }
@@ -115,9 +115,9 @@ public static class LiveCommand
 
     private static async Task<int> StopAsync(LiveClient client, CancellationToken ct)
     {
-        await client.SendAsync(new LiveRequest { Type = LiveRequest.Shutdown, Id = Stop }, ct).ConfigureAwait(false);
+        await client.SendAsync(new LiveRequest.Shutdown(Stop), ct).ConfigureAwait(false);
 
-        // It closes the connection when its last process is gone.
+        // It closes the connection as the last thing: the processes of its jobs are gone then, and the next service can take the lock.
         while (await client.ReceiveAsync(ct).ConfigureAwait(false) is not null)
         {
         }
@@ -129,33 +129,42 @@ public static class LiveCommand
     /// <summary>Verifies the files as they are on the disk, in the way an editor does. The exit code is the one of a build.</summary>
     private static async Task<int> VerifyAsync(LiveClient client, string project, bool trusted, CancellationToken ct)
     {
-        await client.SendAsync(new LiveRequest { Type = LiveRequest.Submit, Id = Verify, Project = project, Trusted = trusted }, ct).ConfigureAwait(false);
+        await client.SendAsync(new LiveRequest.Submit(Verify, project, new Dictionary<string, string>(), trusted), ct).ConfigureAwait(false);
         IReadOnlyList<LiveRule> rules = [];
         while (await client.ReceiveAsync(ct).ConfigureAwait(false) is { } said)
         {
-            if (said.Rules is not null)
+            var exit = said switch
             {
-                rules = said.Rules;
-            }
-
-            if (said.Type == LiveEvent.Error || said is { Type: LiveEvent.Done, Outcome: not LiveOutcome.Judged })
+                LiveEvent.Verdict verdict => Remember(verdict.Rules),
+                LiveEvent.Done { Outcome: LiveOutcome.Judged } judged => Judged(rules, judged.Prepared),
+                LiveEvent.Done done => Unavailable(done.Text is null ? $"The verification ended without a verdict: {done.Outcome}." : done.Code is null ? done.Text : $"{done.Code}: {done.Text}"),
+                LiveEvent.Error error => Unavailable(error.Text),
+                LiveEvent.Hello or LiveEvent.Progress or LiveEvent.Status or LiveEvent.Stopping => (int?)null,
+            };
+            if (exit is { } code)
             {
-                return Unavailable(said.Text ?? $"The verification ended without a verdict: {said.Outcome}.");
-            }
-
-            if (said.Type == LiveEvent.Done)
-            {
-                foreach (var message in rules.SelectMany(r => r.Messages))
-                {
-                    Console.Out.WriteLine($"{message.Origin}: {(message.IsHint ? "message" : "error")} {message.Code}: {message.Text}");
-                }
-
-                Console.Out.WriteLine($"Selvage: {rules.Count(r => r.Status == ResultStatus.Proven)} of {rules.Count} rules are proven for this state of the files; {said.Prepared} proofs are prepared. Only a build confirms them.");
-                return ExitCodes.From(rules.Select(r => r.Status));
+                return code;
             }
         }
 
         return Unavailable("The service ended before it had a verdict.");
+
+        int? Remember(IReadOnlyList<LiveRule> heard)
+        {
+            rules = heard;
+            return null;
+        }
+    }
+
+    private static int Judged(IReadOnlyList<LiveRule> rules, int? prepared)
+    {
+        foreach (var message in rules.SelectMany(r => r.Messages))
+        {
+            Console.Out.WriteLine($"{message.Origin}: {(message.IsHint ? "message" : "error")} {message.Code}: {message.Text}");
+        }
+
+        Console.Out.WriteLine($"Selvage: {rules.Count(r => r.Status == ResultStatus.Proven)} of {rules.Count} rules are proven for this state of the files; {prepared} proofs are prepared. Only a build confirms them.");
+        return ExitCodes.From(rules.Select(r => r.Status));
     }
 
     /// <summary>Starts this tool once more as the service, without a window and without the streams of this process, which can belong to an editor.</summary>
@@ -174,8 +183,10 @@ public static class LiveCommand
         AppDomain.CurrentDomain.UnhandledException += (_, e) => File.WriteAllText(endpoint.Crash, e.ExceptionObject.ToString());
 
         var verifier = new LiveVerifier(Toolchain.Home, endpoint.Work);
-        var server = new LiveServer(endpoint, verifier.RunAsync, s => s with
+        var server = new LiveServer(endpoint, verifier.RunAsync, load => new LiveStatus
         {
+            Process = Environment.ProcessId, Clients = load.Clients, Waiting = load.Waiting, Running = load.Running, Started = load.Started, Judged = load.Judged, Cancelled = load.Cancelled, Superseded = load.Superseded,
+            MemoryBytes = Environment.WorkingSet,
             Projects = verifier.Projects, FreshProofs = verifier.FreshProofs, KeptProofs = verifier.KeptProofs, StoredProofs = verifier.StoredProofs, ParsedFiles = verifier.ParsedFiles,
             LeanStarts = ProcessRunner.Starts("lean") + ProcessRunner.Starts(Tools.Lake), ProbeStarts = ProcessRunner.Starts(Tools.Dotnet),
         }, token => Task.Delay(Idle, token));

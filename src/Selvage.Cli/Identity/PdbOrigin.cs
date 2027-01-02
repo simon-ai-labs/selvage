@@ -47,38 +47,36 @@ public static class PdbOrigin
         try
         {
             var image = bytes ?? File.ReadAllBytes(dll);
-            using var pe = new PEReader(new MemoryStream(image, writable: false));
-            if (!pe.TryOpenAssociatedPortablePdb(dll, p => File.Exists(p) ? new MemoryStream(File.ReadAllBytes(p), writable: false) : null, out var provider, out _))
+            using var read = new AssemblyImage(image);
+            using var symbols = read.Symbols(dll);
+            if (symbols is null)
             {
                 return required ? NoPdb : Friend(image, compilation);
             }
 
-            using (provider)
+            var pdb = symbols.GetMetadataReader();
+            var options = Options(pdb);
+            int? count = int.TryParse(options.GetValueOrDefault("source-file-count"), NumberStyles.None, CultureInfo.InvariantCulture, out var number) ? number : null;
+            if (required && count is null)
             {
-                var pdb = provider!.GetMetadataReader();
-                var options = Options(pdb);
-                int? count = int.TryParse(options.GetValueOrDefault("source-file-count"), NumberStyles.None, CultureInfo.InvariantCulture, out var number) ? number : null;
-                if (required && count is null)
-                {
-                    return NoOptions;
-                }
-
-                var read = new List<SourceFile>();
-                foreach (var tree in compilation.SyntaxTrees)
-                {
-                    if (AsParsed(tree) is not { } file)
-                    {
-                        return $"'{FileName(tree.FilePath)}' was changed after the rules had been read from it";
-                    }
-
-                    read.Add(file);
-                }
-
-                return Option(options, compilation, compilerVersion, codePage?.WebName, read) ?? Source(pdb, image, compilation, read, count) ?? Reference(References(pdb, pe), compilation, required) ?? Friend(image, compilation)
-                    ?? (ownCompilation || options.Count == 0 ? null : SharedName(codePage, read));
+                return NoOptions;
             }
+
+            var files = new List<SourceFile>();
+            foreach (var tree in compilation.SyntaxTrees)
+            {
+                if (AsParsed(tree) is not { } file)
+                {
+                    return $"'{FileName(tree.FilePath)}' was changed after the rules had been read from it";
+                }
+
+                files.Add(file);
+            }
+
+            return Option(options, compilation, compilerVersion, codePage?.WebName, files) ?? Source(pdb, image, compilation, files, count) ?? Reference(References(pdb, read.Metadata), compilation, required) ?? Friend(image, compilation)
+                ?? (ownCompilation || options.Count == 0 ? null : SharedName(codePage, files));
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or BadImageFormatException)
+        catch (Exception e) when (e.IsFileFailure || e is BadImageFormatException)
         {
             return $"its PDB cannot be read: {e.Message}";
         }
@@ -109,7 +107,7 @@ public static class PdbOrigin
     /// <see href="https://github.com/dotnet/dotnet/blob/297acf930fb0f5c07fd4e51d78e521b4ad2e5d1f/src/runtime/docs/design/specs/PortablePdb-Metadata.md#compilation-metadata-references-c-and-vb-compilers">Compilation Metadata References</see>.
     /// Empty if the PDB has no record of them. A module that was added is not in it, but in the table of files of the DLL, with its hash (ECMA-335 II.22.19).
     /// </summary>
-    private static List<Library> References(MetadataReader pdb, PEReader pe)
+    private static List<Library> References(MetadataReader pdb, MetadataReader image)
     {
         var record = pdb.GetBlobReader(Record(pdb, CompilationReferences));
         if (record.Length == 0)
@@ -129,7 +127,6 @@ public static class PdbOrigin
             libraries.Add(new Library(name, aliases, flags, record.ReadGuid().ToString()));
         }
 
-        var image = pe.GetMetadataReader();
         libraries.AddRange(image.AssemblyFiles.Select(image.GetAssemblyFile).Where(f => f.ContainsMetadata)
             .Select(f => new Library(image.GetString(f.Name), "", 0, Convert.ToHexString(image.GetBlobBytes(f.HashValue)))));
         return libraries;
@@ -219,7 +216,7 @@ public static class PdbOrigin
 
         using var pe = new PEReader(new MemoryStream(image.ToArray()));
         using var pdb = MetadataReaderProvider.FromPortablePdbStream(new MemoryStream(symbols.ToArray()));
-        var read = References(pdb.GetMetadataReader(), pe);
+        var read = References(pdb.GetMetadataReader(), pe.GetMetadataReader());
         var compiled = built.Except(read).FirstOrDefault();
         var instead = read.Except(built).FirstOrDefault(r => compiled is null || r.Name == compiled.Name);
         if (compiled is null)

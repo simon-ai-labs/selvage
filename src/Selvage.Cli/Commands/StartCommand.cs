@@ -13,15 +13,15 @@ namespace Selvage.Cli.Commands;
 /// <param name="Download">Fetches a file.</param>
 /// <param name="Lean">Installs the pinned Lean; the exit code of <c>selvage setup</c>.</param>
 /// <param name="Home">Directory of the Selvage tools.</param>
-public sealed record StartHost(TextReader Input, TextWriter Output, bool Interactive, string Directory, Func<string, IReadOnlyList<string>, string, Task<ProcessResult>> Run,
-    Func<string, string?> Locate, Func<Uri, Task<byte[]>> Download, Func<Task<int>> Lean, string Home)
+public sealed record StartHost(TextReader Input, TextWriter Output, bool Interactive, string Directory, Func<string, IReadOnlyList<string>, string, CancellationToken, Task<ProcessResult>> Run,
+    Func<string, string?> Locate, Func<Uri, CancellationToken, Task<byte[]>> Download, Func<CancellationToken, Task<int>> Lean, string Home)
 {
     private static readonly HttpClient Client = new() { Timeout = TimeSpan.FromMinutes(5) };
 
     /// <summary>The machine of the user.</summary>
     public static StartHost Machine() => new(Console.In, Console.Out, !Console.IsInputRedirected, Environment.CurrentDirectory,
-        (tool, arguments, directory) => ProcessRunner.RunAsync(tool, arguments, directory, TimeSpan.FromHours(1)),
-        ProcessRunner.Locate, address => Client.GetByteArrayAsync(address), () => SetupCommand.RunAsync(Arguments.Parse([])), Toolchain.Home);
+        (tool, arguments, directory, ct) => ProcessRunner.RunAsync(tool, arguments, directory, TimeSpan.FromHours(1), null, ct),
+        ProcessRunner.Locate, (address, ct) => Client.GetByteArrayAsync(address, ct), ct => SetupCommand.RunAsync(Arguments.Parse([]), ct), Toolchain.Home);
 }
 
 /// <summary>
@@ -64,12 +64,18 @@ public static class StartCommand
         new("visualstudio", "Visual Studio", "Selvage.VisualStudio.{0}.vsix", Guide + "#visual-studio"),
     ];
 
+    /// <summary>What the answers come to.</summary>
+    /// <param name="Root">The directory with the tools of the repository.</param>
+    /// <param name="Example">Where the example goes, or null for none.</param>
+    /// <param name="Extension">The file of the one extension, if the user has fetched it already.</param>
+    private sealed record Plan(string Project, string Root, string Version, string? Example, IReadOnlyList<Editor> Editors, string? Extension);
+
     /// <summary>A step did not work. The message is for the user.</summary>
     private sealed class StepFailedException(string message) : Exception(message);
 
-    public static Task<int> RunAsync(Arguments a) => RunAsync(a, StartHost.Machine());
+    public static Task<int> RunAsync(Arguments a, CancellationToken ct) => RunAsync(a, StartHost.Machine(), ct);
 
-    public static async Task<int> RunAsync(Arguments a, StartHost host)
+    public static async Task<int> RunAsync(Arguments a, StartHost host, CancellationToken ct)
     {
         var named = a.SinglePath(OptionNames.Project);
         var editors = a.Many(OptionNames.Editor);
@@ -120,27 +126,35 @@ public static class StartCommand
             return ExitCodes.TechnicalError;
         }
 
+        var plan = new Plan(project, root, version, writes ? example : null, chosen, fetched);
+        return await StopSignal.RunAsync(stop => SetUpAsync(host, plan, stop), ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Everything after the last question. From here on a signal stops the tool that runs; before it only the question would be there to stop.</summary>
+    private static async Task<int> SetUpAsync(StartHost host, Plan plan, CancellationToken ct)
+    {
         try
         {
-            await PrepareAsync(host, project, root, version).ConfigureAwait(false);
-            if (writes)
+            await PrepareAsync(host, plan, ct).ConfigureAwait(false);
+            if (plan.Example is { } example)
             {
-                await File.WriteAllTextAsync(example, Example).ConfigureAwait(false);
+                await File.WriteAllTextAsync(example, Example, ct).ConfigureAwait(false);
                 host.Output.WriteLine($"  ok       {ExampleFile} written");
             }
 
             // A project without its extension is set up all the same, so the build still runs. The end is no success then.
             var complete = true;
-            foreach (var editor in chosen)
+            foreach (var editor in plan.Editors)
             {
-                complete &= await InstallAsync(host, editor, fetched ?? await FetchAsync(host, editor, version).ConfigureAwait(false)).ConfigureAwait(false);
+                complete &= await InstallAsync(host, editor, plan.Extension ?? await FetchAsync(host, editor, plan.Version, ct).ConfigureAwait(false), ct).ConfigureAwait(false);
             }
 
             // The package makes a build without any rule an error, which would be a bad start.
-            var ruled = await HasRuleAsync(directory).ConfigureAwait(false);
+            var directory = Path.GetDirectoryName(plan.Project)!;
+            var ruled = await HasRuleAsync(directory, ct).ConfigureAwait(false);
             if (ruled)
             {
-                await StepAsync(host, "Project built", "The first build on a machine also compiles the Lean library, which takes some minutes ...", Tools.Dotnet, ["build", project], directory).ConfigureAwait(false);
+                await StepAsync(host, "Project built", "The first build on a machine also compiles the Lean library, which takes some minutes ...", Tools.Dotnet, ["build", plan.Project], directory, ct).ConfigureAwait(false);
             }
 
             host.Output.WriteLine($"""
@@ -156,7 +170,7 @@ public static class StartCommand
         {
             return Fail(host, e.Message);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch (Exception e) when (e.IsFileFailure)
         {
             return Fail(host, e.Message);
         }
@@ -168,22 +182,23 @@ public static class StartCommand
         return ExitCodes.TechnicalError;
     }
 
-    private static async Task PrepareAsync(StartHost host, string project, string root, string version)
+    private static async Task PrepareAsync(StartHost host, Plan plan, CancellationToken ct)
     {
+        var (project, root, version) = (plan.Project, plan.Root, plan.Version);
         var directory = Path.GetDirectoryName(project)!;
         // A project with the SDK of Selvage has the package already.
-        if (!(await File.ReadAllTextAsync(project).ConfigureAwait(false)).Contains("Selvage.Sdk", StringComparison.Ordinal))
+        if (!(await File.ReadAllTextAsync(project, ct).ConfigureAwait(false)).Contains("Selvage.Sdk", StringComparison.Ordinal))
         {
-            await StepAsync(host, $"Selvage.Build {version} referenced", null, Tools.Dotnet, ["add", project, "package", "Selvage.Build", "--version", version], directory).ConfigureAwait(false);
+            await StepAsync(host, $"Selvage.Build {version} referenced", null, Tools.Dotnet, ["add", project, "package", "Selvage.Build", "--version", version], directory, ct).ConfigureAwait(false);
         }
 
         if (!File.Exists(Path.Combine(root, ".config", "dotnet-tools.json")) && !File.Exists(Path.Combine(root, "dotnet-tools.json")))
         {
-            await StepAsync(host, "List of tools created", null, Tools.Dotnet, ["new", "tool-manifest", "--output", root], root).ConfigureAwait(false);
+            await StepAsync(host, "List of tools created", null, Tools.Dotnet, ["new", "tool-manifest", "--output", root], root, ct).ConfigureAwait(false);
         }
 
-        await StepAsync(host, $"Tool selvage {version} installed", null, Tools.Dotnet, ["tool", "update", "selvage", "--local", "--version", version, "--allow-downgrade"], root).ConfigureAwait(false);
-        if (await host.Lean().ConfigureAwait(false) != 0)
+        await StepAsync(host, $"Tool selvage {version} installed", null, Tools.Dotnet, ["tool", "update", "selvage", "--local", "--version", version, "--allow-downgrade"], root, ct).ConfigureAwait(false);
+        if (await host.Lean(ct).ConfigureAwait(false) != 0)
         {
             throw new StepFailedException("Lean is not installed; the reason is above.");
         }
@@ -191,32 +206,49 @@ public static class StartCommand
         host.Output.WriteLine("  ok       Lean is there");
     }
 
-    private static async Task StepAsync(StartHost host, string done, string? before, string tool, IReadOnlyList<string> arguments, string directory)
+    private static async Task StepAsync(StartHost host, string done, string? before, string tool, IReadOnlyList<string> arguments, string directory, CancellationToken ct)
     {
         if (before is not null)
         {
             host.Output.WriteLine($"           {before}");
         }
 
-        var run = await host.Run(tool, arguments, directory).ConfigureAwait(false);
-        if (run.ExitCode != 0)
+        var run = await host.Run(tool, arguments, directory, ct).ConfigureAwait(false);
+        var what = $"'{Path.GetFileNameWithoutExtension(tool)} {string.Join(' ', arguments)}'";
+        if (run.Problem(what, _ => $"{what} failed; the reason is above.") is { } problem)
         {
-            host.Output.WriteLine((run.StandardOutput + run.StandardError).TrimEnd());
-            throw new StepFailedException($"'{Path.GetFileNameWithoutExtension(tool)} {string.Join(' ', arguments)}' failed; the reason is above.");
+            WriteSaid(host, run);
+            throw new StepFailedException(problem);
         }
 
         host.Output.WriteLine($"  ok       {done}");
     }
 
+    /// <summary>What a tool has written before it failed. A tool that could not be started has written nothing, and its problem says why.</summary>
+    private static void WriteSaid(StartHost host, ProcessResult run)
+    {
+        var said = run.Started ? (run.StandardOutput + run.StandardError).TrimEnd() : "";
+        if (said.Length > 0)
+        {
+            host.Output.WriteLine(said);
+        }
+    }
+
     /// <returns>The file of the extension, or null if the release has none or another one than its checksums say. The output says so then.</returns>
-    private static async Task<string?> FetchAsync(StartHost host, Editor editor, string version)
+    private static async Task<string?> FetchAsync(StartHost host, Editor editor, string version, CancellationToken ct)
     {
         var name = string.Format(CultureInfo.InvariantCulture, editor.File, version);
+        string? Missing(string why)
+        {
+            host.Output.WriteLine($"  MISSING  Extension for {editor.Name}: {name} cannot be fetched from the release {version}: {why}");
+            return null;
+        }
+
         byte[] content;
         try
         {
-            var sums = Encoding.UTF8.GetString(await host.Download(new Uri(Releases + version + "/SHA256SUMS")).ConfigureAwait(false));
-            content = await host.Download(new Uri(Releases + version + "/" + name)).ConfigureAwait(false);
+            var sums = Encoding.UTF8.GetString(await host.Download(new Uri(Releases + version + "/SHA256SUMS"), ct).ConfigureAwait(false));
+            content = await host.Download(new Uri(Releases + version + "/" + name), ct).ConfigureAwait(false);
             var digest = Convert.ToHexStringLower(SHA256.HashData(content));
             if (!sums.Split('\n').Any(l => l.Split(' ', 2) is [var sum, var file] && sum == digest && file.TrimStart(' ', '*').TrimEnd() == name))
             {
@@ -224,19 +256,23 @@ public static class StartCommand
                 return null;
             }
         }
-        catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
+        catch (HttpRequestException e)
         {
-            host.Output.WriteLine($"  MISSING  Extension for {editor.Name}: {name} cannot be fetched from the release {version}: {e.Message}");
-            return null;
+            return Missing(e.Message);
+        }
+        catch (TaskCanceledException e) when (!ct.IsCancellationRequested)
+        {
+            // The time limit of the client. If the command was stopped, nothing goes on.
+            return Missing(e.Message);
         }
 
         var file = Path.Combine(System.IO.Directory.CreateDirectory(Path.Combine(host.Home, "editors")).FullName, name);
-        await File.WriteAllBytesAsync(file, content).ConfigureAwait(false);
+        await File.WriteAllBytesAsync(file, content, ct).ConfigureAwait(false);
         return file;
     }
 
     /// <summary>Puts the extension into VS Code. The other two editors have no command for a file that was tried, so the user gets the file and the way.</summary>
-    private static async Task<bool> InstallAsync(StartHost host, Editor editor, string? file)
+    private static async Task<bool> InstallAsync(StartHost host, Editor editor, string? file, CancellationToken ct)
     {
         if (file is null)
         {
@@ -245,14 +281,15 @@ public static class StartCommand
 
         if (editor.Option == "vscode" && host.Locate("code") is { } code)
         {
-            var run = await host.Run(code, ["--install-extension", file, "--force"], host.Directory).ConfigureAwait(false);
-            if (run.ExitCode == 0)
+            var run = await host.Run(code, ["--install-extension", file, "--force"], host.Directory, ct).ConfigureAwait(false);
+            if (run.Problem("'code --install-extension'", _ => "'code --install-extension' failed; the reason is above.") is not { } problem)
             {
                 host.Output.WriteLine("  ok       Extension installed in VS Code");
                 return true;
             }
 
-            host.Output.WriteLine((run.StandardOutput + run.StandardError).TrimEnd());
+            WriteSaid(host, run);
+            host.Output.WriteLine("           " + problem);
         }
 
         host.Output.WriteLine($"  TO DO    Install the extension in {editor.Name} yourself: {editor.HowTo}\n           File: {file}");
@@ -270,7 +307,7 @@ public static class StartCommand
         var here = System.IO.Directory.GetFiles(host.Directory, "*.csproj");
         if (here.Length == 0)
         {
-            here = [.. Below(host.Directory, "*.csproj")];
+            here = [.. ProjectTree.Projects(host.Directory)];
         }
 
         Array.Sort(here, StringComparer.Ordinal);
@@ -282,19 +319,12 @@ public static class StartCommand
         };
     }
 
-    private static IEnumerable<string> Below(string directory, string pattern)
-    {
-        string[] skipped = ["bin", "obj", "node_modules"];
-        return System.IO.Directory.EnumerateFiles(directory, pattern, new EnumerationOptions { RecurseSubdirectories = true, MaxRecursionDepth = 12 })
-            .Where(f => !Path.GetRelativePath(directory, f).Split(Path.DirectorySeparatorChar).Any(skipped.Contains));
-    }
-
     /// <summary>Whether a source file names the attribute. This only decides about the first build; what a rule is, the build decides.</summary>
-    private static async Task<bool> HasRuleAsync(string directory)
+    private static async Task<bool> HasRuleAsync(string directory, CancellationToken ct)
     {
-        foreach (var file in Below(directory, "*.cs"))
+        foreach (var file in ProjectTree.Sources(directory, CancellationToken.None))
         {
-            if ((await File.ReadAllTextAsync(file).ConfigureAwait(false)).Contains("[Verify", StringComparison.Ordinal))
+            if ((await File.ReadAllTextAsync(file, ct).ConfigureAwait(false)).Contains("[Verify", StringComparison.Ordinal))
             {
                 return true;
             }

@@ -175,10 +175,10 @@ internal sealed partial class ReferencedAssemblies(AssemblyImage image, string? 
         try
         {
             var pe = new PEReader(file.OpenRead(), PEStreamOptions.PrefetchMetadata);
-            var md = pe.HasMetadata ? pe.GetMetadataReader() : null;
+            var md = pe.HasMetadata ? AssemblyImage.Ask(() => pe.GetMetadataReader()) : null;
             return new(md, where, md is null ? "is no .NET assembly" : problem?.Invoke(pe, md), pe, file);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or BadImageFormatException)
+        catch (Exception e) when (e.IsFileFailure || e is BadImageFormatException)
         {
             return new(null, where, $"cannot be read: {e.Message}", file: file);
         }
@@ -190,6 +190,7 @@ internal sealed partial class ReferencedAssemblies(AssemblyImage image, string? 
     /// </summary>
     private string? Unloadable(PEReader file, MetadataReader library)
         => IsOutOfOrder(file) ? "has metadata that is not in order"
+            : new MetadataLimits(library).Problem() is { } damaged ? $"is damaged: it has {damaged}"
             : HasAnUnreadableName(library) ? "has a name that is no valid text"
             : HasOneNameTwice(library) ? "has two types with one name"
             : library.IsAssembly && library.GetAssemblyDefinition().GetCustomAttributes().Any(a => CilExtractor.IsNamed(library, a, Services, "ReferenceAssemblyAttribute")) ? "is a reference assembly, which has no code"

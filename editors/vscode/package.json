@@ -2,7 +2,7 @@
   "name": "selvage-live-verification",
   "displayName": "Selvage: Live Verification for C#",
   "description": "Shows while you type whether your C# methods keep the rules written on them.",
-  "version": "1.5.1",
+  "version": "1.6.0",
   "publisher": "simon-ai-labs",
   "license": "MIT",
   "private": true,

@@ -1,3 +1,5 @@
+using Selvage.Cli.Live;
+
 namespace Selvage.Cli.Pipeline;
 
 /// <summary>The result that the last verification left behind, and whether it is still about the files that are there.</summary>
@@ -18,23 +20,33 @@ public sealed record LastResult
 
     private const string ResultFile = "result.json";
 
-    /// <summary>The newest result below the directory of a project where the build writes it, or below <paramref name="output"/>.</summary>
+    /// <summary>
+    /// The result of the last build of a project. The build names its directory in the file for the verification of edits; without that file the newest one counts where a build writes it, or below
+    /// <paramref name="output"/>. A result belongs to the projects that its run names, because two projects in one directory have one place for it.
+    /// </summary>
     /// <returns>Neither a result nor a problem if there was no verification yet.</returns>
-    public static (LastResult? Result, string? Problem) Find(string projectDirectory, string? output = null)
+    public static (LastResult? Result, string? Problem) Find(string project, string? output = null)
     {
         try
         {
-            string[] roots = output is not null ? [output] : Directory.Exists(Path.Combine(projectDirectory, "obj")) ? Directory.GetDirectories(Path.Combine(projectDirectory, "obj"), "selvage*") : [];
-            var file = roots.Where(Directory.Exists).SelectMany(r => Directory.EnumerateFiles(r, ResultFile, SearchOption.AllDirectories)).OrderByDescending(File.GetLastWriteTimeUtc).ThenBy(f => f, StringComparer.Ordinal).FirstOrDefault();
-            return file is null ? (null, null) : (Read(file, projectDirectory), null);
+            var build = LiveProject.Lines(project).Lines;
+            var files = output is not null ? Below([output])
+                : build is not null ? [Path.Combine(Path.GetDirectoryName(build["compilation"].Single())!, build["profile"].Single(), ResultFile)]
+                : Path.Combine(Path.GetDirectoryName(project)!, "obj") is var obj && Directory.Exists(obj) ? Below(Directory.GetDirectories(obj, "selvage*")) : [];
+            return (files.Where(File.Exists).Select(f => Read(f, project, build?["required"].FirstOrDefault())).FirstOrDefault(r => r is not null), null);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
+        catch (Exception e) when (e.IsFileFailure || e is JsonException)
         {
             return (null, $"The last result cannot be read: {e.Message}");
         }
     }
 
-    private static LastResult Read(string file, string projectDirectory)
+    /// <summary>The newest first.</summary>
+    private static IEnumerable<string> Below(IEnumerable<string> roots)
+        => roots.Where(Directory.Exists).SelectMany(r => Directory.EnumerateFiles(r, ResultFile, SearchOption.AllDirectories)).OrderByDescending(File.GetLastWriteTimeUtc).ThenBy(f => f, StringComparer.Ordinal);
+
+    /// <returns>Null if the run was about other projects only.</returns>
+    private static LastResult? Read(string file, string project, string? required)
     {
         var directory = Path.GetDirectoryName(file)!;
         var document = EvidenceJson.Read<ResultDocument>(File.ReadAllText(file));
@@ -44,18 +56,35 @@ public sealed record LastResult
         }
 
         var explained = Path.Combine(directory, ExplainedRun.FileName);
-        var run = File.Exists(explained) ? EvidenceJson.Read<ExplainedRun>(File.ReadAllText(explained)) : null;
+        var run = File.Exists(explained) && EvidenceJson.Read<ExplainedRun>(File.ReadAllText(explained)) is var read && read.Run == document.Run ? read : null;
+        if (run?.Projects is { Count: > 0 } named && !named.Any(p => SharedLibrary.IsSamePlace(p, project)))
+        {
+            return null;
+        }
+
         var receipt = Path.Combine(directory, EvidenceStore.ReceiptFile);
-        var captures = Directory.GetFiles(Path.GetDirectoryName(directory)!, "*.compilation.txt");
-        var (inputs, problem) = captures.Length == 1 ? CompilationInputs.Read(captures[0]) : (null, "it is not known which files were verified");
+        var status = Verdict(document, File.Exists(receipt) ? File.ReadAllLines(receipt) : []);
+        var capture = Path.Combine(Path.GetDirectoryName(directory)!, Path.GetFileNameWithoutExtension(project) + ".compilation.txt");
+        var (inputs, problem) = run?.Projects is not { Count: > 0 } ? (null, "it is not known which project was verified")
+            : File.Exists(capture) ? CompilationInputs.Read(capture) : (null, "it is not known which files were verified");
         return new LastResult
         {
             Document = document,
-            Status = Verdict(document, File.Exists(receipt) ? File.ReadAllLines(receipt) : []),
-            Outdated = inputs is null ? problem : Difference(document, inputs, File.GetLastWriteTimeUtc(file), projectDirectory),
-            Explanations = run is not null && run.Run == document.Run ? run.Rules.ToDictionary(r => r.Rule, StringComparer.Ordinal) : new Dictionary<string, RuleExplanation>(),
+            Status = status,
+            Outdated = inputs is null ? problem : Difference(document, inputs, Seen(file, capture, status), project, required),
+            Explanations = run is not null ? run.Rules.ToDictionary(r => r.Rule, StringComparer.Ordinal) : new Dictionary<string, RuleExplanation>(),
             Configuration = inputs?.Configuration,
         };
+    }
+
+    /// <summary>
+    /// The time up to which the files are known to the run. The build describes itself before the verifier starts, so a file saved while it runs is younger. A description that is younger than the result
+    /// is that of a later build. It counts only with the receipt: such a build gives it back only if the digest of every file was the same (ADR-54), and a build that was stopped leaves none.
+    /// </summary>
+    private static DateTime Seen(string result, string capture, ResultStatus status)
+    {
+        var (written, described) = (File.GetLastWriteTimeUtc(result), File.GetLastWriteTimeUtc(capture));
+        return described < written || status == ResultStatus.Proven ? described : written;
     }
 
     /// <summary>Nothing becomes "proven" here that the receipt does not say so about: it is written only by the run that proved exactly this DLL.</summary>
@@ -79,30 +108,31 @@ public sealed record LastResult
 
     /// <summary>
     /// The first sign that something else is there than what was verified. The DLL must have the digest of the result, its PDB the checksums of the source files, and nothing the
-    /// compiler read may be younger than the result. A file that was not there yet stands in none of them, so the source files beside the project are looked at as well.
+    /// compiler read may be younger than the run. A file that was not there yet stands in none of them, so the source files beside the project are looked at as well.
     /// </summary>
-    private static string? Difference(ResultDocument document, CompilationInputs inputs, DateTime verified, string projectDirectory)
+    private static string? Difference(ResultDocument document, CompilationInputs inputs, DateTime verified, string project, string? required)
     {
+        var projectDirectory = Path.GetDirectoryName(project)!;
         if (!File.Exists(inputs.Output))
         {
             return "the verified DLL is gone";
         }
 
-        var image = File.ReadAllBytes(inputs.Output);
-        if (document.Results.Exists(r => r.Subject is { } s && s.AssemblySha256 != Hashing.Sha256Hex(image)))
+        using var image = AssemblyImage.Read(inputs.Output);
+        if (document.Results.Exists(r => r.Subject is { } s && s.AssemblySha256 != image.Sha256))
         {
             return "the DLL is another one than the verified one";
         }
 
-        using var pe = new PEReader(new MemoryStream(image, writable: false));
-        if (!pe.TryOpenAssociatedPortablePdb(inputs.Output, p => File.Exists(p) ? new MemoryStream(File.ReadAllBytes(p)) : null, out var provider, out _) || provider is null)
+        try
         {
-            return "the DLL has no PDB that names its source files";
-        }
+            using var symbols = image.Symbols(inputs.Output);
+            if (symbols is null)
+            {
+                return "the DLL has no PDB that names its source files";
+            }
 
-        using (provider)
-        {
-            var reader = provider.GetMetadataReader();
+            var reader = symbols.GetMetadataReader();
             var known = reader.Documents.Select(reader.GetDocument).Select(d => Path.GetFileName(reader.GetString(d.Name).Replace('\\', '/')) + ":" + Convert.ToHexString(reader.GetBlobBytes(d.Hash))).ToHashSet(StringComparer.Ordinal);
             var names = known.Select(k => k[..k.LastIndexOf(':')]).ToHashSet(StringComparer.Ordinal);
             if (inputs.Sources.FirstOrDefault(s => names.Contains(Path.GetFileName(s)) && !known.Contains(Path.GetFileName(s) + ":" + Checksum(s, inputs.Compiler.ChecksumAlgorithm))) is { } changed)
@@ -110,10 +140,13 @@ public sealed record LastResult
                 return ForecastPlace.Relative(projectDirectory, changed) + " was changed after the verification";
             }
         }
+        catch (BadImageFormatException e)
+        {
+            return $"the DLL or its PDB cannot be read: {e.Message}";
+        }
 
-        var beside = Directory.EnumerateFiles(projectDirectory, "*.cs", SearchOption.AllDirectories)
-            .Where(f => Path.GetRelativePath(projectDirectory, f).Split(Path.DirectorySeparatorChar).All(d => d is not ("obj" or "bin")));
-        string[] settings = [inputs.Project, Path.Combine(projectDirectory, "selvage.required.json")];
+        var beside = ProjectTree.Sources(projectDirectory, CancellationToken.None);
+        string[] settings = [inputs.Project, .. ApprovedContracts.Files(required, [project])];
         return inputs.Files.Concat(beside).Concat(settings).FirstOrDefault(f => File.Exists(f) && File.GetLastWriteTimeUtc(f) > verified) is { } younger
             ? ForecastPlace.Relative(projectDirectory, younger) + " is younger than the verification" : null;
     }

@@ -22,7 +22,7 @@ public sealed class ProjectForecastTests
     {
         var compilation = Project(source);
         Assert.IsEmpty(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), string.Join("\n", compilation.GetDiagnostics()));
-        var (methods, problem) = ProjectForecast.Of(compilation, null, "/work/Shop");
+        var (methods, problem) = ProjectForecast.Of(compilation, null, "/work/Shop", CancellationToken.None);
         Assert.IsNull(problem);
         return methods;
     }
@@ -88,6 +88,98 @@ public sealed class ProjectForecastTests
         Assert.AreEqual(CandidateVerdict.Outside, outer.Verdict);
         Assert.AreEqual(inner.ReasonPlace, outer.ReasonPlace);
         StringAssert.StartsWith(outer.Reason, "calls T.Inner, which uses typeof");
+    }
+
+    private const string Limits = """
+        using System;
+
+        public static class T
+        {
+            private static readonly int Limit = Environment.ProcessorCount;
+            private static int _count;
+            private static int _token;
+
+            public static int Next(int a, int b)
+            {
+                if (a > 100)
+                {
+                    b = b * 2;
+                }
+
+                return a + b + Limit;
+            }
+
+            public static int NextCount(int a) => a + _count + 1;
+            public static int NextToken(int a) => a + _token + 1;
+
+            public static int Both(string s, int a)
+            {
+                if (s == "x")
+                {
+                    throw new ArgumentException(s.Trim());
+                }
+
+                return a + Environment.TickCount;
+            }
+
+            public static int Outer(string s, int a)
+            {
+                var b = a + 1;
+                return Both(s, b) + Checked(s, b);
+            }
+
+            private static int Checked(string s, int a) => s == "x" ? throw new ArgumentException(s.Trim()) : a;
+
+            public static int Inner(string s, int a)
+            {
+                Checked(s, a);
+                return a + Environment.TickCount;
+            }
+
+            public static bool Second(string a)
+            {
+                if (a == "x")
+                {
+                    throw new ArgumentException(a.Trim());
+                }
+
+                return a.Substring(1) == "x";
+            }
+
+            public static int Address(int a)
+            {
+                if (a > 100)
+                {
+                    a = a * 2;
+                }
+
+                return a + DateTime.Now.Day;
+            }
+        }
+        """;
+
+    /// <summary>The line is that of the instruction that stands in the way, and the reason names that one, whatever else the text or the method contains.</summary>
+    [TestMethod]
+    [DataRow("Next(int, int)", 16, "uses the static field T.Limit;", DisplayName = "the initializer of the field has an offset too")]
+    [DataRow("Both(string, int)", 29, "uses System.Environment.TickCount,", DisplayName = "a method of string before a throw")]
+    [DataRow("Outer(string, int)", 29, "calls T.Both, which uses System.Environment.TickCount,", DisplayName = "the same in a called method")]
+    [DataRow("Inner(string, int)", 43, "uses System.Environment.TickCount,", DisplayName = "the method of string is in a called method")]
+    [DataRow("Second(string)", 53, "uses System.String.Substring,", DisplayName = "the second method of string")]
+    [DataRow("Address(int)", 63, "uses the address of a variable", DisplayName = "the address of a variable, below an if")]
+    public void TheReasonStandsAtWhatIsInTheWay(string method, int line, string reason) // issue 473
+    {
+        var found = Forecast(Limits).Single(m => m.Method == "T." + method);
+        StringAssert.StartsWith(found.Reason, reason);
+        Assert.AreEqual(line, found.ReasonPlace!.Line, found.Reason);
+    }
+
+    [TestMethod]
+    public void ANameOfTheProjectDoesNotChangeTheReason() // issue 473
+    {
+        var methods = Forecast(Limits);
+        string Of(string name) => methods.Single(m => m.Method == "T." + name + "(int)").Reason!;
+        StringAssert.Contains(Of("NextCount"), "it is not readonly");
+        Assert.AreEqual(Of("NextCount"), Of("NextToken").Replace("_token", "_count", StringComparison.Ordinal));
     }
 
     [TestMethod]
@@ -196,14 +288,14 @@ public sealed class ProjectForecastTests
     public void TheOptimisedCodeIsReadWhateverTheProjectSays()
     {
         const string source = "public static class T { public static int M(int a) { var b = a; if (b < 0) { b = 0; } return b; } }";
-        var (methods, _) = ProjectForecast.Of(Project(source, optimization: OptimizationLevel.Debug), null, "/work/Shop");
+        var (methods, _) = ProjectForecast.Of(Project(source, optimization: OptimizationLevel.Debug), null, "/work/Shop", CancellationToken.None);
         Assert.AreEqual(CandidateVerdict.Readable, methods.Single().Verdict);
     }
 
     [TestMethod]
     public void AProjectThatDoesNotCompileIsAProblemAndNoEmptyList()
     {
-        var (methods, problem) = ProjectForecast.Of(Project("public static class T { public static int M(int a) => nothing; }"), null, "/work/Shop");
+        var (methods, problem) = ProjectForecast.Of(Project("public static class T { public static int M(int a) => nothing; }"), null, "/work/Shop", CancellationToken.None);
         Assert.IsEmpty(methods);
         StringAssert.Contains(problem, "CS0103");
     }
@@ -225,7 +317,7 @@ public sealed class ProjectForecastTests
         foreach (var token in tokens)
         {
             var (alone, shared) = (ProgramExtractor.Extract(image, token, [], beside: Path.GetDirectoryName(path)), ProgramExtractor.Extract(source, token, []));
-            Assert.AreEqual((alone.Unsupported, alone.Uncovered, alone.Place, alone.Image is null), (shared.Unsupported, shared.Uncovered, shared.Place, shared.Image is null));
+            Assert.AreEqual((alone.Unsupported, alone.Uncovered, alone.Refusal, alone.Image is null), (shared.Unsupported, shared.Uncovered, shared.Refusal, shared.Image is null));
         }
     }
 }

@@ -58,6 +58,51 @@ public sealed class SmallRangesTests
         }
     }
 
+    /// <summary>The plan for the only rule of a class with these members.</summary>
+    private static ProofPlan Plan(string members)
+    {
+        var compilation = CallPreconditionTests.Compilation("using Selvage;\npublic static class T\n{\n" + members + "\n}");
+        using var buffer = new MemoryStream();
+        var emitted = compilation.Emit(buffer);
+        Assert.IsTrue(emitted.Success, string.Join("\n", emitted.Diagnostics));
+        var image = buffer.ToArray();
+        var bound = ContractProject.FromCompilation(compilation, CancellationToken.None);
+        Assert.IsEmpty(bound.Errors, string.Join("\n", bound.Errors));
+        return ProofPlan.For(bound.Rules.Single().Value, bound.CodeRules.Single(), image, System.Reflection.Assembly.Load(image).GetType("T")!.GetMethod("M")!.MetadataToken, new Dictionary<string, EnumFact>(), null);
+    }
+
+    // issue 465
+    [TestMethod]
+    [DataRow("static int Of(bool express, int? limit = null) => limit.HasValue ? 0 : express ? 9 : 5; [Verify] public static int M(bool a) { Spec.Ensures((int r) => r == (a ? 9 : 5)); return Of(a); }", false, DisplayName = "an empty Nullable")]
+    [DataRow("static int Of(bool express, int limit = 0) => limit > 0 ? 0 : express ? 9 : 5; [Verify] public static int M(bool a) { Spec.Ensures((int r) => r == (a ? 9 : 5)); return Of(a); }", true, DisplayName = "Neighbour: a number")]
+    [DataRow("[Verify] public static bool M(bool a) { Spec.Ensures((bool r) => r != a); int? x = null; return x.HasValue == a; }", false, DisplayName = "an empty Nullable in the method itself")]
+    [DataRow("static int Len(int[] x) => x == null ? 0 : x.Length; [Verify] public static int M(bool a) { Spec.Ensures((int r) => r == (a ? 1 : 0)); return Len(null) + (a ? 1 : 0); }", false, DisplayName = "the length of an array")]
+    [DataRow("static int First(int[] x) => x == null ? 0 : x[0]; [Verify] public static int M(bool a) { Spec.Ensures((int r) => r == (a ? 1 : 0)); return First(null) + (a ? 1 : 0); }", false, DisplayName = "an entry of an array")]
+    [DataRow("static int None(int[] x) => x == null ? 0 : 1; [Verify] public static int M(bool a) { Spec.Ensures((int r) => r == (a ? 1 : 0)); return None(null) + (a ? 1 : 0); }", true, DisplayName = "Neighbour: an array that is only null")]
+    public void EveryCaseIsRunOnlyForWhatTheLibraryAdmits(string members, bool everyCase)
+    {
+        var plan = Plan(members);
+        Assert.IsNotNull(plan.Hull, plan.Unsupported ?? plan.Uncovered);
+        Assert.AreEqual(everyCase, plan.EnumeratesInputs);
+        Assert.AreEqual(everyCase, plan.Hull.Contains("sel_cases ", StringComparison.Ordinal));
+    }
+
+    // issue 465
+    [TestMethod]
+    public void ALoopBehindAnEmptyNullableIsReportedAsALoop()
+    {
+        static string Members(string limit) => $$"""
+            static int Of(int days, {{limit}}) { var sum = 0; for (var i = 0; i < days; i++) sum += 2; return sum; }
+            [Verify] public static int M(int days) { Spec.Requires(days >= 0 && days <= 10); Spec.Ensures((int r) => r == 2 * days); return Of(days); }
+            """;
+        var open = Plan(Members("int? limit = null"));
+        Assert.IsNull(open.Hull);
+        StringAssert.Contains(open.Uncovered, "loop");
+
+        var run = Plan(Members("int limit = 0"));
+        Assert.IsTrue(run.EnumeratesInputs, run.Uncovered);
+    }
+
     [TestMethod]
     public void AnswerOfTheSolverIsReadAsAnInput()
     {

@@ -279,8 +279,8 @@ public sealed class LeanInstallerTests
             var content = string.Concat(Enumerable.Range(0, 5000).Select(i => $"{i * 7919 % 10007} "));
             var archive = Archive([Lake, .. Enumerable.Range(0, 20).Select(i => new Entry($"lean-9.9.9/lib/M{i}.olean", content))]);
             var name = Encoding.UTF8.GetBytes("lean-9.9.9/lib/M10.olean");
-            // The first block of the compressed data gets a type that does not exist.
-            archive[archive.AsSpan().IndexOf(name) + name.Length] = 0xFF;
+            // In front of the data the name stands behind its length and that of a further field, which is empty. The first block of the compressed data gets a type that does not exist.
+            archive[ImageChanges.Only(archive, [(byte)name.Length, 0, 0, 0, .. name]).End] = 0xFF;
 
             var (result, _) = Install(directory, Serves(archive), Hashing.Sha256Hex(archive));
 

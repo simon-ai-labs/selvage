@@ -9,6 +9,9 @@ namespace Selvage.Cli.Pipeline;
 /// </summary>
 public static class Prober
 {
+    /// <summary>What a child writes before the reason why it could not run the method.</summary>
+    private const string OwnFailure = "probe: ";
+
     // A user-thrown OutOfMemoryException cannot be distinguished from allocation failure.
     private const string Exhausted = Counterexample.Throw + "System.OutOfMemoryException";
     private const string BesideOption = "--beside";
@@ -22,26 +25,28 @@ public static class Prober
     public static int RunChild(string[] args)
     {
         ArgumentNullException.ThrowIfNull(args);
-        // Only results go to the output: what the method itself writes must not be read as one.
-        var results = Console.Out;
+        // The three streams carry the jobs, the results and the messages of this tool, so the method gets none of them.
+        var (jobs, results, messages) = (Console.In, Console.Out, Console.Error);
         try
         {
-            return args is [ServeOption] ? Serve(Console.In, results) : RunJob(args, results);
+            return args is [ServeOption] ? Serve(jobs, results, messages) : RunJob(args, results, messages);
         }
         finally
         {
+            Console.SetIn(jobs);
             Console.SetOut(results);
+            Console.SetError(messages);
         }
     }
 
     /// <summary>Every job has a load context of its own, so the static fields of the DLL start from their first values.</summary>
-    public static int Serve(TextReader jobs, TextWriter results)
+    public static int Serve(TextReader jobs, TextWriter results, TextWriter messages)
     {
         while (jobs.ReadLine() is { } line)
         {
             var (mark, arguments) = JsonSerializer.Deserialize<ProbeChildren.Job>(line)!;
             using var answer = new StringWriter { NewLine = "\n" };
-            var exit = RunJob([.. arguments], answer);
+            var exit = RunJob([.. arguments], answer, messages);
             foreach (var result in answer.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries))
             {
                 results.WriteLine(mark + result);
@@ -54,9 +59,12 @@ public static class Prober
         return 0;
     }
 
-    private static int RunJob(string[] args, TextWriter results)
+    private static int RunJob(string[] args, TextWriter results, TextWriter messages)
     {
+        // Before each job: the method of the one before can have set others.
+        Console.SetIn(TextReader.Null);
         Console.SetOut(TextWriter.Null);
+        Console.SetError(TextWriter.Null);
         string? elsewhere = null;
         if (args is [BesideOption, var directoryOfOthers, ..])
         {
@@ -65,7 +73,7 @@ public static class Prober
 
         if (args.Length is not (3 or 5))
         {
-            Console.Error.WriteLine("probe: three or five arguments expected.");
+            messages.WriteLine(OwnFailure + "three or five arguments expected.");
             return 4;
         }
 
@@ -77,7 +85,7 @@ public static class Prober
             {
                 if ((thrown is FileNotFoundException ? missing : thrown is DllNotFoundException ? missingNative : null) is { } lack)
                 {
-                    Console.Error.WriteLine("probe: " + lack);
+                    messages.WriteLine(OwnFailure + lack);
                     return true;
                 }
             }
@@ -89,7 +97,8 @@ public static class Prober
         {
             var context = new AssemblyLoadContext("probe", isCollectible: false);
             var directory = elsewhere ?? Path.GetDirectoryName(Path.GetFullPath(args[0]))!;
-            Func<AssemblyName, string> beside = name => Path.Combine(directory, name.Name + ".dll");
+            string PathOf(AssemblyName name) => Path.Combine(directory, name.Name + ".dll");
+
             Assembly? Load(string path)
             {
                 var image = File.ReadAllBytes(path);
@@ -108,7 +117,7 @@ public static class Prober
 
             context.Resolving += (_, name) =>
             {
-                var candidate = beside(name);
+                var candidate = PathOf(name);
                 if (File.Exists(candidate))
                 {
                     return Load(candidate);
@@ -124,20 +133,20 @@ public static class Prober
             };
             if (Load(Path.GetFullPath(args[0])) is not { } assembly)
             {
-                Console.Error.WriteLine("probe: " + missing);
+                messages.WriteLine(OwnFailure + missing);
                 return 4;
             }
 
             if (args.Length == 3)
             {
-                return ObjectProber.RunChild(assembly, int.Parse(args[1], CultureInfo.InvariantCulture), File.ReadAllLines(args[2]), results, Lacks) ? 0 : 4;
+                return ObjectProber.RunChild(assembly, int.Parse(args[1], CultureInfo.InvariantCulture), File.ReadLines(args[2]), results, Lacks) ? 0 : 4;
             }
 
             var type = assembly.GetType(args[1].Replace('/', '+'), throwOnError: true)!;
-            var types = args[3].Length == 0 ? [] : args[3].Split(',').Select(n => ClrType(n, assembly, beside)).ToArray();
+            var types = args[3].Length == 0 ? [] : args[3].Split(',').Select(n => ClrType(n, assembly, PathOf)).ToArray();
             var method = type.GetMethod(args[2], BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic, null, types, null)
                 ?? throw new MissingMethodException(args[1], args[2]);
-            foreach (var line in File.ReadAllLines(args[4]))
+            foreach (var line in File.ReadLines(args[4]))
             {
                 var parts = line.Length == 0 ? [] : line.Split(' ');
                 var values = new object[types.Length];
@@ -168,7 +177,7 @@ public static class Prober
         {
             if (!Lacks(e))
             {
-                Console.Error.WriteLine("probe: " + e.GetType().Name + ": " + e.Message);
+                messages.WriteLine(OwnFailure + e.GetType().Name + ": " + e.Message);
             }
 
             return 4;
@@ -268,24 +277,24 @@ public static class Prober
     /// <summary>Executes the target method for all inputs in a child process.</summary>
     /// <param name="beside">The directory of the DLLs that this one refers to; null if they are next to it.</param>
     /// <param name="children">Children that run other rules as well, or null for a process of its own.</param>
-    public static async Task<(IReadOnlyList<Outcome>? Outcomes, string? Error)> ExecuteAsync(
+    public static async Task<(IReadOnlyList<Outcome>? Outcomes, string? Error, int? EndedAt)> ExecuteAsync(
         string assemblyPath, string declaringType, string method, IReadOnlyList<string> parameterTypes,
         IReadOnlyList<IReadOnlyList<string>> inputs, string workDirectory, TimeSpan timeout, CancellationToken ct,
         IReadOnlyDictionary<string, string?>? environment = null, string? beside = null, ProbeChildren? children = null)
     {
-        var (lines, error) = await RunAsync([.. Beside(beside), Path.GetFullPath(assemblyPath), declaringType, method, string.Join(',', parameterTypes)],
+        var (lines, error, endedAt) = await RunAsync([.. Beside(beside), Path.GetFullPath(assemblyPath), declaringType, method, string.Join(',', parameterTypes)],
             inputs.Select(i => string.Join(' ', i)).ToList(), inputs.Count, workDirectory, timeout, ct, environment, children).ConfigureAwait(false);
         if (lines is null)
         {
-            return (null, error);
+            return (null, error, endedAt);
         }
 
         if (lines.FirstOrDefault(l => !l.StartsWith("ok ", StringComparison.Ordinal) && !l.StartsWith("throw ", StringComparison.Ordinal)) is { } unknown)
         {
-            return (null, $"The probe process returned the unreadable result '{unknown}'.");
+            return (null, $"The probe process returned the unreadable result '{unknown}'.", null);
         }
 
-        return (lines.Select(l => l.StartsWith("ok ", StringComparison.Ordinal) ? new Outcome(true, l[3..]) : new Outcome(false, l)).ToList(), null);
+        return (lines.Select(l => l.StartsWith("ok ", StringComparison.Ordinal) ? new Outcome(true, l[3..]) : new Outcome(false, l)).ToList(), null, null);
     }
 
     internal static IReadOnlyList<string> Beside(string? directory) => directory is null ? [] : [BesideOption, directory];
@@ -298,17 +307,21 @@ public static class Prober
 
     private static IReadOnlyList<string> Again => ["exec", "--roll-forward", "LatestMajor", Self, CommandNames.Probe];
 
-    /// <summary>Starts a child that waits for jobs. It ends with its input, so also if this process is stopped.</summary>
+    /// <summary>Starts a child that waits for jobs. It ends with its input, so also after this process. A method that it runs at that moment goes on only on macOS; elsewhere the system ends the child with this process.</summary>
     internal static Process? StartServer(string workDirectory, IReadOnlyDictionary<string, string?> settings)
         => ProcessRunner.StartOpen(Host, [.. Again, ServeOption], workDirectory, settings);
 
     /// <summary>Starts the child process with an input file; every input gives one line.</summary>
-    internal static async Task<(string[]? Lines, string? Error)> RunAsync(IReadOnlyList<string> target, IReadOnlyList<string> input, int expected,
+    /// <returns>
+    /// The lines, or why there are none. EndedAt is then the position of the input at which the process ended; null if it is not known, if the child
+    /// itself says why it could not run the method, and for an answer from <paramref name="children"/>.
+    /// </returns>
+    internal static async Task<(string[]? Lines, string? Error, int? EndedAt)> RunAsync(IReadOnlyList<string> target, IReadOnlyList<string> input, int expected,
         string workDirectory, TimeSpan timeout, CancellationToken ct, IReadOnlyDictionary<string, string?>? environment = null, ProbeChildren? children = null)
     {
         var inputFile = Path.Combine(workDirectory, JobFile.ProbeInput);
         // nosemgrep: csharp.lang.security.filesystem.unsafe-path-combine.unsafe-path-combine - fixed name in the work directory of the tool
-        await File.WriteAllLinesAsync(inputFile, input, ct).ConfigureAwait(false);
+        await RunFiles.WriteLinesAsync(inputFile, input, ct).ConfigureAwait(false);
         // Both JIT modes and both kinds of input use the same child-only 256 MiB managed heap limit.
         var settings = new Dictionary<string, string?>(environment ?? Standard)
         {
@@ -318,36 +331,40 @@ public static class Prober
         {
             var (answer, problem) = await children.RunAsync([.. target, inputFile], Path.GetDirectoryName(workDirectory)!, timeout, ReferenceEquals(environment, Optimised), settings, ct).ConfigureAwait(false);
             // How much memory there is depends on the jobs before.
-            return answer is null ? (null, problem)
-                : answer.Length != expected || answer.Any(l => l.Contains("System.OutOfMemoryException", StringComparison.Ordinal)) ? (null, "The answer is not complete.")
-                : (answer, null);
+            return answer is null ? (null, problem, null)
+                : answer.Length != expected || answer.Any(l => l.Contains("System.OutOfMemoryException", StringComparison.Ordinal)) ? (null, "The answer is not complete.", null)
+                : (answer, null, null);
         }
 
         List<string> arguments = [.. Again, .. target, inputFile];
         var run = await ProcessRunner.RunAsync(Host, arguments, workDirectory, timeout, settings, ct).ConfigureAwait(false);
         if (!run.Started)
         {
-            return (null, "The probe process could not be started: " + run.StandardError.Trim());
+            return (null, "The probe process could not be started: " + run.StandardError.Trim(), null);
         }
 
+        var lines = run.StandardOutput.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        // A method can still write to the raw stream, so the line of this tool need not be the first.
+        var said = run.StandardError.Trim().Split('\n');
+        var own = Array.Find(said, l => l.StartsWith(OwnFailure, StringComparison.Ordinal));
+        int? endedAt = lines.Length < expected && own is null && !run.WroteTooMuch ? lines.Length : null;
         if (run.TimedOut)
         {
-            return (null, $"The probe process exceeded the time budget of {timeout.TotalSeconds:F0} s and was terminated.");
+            return (null, $"The probe process exceeded the time budget of {timeout.TotalSeconds:F0} s and was terminated.", endedAt);
         }
 
         if (run.ExitCode != 0)
         {
-            // The first line says what happened; after a crash the stack of the runtime follows.
-            return (null, "The probe process failed: " + run.StandardError.Trim().Split('\n')[0]);
+            // After a crash the first line says what happened, and the stack of the runtime follows.
+            return (null, "The probe process failed: " + (own ?? said[0]), endedAt);
         }
 
-        var lines = run.StandardOutput.Split('\n', StringSplitOptions.RemoveEmptyEntries);
         if (lines.Length != expected)
         {
-            return (null, $"The probe process returned {lines.Length} instead of {expected} results.");
+            return (null, $"The probe process returned {lines.Length} instead of {expected} results.", endedAt);
         }
 
-        return (lines, null);
+        return (lines, null, null);
     }
 
     /// <summary>The names of the parameter types in a canonical signature.</summary>
@@ -644,7 +661,7 @@ public static class Prober
 
         // The model holds a number of 32 or 64 bits with a sign; the unsigned types read the same bits without one.
         static BigInteger Read(IrNumber? number, long held)
-            => held < 0 && number is (IrNumber.UInt32 or IrNumber.UInt64) ? held + (BigInteger.One << number!.Value.Bits()) : held;
+            => held < 0 && number is (IrNumber.UInt32 or IrNumber.UInt64) ? held + (BigInteger.One << number.Value.Bits()) : held;
         // A BigInteger or a decimal is no number of the solver; its place holds 0 then.
         var values = parameters.Select((slot, i) => (slot.Number, IsBool: slot.Scalar == IrType.Bool, IsDecimal: slot.Scalar == IrType.Decimal, Value: Read(slot.Number, unchecked((long)answer.GetValueOrDefault(i))))).ToList();
         return values.Exists(v => v.IsBool ? v.Value != 0 && v.Value != 1 : v.Number?.Contains(v.Value) == false) ? null
@@ -682,7 +699,7 @@ public static class Prober
         bool Satisfies(IReadOnlyList<string> args, string result)
         {
             var values = args.Select((a, i) => ToValue(parameters[i], a)).ToList();
-            return IrEvaluator.Evaluate(rule!.Ensures, values, ToValue(returns, result)).IsTrue;
+            return IrEvaluator.Evaluate(rule.Ensures, values, ToValue(returns, result)).IsTrue;
         }
 
         var confirmed = 0;

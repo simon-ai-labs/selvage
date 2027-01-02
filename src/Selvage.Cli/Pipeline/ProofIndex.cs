@@ -7,6 +7,13 @@ public sealed record ProofContext(string SelvageVersion, string LeanToolchain, s
         => Hashing.CacheKey(ProofWorkspace.LibraryFiles(root).Select(file => KeyValuePair.Create(
             Path.GetRelativePath(root, file).Replace('\\', '/'), Hashing.Sha256Hex(File.ReadAllText(file).ReplaceLineEndings("\n")))));
 
+    /// <summary>What a proof of this run is bound to, or why the library cannot be read.</summary>
+    internal static (ProofContext? Context, string? Problem) Of(VerifyOptions o, ToolchainLock toolLock, string lockDigest)
+    {
+        var (library, problem) = ProofDirectory.AskProofs(ProofWorkspace.Brings(o.Library) ? o.Library : o.ProofRoot, LibraryDigest);
+        return (library is null ? null : new(VerifyPipeline.ToolVersion, toolLock.LeanToolchain, library, lockDigest), problem);
+    }
+
     public string Line(string proofSha256) => Hashing.CacheKey(new Dictionary<string, string>
     {
         ["selvageVersion"] = SelvageVersion, ["leanToolchain"] = LeanToolchain,
@@ -82,7 +89,7 @@ public sealed class ProofIndex
                 throw new JsonException("The Selvage version, Lean toolchain, proof library or lock changed.");
             }
 
-            if (file.Proofs is null || file.Portable is null || file.Proofs.Concat(file.Portable).Any(p => p.Value is not { Length: 64 } || !p.Value.All(char.IsAsciiHexDigitLower)))
+            if (file.Proofs.Concat(file.Portable).Any(p => p.Value.Length != 64 || !p.Value.All(char.IsAsciiHexDigitLower)))
             {
                 throw new JsonException("Invalid proof digest.");
             }
@@ -93,7 +100,7 @@ public sealed class ProofIndex
         {
             return new Lines();
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
+        catch (Exception e) when (e.IsFileFailure || e is JsonException)
         {
             if (warn)
             {
@@ -109,7 +116,6 @@ public sealed class ProofIndex
     {
         ct.ThrowIfCancellationRequested();
         var directory = Path.GetDirectoryName(_path)!;
-        var temporary = _path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
             var locks = Directory.CreateDirectory(Path.Combine(directory, "obj")).FullName;
@@ -144,17 +150,10 @@ public sealed class ProofIndex
                 return;
             }
 
-            try
-            {
-                await File.WriteAllTextAsync(temporary, text, ct).ConfigureAwait(false);
-                File.Move(temporary, _path, overwrite: true);
-            }
-            finally
-            {
-                File.Delete(temporary);
-            }
+            ct.ThrowIfCancellationRequested();
+            AtomicFile.Write(_path, text);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch (Exception e) when (e.IsFileFailure)
         {
             _output.WriteLine($"Selvage: warning SEL1104: Cannot update {_path}. {e.Message.ReplaceLineEndings(" ")}");
         }

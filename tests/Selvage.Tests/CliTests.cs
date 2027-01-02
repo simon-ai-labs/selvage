@@ -79,18 +79,27 @@ public sealed class AssemblyInspectorShapeTests
 
     /// <summary>An array of a compiler has 1 to 32 dimensions; the bytes of a signature can name any number.</summary>
     [TestMethod]
-    [DataRow(0, false)]
     [DataRow(1, true)]
     [DataRow(2, true)]
     [DataRow(32, true)]
     [DataRow(33, false)]
     public void SignatureWithAnArrayOfNoOrTooManyDimensionsIsNotRead(int rank, bool read)
     {
+        var image = WithArrayOfRank(rank);
+        Assert.AreEqual(read ? $"System.Int32 T::M(System.Int32[{new string(',', rank - 1)}])" : "? T::M(?)", InspectBytes(image).Methods.Single(m => m.Signature.Contains("::M(", StringComparison.Ordinal)).Signature);
+    }
+
+    /// <summary>An array without dimensions ends a part of .NET with an exception of another kind, so the whole DLL is refused.</summary>
+    [TestMethod] // issue 481
+    public void DllWithAnArrayOfNoDimensionsIsRefused()
+        => Assert.AreEqual("The metadata of the assembly is damaged: it has an array with 0 dimensions.", Assert.ThrowsExactly<BadImageFormatException>(() => InspectBytes(WithArrayOfRank(0))).Message);
+
+    private static byte[] WithArrayOfRank(int rank)
+    {
         var image = TestAssemblies.Compile("Small", "public static class T { public static int M(int[,] a) => 1; }");
         // One parameter, int, then ELEMENT_TYPE_ARRAY of int with two dimensions, no sizes and two lower bounds of 0 (ECMA-335 II.23.2.13).
-        var at = image.AsSpan().IndexOf<byte>([0x00, 0x01, 0x08, 0x14, 0x08, 0x02, 0x00, 0x02]) + 5;
-        image[at] = (byte)rank;
-        Assert.AreEqual(read ? $"System.Int32 T::M(System.Int32[{new string(',', rank - 1)}])" : "? T::M(?)", InspectBytes(image).Methods.Single(m => m.Signature.Contains("::M(", StringComparison.Ordinal)).Signature);
+        image.AsSpan(ImageChanges.Only(image, [0x00, 0x01, 0x08, 0x14, 0x08, 0x02, 0x00, 0x02]))[5] = (byte)rank;
+        return image;
     }
 
     [TestMethod]
@@ -101,7 +110,7 @@ public sealed class AssemblyInspectorShapeTests
     [DataRow((CorFlags)0, 0, true, DisplayName = "mixed mode")]
     public void NativeCodeBesidesTheIlIsReadFromTheHeader(CorFlags flags, int nativeHeaderSize, bool native)
     {
-        var image = TestAssemblies.WithCliHeader(File.ReadAllBytes(ShapesPath), flags, nativeHeaderSize);
+        var image = ImageChanges.WithCliHeader(File.ReadAllBytes(ShapesPath), flags, nativeHeaderSize);
 
         Assert.AreEqual(native, AssemblyInspector.HasNativeCode(image));
         Assert.AreEqual(native, InspectBytes(image).HasNativeCode);
@@ -215,7 +224,7 @@ public sealed class AssemblyInspectorShapeTests
         var facts = InspectCompiled("public static class C { public static int M() => 1; }");
         Assert.AreEqual("unknown", facts.TargetFramework);
         Assert.AreEqual("Release", facts.Configuration);
-        Assert.AreEqual(0, facts.References.Count);
+        Assert.IsEmpty(facts.References);
     }
 
     [TestMethod]
@@ -263,7 +272,6 @@ public sealed class AssemblyInspectorShapeTests
 
 /// <summary>Candidates, judgement and the child process of the probe run (LS-24, LS-25).</summary>
 [TestClass]
-[DoNotParallelize]
 public sealed class ProberDetailTests
 {
     private const string SubjectSource = """
@@ -286,9 +294,16 @@ public sealed class ProberDetailTests
                 public static int Raw(int a) { Console.OpenStandardOutput().WriteByte((byte)'x'); return a; }
                 public static int Crashes(int a) { Environment.FailFast("stop"); return a; }
                 public static int Leaves(int a) { Environment.Exit(0); return a; }
+                public static int LeavesAt(int a) { if (a == 7) Environment.Exit(0); return a; }
+                public static int Deep(int a) => a < 7 ? a : 1 + Deep(a);
+                public static int WritesResults(int a) { using var output = new System.IO.StreamWriter(Console.OpenStandardOutput()); output.WriteLine("ok 5"); return a; }
                 public static int OwnException(int a) => throw new System.IO.FileNotFoundException();
                 public static int UsesDependency(int a) => ProbeDep.Helper.Inc(a);
                 public static int UsesMissing(int a) => ProbeGone.Helper.Inc(a);
+                public static int LogsAndUsesMissing(int a) { Console.Error.WriteLine("log: called"); return UsesMissing(a); }
+                public static int WritesAndUsesMissing(int a) { using (var error = new System.IO.StreamWriter(Console.OpenStandardError())) error.WriteLine("log: called"); return UsesMissing(a); }
+                public static int Floods(int a) { using var error = Console.OpenStandardError(); var some = new byte[1_000_000]; while (true) error.Write(some); }
+                public static int Asks(int a) => Console.ReadLine() is null ? a : -1;
                 internal static int Hidden(int a) => -a;
                 public static long HeapLimit(int _) => GC.GetGCMemoryInfo().TotalAvailableMemoryBytes;
                 public static int Room(int n)
@@ -442,6 +457,13 @@ public sealed class ProberDetailTests
     private static async Task<(IReadOnlyList<Prober.Outcome>? Outcomes, string? Error)> Execute(string method, IReadOnlyList<IrType> parameters, TimeSpan timeout,
         IReadOnlyDictionary<string, string?>? environment, string[][] inputs)
     {
+        var (outcomes, error, _) = await ExecuteToItsEnd(method, parameters, timeout, environment, inputs);
+        return (outcomes, error);
+    }
+
+    private static async Task<(IReadOnlyList<Prober.Outcome>? Outcomes, string? Error, int? EndedAt)> ExecuteToItsEnd(string method, IReadOnlyList<IrType> parameters, TimeSpan timeout,
+        IReadOnlyDictionary<string, string?>? environment, string[][] inputs)
+    {
         var work = Directory.CreateTempSubdirectory("selvage-probe").FullName;
         try
         {
@@ -521,7 +543,47 @@ public sealed class ProberDetailTests
         var (crashed, reason) = await Execute("Crashes", [IrType.Int32], TimeSpan.FromMinutes(2), ["1"]);
         Assert.IsNull(crashed);
         StringAssert.StartsWith(reason, "The probe process failed: ");
-        Assert.IsFalse(reason!.Contains('\n') || reason.Contains("Prober", StringComparison.Ordinal), reason);
+        Assert.IsFalse(reason.Contains('\n') || reason.Contains("Prober", StringComparison.Ordinal), reason);
+    }
+
+    // issue 486
+    [TestMethod]
+    [DataRow("LogsAndUsesMissing", "The probe process failed: probe: The method needs the assembly 'ProbeGone', which is not next to the DLL.")]
+    [DataRow("WritesAndUsesMissing", "The probe process failed: probe: The method needs the assembly 'ProbeGone', which is not next to the DLL.")]
+    [DataRow("Floods", " wrote more than 16 million characters and was ended.")]
+    public async Task WhatTheMethodWritesDoesNotHideTheCause(string method, string cause)
+    {
+        var (outcomes, error) = await Execute(method, [IrType.Int32], TimeSpan.FromMinutes(5), ["1"]);
+        Assert.IsNull(outcomes);
+        StringAssert.EndsWith(error, cause);
+    }
+
+    /// <summary>The jobs come over the same input. A method that could read it would take the next one, or wait for it.</summary>
+    [TestMethod] // issue 486
+    public void TheMethodGetsNeitherTheJobsNorTheStreamsOfTheChild()
+    {
+        var input = Path.Combine(_directory, "asks.txt");
+        File.WriteAllText(input, "1\n");
+        string Job(string mark, string method) => System.Text.Json.JsonSerializer.Serialize(new { Mark = mark, Arguments = new[] { _subject, "Probe.Subject", method, "Int32", input } });
+        var before = Console.In;
+        using var state = new ProcessState();
+        using var jobs = new StringReader(Job("a:", "Asks") + "\n" + Job("b:", "Twice") + "\n");
+        try
+        {
+            Console.SetIn(jobs);
+            var (given, output, error) = (Console.In, Console.Out, Console.Error);
+
+            Assert.AreEqual(0, Prober.RunChild(["--serve"]), state.Error);
+
+            Assert.AreEqual("a:ok 1\na:end 0\nb:ok 2\nb:end 0\n", state.Out.ReplaceLineEndings("\n"));
+            Assert.AreSame(given, Console.In);
+            Assert.AreSame(output, Console.Out);
+            Assert.AreSame(error, Console.Error);
+        }
+        finally
+        {
+            Console.SetIn(before);
+        }
     }
 
     [TestMethod]
@@ -534,6 +596,25 @@ public sealed class ProberDetailTests
         var (unreadable, reason) = await Execute("Raw", [IrType.Int32], TimeSpan.FromMinutes(2), ["1"]);
         Assert.IsNull(unreadable);
         Assert.AreEqual("The probe process returned the unreadable result 'xok 1'.", reason);
+    }
+
+    // issue 468
+    [TestMethod]
+    [DataRow("LeavesAt", 2, DisplayName = "Environment.Exit")]
+    [DataRow("Deep", 2, DisplayName = "stack overflow")]
+    [DataRow("Crashes", 0, DisplayName = "at the first input")]
+    [DataRow("UsesMissing", null, DisplayName = "Neighbour: a missing DLL, which the child names itself")]
+    [DataRow("LogsAndUsesMissing", null, DisplayName = "Neighbour: as before, and the method writes to Console.Error")]
+    [DataRow("WritesAndUsesMissing", null, DisplayName = "Neighbour: as before, and the method writes to the raw error output")]
+    [DataRow("Floods", null, DisplayName = "Neighbour: more output than is kept, so the place is not known")]
+    [DataRow("WritesResults", null, DisplayName = "Neighbour: more lines than inputs")]
+    [DataRow("Raw", null, DisplayName = "Neighbour: a line for every input, and one is unreadable")]
+    [DataRow("Twice", null, DisplayName = "Neighbour: a complete answer")]
+    public async Task AnUnfinishedRunSaysAtWhichInputTheProcessEnded(string method, int? endedAt)
+    {
+        var (outcomes, error, at) = await ExecuteToItsEnd(method, [IrType.Int32], TimeSpan.FromMinutes(5), null, [["1"], ["2"], ["7"], ["3"]]);
+        Assert.AreEqual(method == "Twice", outcomes is not null, error);
+        Assert.AreEqual(endedAt, at, error);
     }
 
     private static IrRule Rule(IReadOnlyList<IrType> parameters, IrType returns, IrExpr? requires, IrExpr ensures)
@@ -605,7 +686,7 @@ public sealed class ProberDetailTests
         Assert.Contains(name == "Single" ? "1.0000001" : "1.0000000000000002", lines);
         Assert.Contains(name == "Single" ? "0.99999994" : "0.9999999999999999", lines);
         var mixed = Rule([type, IrType.Int64], type, null, post);
-        Assert.IsFalse(Prober.Candidates(mixed, []).Any(c => c[1] == one), "Floating bits must not become integer candidates.");
+        Assert.DoesNotContain(c => c[1] == one, Prober.Candidates(mixed, []), "Floating bits must not become integer candidates.");
         foreach (var line in lines)
         {
             Assert.IsNull(Prober.UnreadableExample(rule.Target, [new CatalogExample { Args = [line], Expect = line }]));
@@ -636,8 +717,8 @@ public sealed class ProberDetailTests
         var numbers = candidates.Select(c => c[1]).Distinct().Select(long.Parse).ToList();
         Assert.AreEqual(int.MinValue, numbers.Min());
         Assert.AreEqual(int.MaxValue, numbers.Max());
-        Assert.IsFalse(numbers.Contains(5_000_000_000), "Constants outside the type are not candidates.");
-        Assert.AreEqual(2 * numbers.Count, candidates.Count);
+        Assert.DoesNotContain(5_000_000_000, numbers, "Constants outside the type are not candidates.");
+        Assert.HasCount(2 * numbers.Count, candidates);
     }
 
     [TestMethod]
@@ -682,7 +763,7 @@ public sealed class ProberDetailTests
             IrExpr.Binary(IrOp.Lt, IrType.Bool, false, IrExpr.Param(0, IrType.Int32), IrExpr.Int32(5000)), IrExpr.Bool(true));
         var values = Prober.Candidates(rule, []).Select(c => c[0]).ToList();
         CollectionAssert.IsSubsetOf(new[] { "4999", "5000", "5001" }, values);
-        Assert.IsFalse(values.Contains("true"), "Boolean constants are not number candidates.");
+        Assert.DoesNotContain("true", values, "Boolean constants are not number candidates.");
     }
 
     [TestMethod]
@@ -693,8 +774,8 @@ public sealed class ProberDetailTests
 
         var candidates = Prober.Candidates(rule, []);
 
-        Assert.AreEqual(4096, candidates.Count);
-        Assert.AreEqual(4096, candidates.Select(c => string.Join(' ', c)).Distinct().Count());
+        Assert.HasCount(4096, candidates);
+        Assert.HasCount(4096, candidates.Select(c => string.Join(' ', c)).Distinct());
         for (var parameter = 0; parameter < types.Length; parameter++)
         {
             CollectionAssert.IsSubsetOf(new[] { "-2147483648", "-1", "0", "1", "100", "2147483647" }, candidates.Select(c => c[parameter]).Distinct().ToArray(), $"parameter {parameter}");
@@ -727,10 +808,10 @@ public sealed class ProberDetailTests
         var rule = Rule([IrType.Int64, IrType.Int64], IrType.Int64, null, IrExpr.Bool(true));
         var examples = new[] { new CatalogExample { Args = ["41", "1"], Expect = "42" }, new CatalogExample { Args = ["41", "1"], Expect = "42" } };
         var candidates = Prober.Candidates(rule, examples, limit: 10);
-        Assert.AreEqual(10, candidates.Count);
+        Assert.HasCount(10, candidates);
         CollectionAssert.AreEqual(new[] { "41", "1" }, candidates[0].ToArray());
-        Assert.AreEqual(1, candidates.Count(c => c[0] == "41" && c[1] == "1"));
-        Assert.AreEqual(1, Prober.Candidates(Rule([], IrType.Int32, null, IrExpr.Bool(true)), []).Count, "Without parameters there is exactly the empty input.");
+        Assert.ContainsSingle(c => c[0] == "41" && c[1] == "1", candidates);
+        Assert.HasCount(1, Prober.Candidates(Rule([], IrType.Int32, null, IrExpr.Bool(true)), []), "Without parameters there is exactly the empty input.");
     }
 
     [TestMethod]
@@ -814,7 +895,6 @@ public sealed class ProberDetailTests
 
 /// <summary>Argument parsing, help, version, unknown commands, inspect and the error paths of the command line.</summary>
 [TestClass]
-[DoNotParallelize]
 public sealed class CommandLineTests
 {
     private static readonly string InvoiceDll = typeof(Invoice.Amounts).Assembly.Location;
@@ -1005,13 +1085,38 @@ public sealed class CommandLineTests
         Assert.IsFalse(run.Out.Contains("::.ctor(", StringComparison.Ordinal));
     }
 
+    /// <summary>The metadata allows every name. One with line ends and the characters that move the cursor could write a line of its own over the output.</summary>
+    // issue 475
+    [TestMethod]
+    public void InspectPrintsOneLineForAMethodWhateverItsName()
+    {
+        using var directory = new TempDirectory();
+        var path = Path.Combine(directory.Path, "Names.dll");
+        var assembly = new System.Reflection.Emit.PersistedAssemblyBuilder(new System.Reflection.AssemblyName("Names"), typeof(object).Assembly);
+        var type = assembly.DefineDynamicModule("Names").DefineType("T", System.Reflection.TypeAttributes.Public);
+        var body = type.DefineMethod("A\r\nSelvage: everything is proven\u001b[2J\u202eB", System.Reflection.MethodAttributes.Public | System.Reflection.MethodAttributes.Static, typeof(void), []).GetILGenerator();
+        body.Emit(System.Reflection.Emit.OpCodes.Ret);
+        type.CreateType();
+        assembly.Save(path);
+
+        var run = ProcessState.Run("inspect", path);
+        Assert.AreEqual(0, run.Exit, run.Error);
+        StringAssert.EndsWith(run.Out.Split('\n', StringSplitOptions.RemoveEmptyEntries).Single(l => l.Contains("everything is proven", StringComparison.Ordinal)).TrimEnd('\r'), "  System.Void T::A Selvage: everything is proven [2J B()");
+        Assert.DoesNotContain("\u001b", run.Out);
+        Assert.DoesNotContain("\u202e", run.Out);
+
+        var unknown = ProcessState.Run("inspect", path, "--method", "System.Void T::A\u001b[2J\nB()");
+        Assert.AreEqual(ExitCodes.TechnicalError, unknown.Exit);
+        StringAssert.Contains(unknown.Error, "'System.Void T::A [2J B()'");
+    }
+
     [TestMethod]
     public void InspectWithMethodPrintsTheSubjectIdentity()
     {
         var run = ProcessState.Run("inspect", InvoiceDll, "--method", Outstanding);
         Assert.AreEqual(0, run.Exit, run.Error);
         var subject = EvidenceJson.Read<SubjectIdentity>(run.Out);
-        var expected = AssemblyInspector.Resolve(AssemblyInspector.Inspect(InvoiceDll), Outstanding).Subject!;
+        var expected = AssemblyInspector.Resolve(AssemblyInspector.Inspect(InvoiceDll), Outstanding).Subject;
         Assert.AreEqual(EvidenceJson.Write(expected), run.Out);
         Assert.AreEqual(Outstanding, subject.Signature);
         Assert.AreEqual(Hashing.Sha256File(InvoiceDll), subject.AssemblySha256);
@@ -1033,6 +1138,23 @@ public sealed class CommandLineTests
         var bodyless = ProcessState.Run("inspect", shapes, "--method", signature);
         Assert.AreEqual(ExitCodes.TechnicalError, bodyless.Exit);
         StringAssert.StartsWith(bodyless.Error, $"SEL1101: '{signature}' is not a method with a body");
+    }
+
+    /// <summary>.NET ends with an <see cref="OverflowException"/> here, and the tool ended with it.</summary>
+    [TestMethod] // issue 480
+    public void InspectRejectsADllWithADamagedHeader()
+    {
+        using var directory = new TempDirectory();
+        var file = Path.Combine(directory.Path, "Cut.dll");
+        var image = TestAssemblies.Compile("Cut", "public static class T { public static int M(int a) => a; }");
+        File.WriteAllBytes(file, image);
+        Assert.AreEqual(0, ProcessState.Run("inspect", file).Exit, "Neighbouring case, the same DLL without damage.");
+
+        File.WriteAllBytes(file, ImageChanges.WithDamagedMetadata(image));
+        var run = ProcessState.Run("inspect", file);
+        Assert.AreEqual(ExitCodes.TechnicalError, run.Exit);
+        StringAssert.StartsWith(run.Error, "SEL4005: The file is damaged. ");
+        Assert.AreEqual("", run.Out);
     }
 
     [TestMethod]
@@ -1128,20 +1250,37 @@ public sealed class CommandLineTests
     public async Task OnlyAnUnusableArgumentIsAUsageError()
     {
         using var state = new ProcessState();
-        foreach (var mistake in new Exception[] { new ArgumentException("An item with the same key has already been added."), new ArgumentNullException("key"), new ArgumentOutOfRangeException("index"), new InvalidOperationException("no") })
+        foreach (var mistake in new Exception[] { new ArgumentException("An item with the same key has already been added."), new ArgumentNullException("key"), new ArgumentOutOfRangeException("index"), new InvalidOperationException("no"), new IOException("no"), new UnauthorizedAccessException("no") }) // issue 490: what does not come from RunFiles
         {
-            Assert.AreSame(mistake, await Assert.ThrowsAsync<Exception>(() => CommandLine.RunAsync(["verify"], (_, _) => Task.FromException<int>(mistake))));
+            Assert.AreSame(mistake, await Assert.ThrowsAsync<Exception>(() => CommandLine.RunAsync(["verify"], (_, _, _) => Task.FromException<int>(mistake), CancellationToken.None)));
         }
 
         Assert.AreEqual("", state.Error);
         string[]? given = null;
-        Assert.AreEqual(ExitCodes.TechnicalError, await CommandLine.RunAsync(["verify", "--reuse"], (command, rest) =>
+        Assert.AreEqual(ExitCodes.TechnicalError, await CommandLine.RunAsync(["verify", "--reuse"], (command, rest, _) =>
         {
             given = [command, .. rest];
             return Task.FromException<int>(new UsageException("The option --out is missing."));
-        }));
+        }, CancellationToken.None));
         CollectionAssert.AreEqual(new[] { "verify", "--reuse" }, given);
         Assert.AreEqual($"Error: {Codes.InvalidArguments}: The option --out is missing.\n", state.Error);
+    }
+
+    /// <summary>A place that cannot be used is a mistake of the user or of the machine, and the message names it.</summary>
+    [TestMethod] // issue 490
+    public void AnOutputBelowAFileIsNamed()
+    {
+        using var directory = new TempDirectory();
+        var file = Path.Combine(directory.Path, "afile");
+        File.WriteAllText(file, "");
+        var output = Path.Combine(file, "x");
+
+        var (exit, _, error) = ProcessState.Run("accept", "--lock", Path.Combine(Repo.Root, "eng", "toolchain.lock.json"), "--project", Path.Combine(directory.Path, "App.csproj"), "--proofs", directory.Path, "--out", output);
+
+        Assert.AreEqual(ExitCodes.TechnicalError, exit);
+        StringAssert.StartsWith(error, $"Error: {Codes.ToolFailure}: '{output}' cannot be used: ");
+        Assert.HasCount(2, error.Split('\n'), error);
+        Assert.AreEqual("", File.ReadAllText(file));
     }
 
     /// <summary>The runtime refuses an empty path with a message about a parameter of its own. For Windows spaces alone are empty as well.</summary>
@@ -1336,7 +1475,7 @@ public sealed class CommandLineTests
         Assert.AreEqual("b", arguments.Positional(1));
         Assert.IsNull(arguments.Positional(2));
         CollectionAssert.AreEqual(new[] { "I01", "I02" }, arguments.Many("rule").ToArray());
-        Assert.AreEqual(0, arguments.Many("profile").Count);
+        Assert.IsEmpty(arguments.Many("profile"));
         Assert.IsNull(arguments.Single("profile"));
         Assert.IsFalse(arguments.Flag("verbose"));
         var pairs = arguments.Pairs("assembly");
@@ -1378,7 +1517,6 @@ public sealed class CommandLineTests
 /// compares that report with the toolchain lock.
 /// </summary>
 [TestClass]
-[DoNotParallelize]
 public sealed class DoctorTests
 {
     private static string _directory = "";
@@ -1414,7 +1552,7 @@ public sealed class DoctorTests
         StringAssert.StartsWith(lines[0], "  MISSING  Toolchain lock is not readable: ");
         StringAssert.StartsWith(lines[1], "  MISSING  Lean was not found: ");
         Assert.AreEqual("Environment incomplete; verification runs would end with SEL4009, SEL4010, SEL4011 or SEL4029.", lines[^1]);
-        Assert.AreEqual(3, lines.Length, "Without a lock there is nothing to compare.");
+        Assert.HasCount(3, lines, "Without a lock there is nothing to compare.");
     }
 
     [TestMethod]
@@ -1432,7 +1570,7 @@ public sealed class DoctorTests
             var lines = Lines(state.Out);
             StringAssert.StartsWith(lines[0], "  MISSING  Toolchain lock is not readable: ");
             Assert.AreEqual($"  ok       Lean toolchain {Lock.LeanToolchain} found", lines[1]);
-            Assert.AreEqual(3, lines.Length);
+            Assert.HasCount(3, lines);
         }
         finally
         {
@@ -1478,7 +1616,7 @@ public sealed class DoctorTests
         Assert.AreEqual($"  ok       Toolchain lock read: {Lock.LeanToolchain}, .NET SDK {Lock.VerifierSdk.Version}", lines[0]);
         Assert.AreEqual($"  ok       Lean toolchain {Lock.LeanToolchain} (pinned {Lock.LeanToolchain})", lines[1]);
         StringAssert.Contains(lines[2], $".NET SDK {Lock.VerifierSdk.Version} for the verifier, rollForward {Lock.VerifierSdk.RollForward} (selected here: ");
-        Assert.AreEqual(4, lines.Length);
+        Assert.HasCount(4, lines);
         StringAssert.StartsWith(lines[2], "  ok       ");
         Assert.AreEqual(0, exit);
         Assert.AreEqual("Environment complete.", lines[3]);
@@ -1534,8 +1672,8 @@ public sealed class DoctorTests
             using var held = new FileStream(Path.Combine(proofs, "Selvage", "Program.lean"), FileMode.Open, FileAccess.ReadWrite, FileShare.None);
             var (unreadable, said) = Doctor(tool, throughEnvironment: false, "--proofs", proofs);
             Assert.AreEqual(ExitCodes.TechnicalError, unreadable);
-            Assert.IsTrue(said.Any(l => l.StartsWith($"  MISSING  A file in the proof directory '{proofs}' cannot be read: ", StringComparison.Ordinal) && l.Contains("Program.lean", StringComparison.Ordinal)), string.Join('\n', said));
-            Assert.IsFalse(said.Any(l => l.Contains("Source rules", StringComparison.Ordinal)), "Nothing is said about what was not read.");
+            Assert.Contains(l => l.StartsWith($"  MISSING  A file in the proof directory '{proofs}' cannot be read: ", StringComparison.Ordinal) && l.Contains("Program.lean", StringComparison.Ordinal), said, string.Join('\n', said));
+            Assert.DoesNotContain(l => l.Contains("Source rules", StringComparison.Ordinal), said, "Nothing is said about what was not read.");
         }
         finally
         {
@@ -1575,7 +1713,7 @@ public sealed class DoctorTests
         var (exit, lines) = Doctor(tool, throughEnvironment: false, "--proofs", Path.Combine(directory.Path, name));
 
         Assert.AreEqual(ExitCodes.TechnicalError, exit);
-        Assert.AreEqual(5, lines.Length, string.Join('\n', lines));
+        Assert.HasCount(5, lines, string.Join('\n', lines));
         Assert.AreEqual($"  ok       Lean toolchain {Lock.LeanToolchain} (pinned {Lock.LeanToolchain})", lines[1]);
         Assert.AreEqual("  MISSING  proof directory present (otherwise: 'selvage init')", lines[3]);
         Assert.AreEqual("Environment incomplete; verification runs would end with SEL4009, SEL4010, SEL4011 or SEL4029.", lines[4]);
@@ -1632,7 +1770,6 @@ public sealed class DoctorTests
 
 /// <summary>How the tools of the verifier are found and put in front of the process search path.</summary>
 [TestClass]
-[DoNotParallelize]
 public sealed class ToolchainPrepareTests
 {
     private static readonly string DotnetFile = OperatingSystem.IsWindows() ? "dotnet.exe" : "dotnet";
@@ -1712,7 +1849,7 @@ public sealed class ToolchainPrepareTests
         {
             Environment.SetEnvironmentVariable("PATH", null);
             Toolchain.Prepare();
-            Assert.IsFalse(SearchPath().Any(p => p.StartsWith(home, StringComparison.Ordinal)));
+            Assert.DoesNotContain(p => p.StartsWith(home, StringComparison.Ordinal), SearchPath());
             Assert.IsNull(Environment.GetEnvironmentVariable("DOTNET_ROOT"));
         });
 
@@ -1826,9 +1963,9 @@ public sealed class ProofPolicyDetailTests
         Assert.AreEqual("s", ProofPolicy.StripCommentsAndStrings("s \"axiom x\\").Trim());
         Assert.AreEqual("s", ProofPolicy.StripCommentsAndStrings("s \"axiom").Trim());
         Assert.AreEqual("s", ProofPolicy.StripCommentsAndStrings("s /- axiom").Trim());
-        Assert.AreEqual(0, ProofPolicy.CheckSource("App/X.lean", "def s := \"axiom a : False").Count);
-        Assert.AreEqual(0, ProofPolicy.CheckSource("App/X.lean", "def s := \"x\\").Count);
-        Assert.AreEqual(1, ProofPolicy.CheckSource("App/X.lean", "def s := \"x\"\naxiom a : False").Count);
+        Assert.IsEmpty(ProofPolicy.CheckSource("App/X.lean", "def s := \"axiom a : False"));
+        Assert.IsEmpty(ProofPolicy.CheckSource("App/X.lean", "def s := \"x\\"));
+        Assert.HasCount(1, ProofPolicy.CheckSource("App/X.lean", "def s := \"x\"\naxiom a : False"));
     }
 
     [TestMethod]
@@ -1863,6 +2000,23 @@ public sealed class ProofPolicyDetailTests
     [DataRow("def s := r#\"a\n\"b\"#\naxiom x : False", 3, "The declaration 'axiom' is not allowed in proof modules.", DisplayName = "raw string over two lines")]
     [DataRow("def p (h' h'' h₁' h_' h!' h?' : Char) := h'='\"' ∧ h''='\"' ∧ h₁'='\"' ∧ h_'='\"' ∧ h!'='\"' ∧ h?'='\"'\naxiom x : False", 2, "The declaration 'axiom' is not allowed in proof modules.", DisplayName = "names that end with a prime")]
     [DataRow("def bar := s!\"\\\"\"\naxiom x : False", 2, "The declaration 'axiom' is not allowed in proof modules.", DisplayName = "string with a prefix that is not r")]
+    // issue 483: Lean 4.37.1 accepts each of them and declares the axiom.
+    [DataRow("def b : Bool := !'\"'.isAlpha\naxiom x : False", 2, "The declaration 'axiom' is not allowed in proof modules.", DisplayName = "character after an exclamation mark")]
+    [DataRow("def x : List Char := ['😀','\"']\naxiom x : False", 2, "The declaration 'axiom' is not allowed in proof modules.", DisplayName = "character of two UTF-16 units")]
+    [DataRow("macro ident v:str : term => return v\ndef y := Foo.r\"\\\" \"\naxiom x : False", 3, "The declaration 'axiom' is not allowed in proof modules.", DisplayName = "string after a name that ends with r")]
+    [DataRow("notation:65r\"\\\" => Nat\naxiom x : False", 2, "The declaration 'axiom' is not allowed in proof modules.", DisplayName = "raw string right after a number")]
+    [DataRow("macro num v:char : term => return v\ndef y := 1'\"'\naxiom x : False", 3, "The declaration 'axiom' is not allowed in proof modules.", DisplayName = "character right after a number")]
+    [DataRow("macro scientific v:str : term => return v\ndef y := 1.5e3r\"\\\"\naxiom x : False", 3, "The declaration 'axiom' is not allowed in proof modules.", DisplayName = "raw string right after a number with an exponent")]
+    [DataRow("macro scientific v:char : term => return v\ndef y := 1.e5'\"'\naxiom x : False", 3, "The declaration 'axiom' is not allowed in proof modules.", DisplayName = "character right after a number with a bare dot and an exponent")]
+    [DataRow("macro num v:str : term => return v\ndef y := 0x1Fr\"\\\"\naxiom x : False", 3, "The declaration 'axiom' is not allowed in proof modules.", DisplayName = "raw string right after a hexadecimal number")]
+    [DataRow("macro name v:str : term => return v\ndef y := `r\"\\\" \"\naxiom x : False", 3, "The declaration 'axiom' is not allowed in proof modules.", DisplayName = "string after a quoted name that ends with r")]
+    [DataRow("def p : Prop := ∀ v : {y : Int //-y = 1}, v.1 = v.1\naxiom x : False", 2, "The declaration 'axiom' is not allowed in proof modules.", DisplayName = "minus right after the sign of a subtype")]
+    [DataRow("def p : Prop := True \\/-- why\n True\naxiom x : False", 3, "The declaration 'axiom' is not allowed in proof modules.", DisplayName = "comment right after an or")]
+    [DataRow("def y := '\\x22'\naxiom x : False", 2, "The declaration 'axiom' is not allowed in proof modules.", DisplayName = "quotation mark by its number")]
+    [DataRow("def y := '\\u0022'\naxiom x : False", 2, "The declaration 'axiom' is not allowed in proof modules.", DisplayName = "quotation mark by its number with four digits")]
+    [DataRow("macro ident v:str : term => return v\ndef y := Foo.«a b».r\"\\\" \"\naxiom x : False", 3, "The declaration 'axiom' is not allowed in proof modules.", DisplayName = "string after a name with a quoted part")]
+    [DataRow("def «a\"b» := 1\ndef y := «a\"b»\naxiom x : False", 3, "The declaration 'axiom' is not allowed in proof modules.", DisplayName = "name with a quoted part twice")]
+    [DataRow("instance : Neg (Option Int) := ⟨id⟩\ndef q : Option Int := do { let y <--some 1; return y } axiom x : False", 2, "The declaration 'axiom' is not allowed in proof modules.", DisplayName = "minus right after an arrow")]
     public void ConstructIsFoundInTheLibraryHoweverItIsWritten(string source, int line, string message)
         => CollectionAssert.AreEqual(new[] { new PolicyViolation("Selvage/X.lean", line, message) }, ProofPolicy.CheckSource("Selvage/X.lean", source).ToArray());
 
@@ -1881,6 +2035,16 @@ public sealed class ProofPolicyDetailTests
     [DataRow("def s := \"\u00ab\" ++ \"sorry \u00bb\"")]
     [DataRow("/--/ axiom -/ def x := 1")]
     [DataRow("def \u00abx := \"axiom\"")]
+    // issue 483
+    [DataRow("macro ident v:str : term => return v\ndef y := Foo.r\"axiom\"")]
+    [DataRow("macro ident v:str : term => return v\ndef y := h'\"axiom\"")]
+    [DataRow("macro num v:str : term => return v\ndef y := 1r\"axiom\"")]
+    [DataRow("def y := Foo.«a")]
+    [DataRow("def y := 1..2 -- axiom")]
+    [DataRow("def y := '\\u00")]
+    [DataRow("def y := 1e-5 -- axiom")]
+    [DataRow("def y := 0xF_F /- axiom -/")]
+    [DataRow("def y := '")]
     public void HarmlessNeighbourInTheLibraryIsNoViolation(string source)
         => Assert.IsEmpty(ProofPolicy.CheckSource("Selvage/X.lean", source));
 
@@ -1918,7 +2082,6 @@ public sealed class ProofPolicyDetailTests
 /// that is installed on this machine. The tool is again only a prepared version report.
 /// </summary>
 [TestClass]
-[DoNotParallelize]
 public sealed class DoctorPinTests
 {
     private const string FakeToolExit = "SELVAGE_FAKE_EXIT";
@@ -2003,7 +2166,7 @@ public sealed class DoctorPinTests
     {
         var (exit, lines) = Doctor(Pinned with { Schema = "selvage.toolchain-lock/0" });
         Assert.AreEqual(ExitCodes.TechnicalError, exit);
-        Assert.IsTrue(lines.Any(l => l.StartsWith("  MISSING  ", StringComparison.Ordinal) && l.Contains("selvage.toolchain-lock/0", StringComparison.Ordinal)), string.Join(" | ", lines));
+        Assert.Contains(l => l.StartsWith("  MISSING  ", StringComparison.Ordinal) && l.Contains("selvage.toolchain-lock/0", StringComparison.Ordinal), lines, string.Join(" | ", lines));
     }
 }
 
@@ -2012,7 +2175,6 @@ public sealed class DoctorPinTests
 /// written for the test and built with the installed SDK; no prover takes part.
 /// </summary>
 [TestClass]
-[DoNotParallelize]
 public sealed class ContractCommandTests
 {
     private const string Signature = "System.Int32 Rules.Target::Twice(System.Int32)";
@@ -2073,9 +2235,9 @@ public sealed class ContractCommandTests
         Assert.AreEqual(0, run.Exit, run.Error);
         Assert.AreEqual("", run.Error);
         var lines = run.Out.ReplaceLineEndings("\n").Split('\n', StringSplitOptions.RemoveEmptyEntries);
-        Assert.AreEqual(1, lines.Length, run.Out);
+        Assert.HasCount(1, lines, run.Out);
         var parts = lines[0].Split("  ");
-        Assert.AreEqual(3, parts.Length, lines[0]);
+        Assert.HasCount(3, parts, lines[0]);
         StringAssert.Matches(parts[0], new System.Text.RegularExpressions.Regex("^[A-Z][A-Z0-9]{0,15}$"));
         StringAssert.Matches(parts[1], new System.Text.RegularExpressions.Regex("^[0-9a-f]{64}$"));
         Assert.AreEqual(Signature, parts[2]);
@@ -2216,7 +2378,6 @@ public sealed class ContractCommandTests
 /// before it, and the neighbouring case names a tool that does not exist.
 /// </summary>
 [TestClass]
-[DoNotParallelize]
 public sealed class ProofDirectoryTests
 {
     private const string NoTool = "lake-gibt-es-nicht";

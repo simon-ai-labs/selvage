@@ -117,7 +117,7 @@ public sealed class ProofStore
                 ? (new ProofStore(DirectoryIn(home), key, context.Line(""), allowedAxioms), null)
                 : (null, $"'{path}' is not a key of Selvage. Delete it together with '{DirectoryIn(home)}'.");
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch (Exception e) when (e.IsFileFailure)
         {
             return (null, e.Message);
         }
@@ -164,7 +164,7 @@ public sealed class ProofStore
         {
             File.Delete(file);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch (Exception e) when (e.IsFileFailure)
         {
             // Somebody reads it. The next one who meets it tries again.
         }
@@ -184,7 +184,7 @@ public sealed class ProofStore
         {
             return (StoreOutcome.Miss, null, null);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch (Exception e) when (e.IsFileFailure)
         {
             return (StoreOutcome.Unavailable, null, "cannot be read: " + e.Message);
         }
@@ -257,18 +257,15 @@ public sealed class ProofStore
             RawReport = raw, Run = run, AssemblySha256 = assemblySha256, DurationMs = durationMs, Observations = observations, Runtime = CurrentRuntime,
         };
         var path = PathOf(expected.ProofSha256);
-        var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
             Private(Path.GetDirectoryName(_directory)!);
             Private(_directory);
-            File.WriteAllText(temporary, EvidenceJson.Write(entry with { Seal = SealOf(entry) }));
-            File.Move(temporary, path, overwrite: true);
+            AtomicFile.Write(path, EvidenceJson.Write(entry with { Seal = SealOf(entry) }));
             return null;
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch (Exception e) when (e.IsFileFailure)
         {
-            Delete(temporary);
             // On Windows two that write the same entry at the same moment can hinder each other. Then the other one has stored it.
             return Look(expected).Outcome == StoreOutcome.Hit ? null : e.Message;
         }

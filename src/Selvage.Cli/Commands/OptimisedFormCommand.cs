@@ -5,7 +5,7 @@ namespace Selvage.Cli.Commands;
 /// </summary>
 public static class OptimisedFormCommand
 {
-    public static async Task<int> RunAsync(Arguments a)
+    public static async Task<int> RunAsync(Arguments a, CancellationToken ct)
     {
         var compilation = a.RequiredPath(OptionNames.Compilation);
         var target = a.RequiredPath(OptionNames.Out);
@@ -24,7 +24,7 @@ public static class OptimisedFormCommand
             return ExitCodes.TechnicalError;
         }
 
-        await File.WriteAllLinesAsync(target, lines).ConfigureAwait(false);
+        await RunFiles.WriteLinesAsync(target, lines, ct).ConfigureAwait(false);
         BuildDirectories.Clean(Path.GetDirectoryName(target)!);
         return 0;
     }

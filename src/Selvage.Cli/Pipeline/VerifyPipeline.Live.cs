@@ -47,8 +47,8 @@ public static partial class VerifyPipeline
             return null;
         }
 
-        var (library, problem) = ProofDirectory.AskProofs(root, ProofContext.LibraryDigest);
-        var store = library is null ? null : Open(new ProofContext(ToolVersion, inputs.Lock.LeanToolchain, library, inputs.LockDigest), inputs.Lock, out problem);
+        var (context, problem) = ProofContext.Of(o, inputs.Lock, inputs.LockDigest);
+        var store = context is null ? null : Open(context, inputs.Lock, out problem);
         if (store is null)
         {
             WriteStoreWarning(o, $"The local proof store cannot be used. {problem}");
@@ -87,7 +87,8 @@ public static partial class VerifyPipeline
     /// </summary>
     /// <param name="o">Lock, proof directory, Lake and time budget are used.</param>
     /// <param name="directory">A directory of this process alone.</param>
-    public static async Task<(LiveTools? Tools, string? Problem)> PrepareAsync(VerifyOptions o, string directory, CancellationToken ct)
+    /// <param name="gate">Where every Lean process of the service waits for its place.</param>
+    public static async Task<(LiveTools? Tools, string? Problem)> PrepareAsync(VerifyOptions o, string directory, LeanGate gate, CancellationToken ct)
     {
         var read = await ToolchainLockFile.ReadAsync(o.LockPath, ct).ConfigureAwait(false);
         if ((read.Lock is null ? read.Message : InputLoader.LockProblem(read.Lock)) is { } unusable)
@@ -101,21 +102,10 @@ public static partial class VerifyPipeline
         }
 
         var toolLock = read.Lock!;
-        var (state, unreadable) = ProofDirectory.AskProofs<(string Tree, string? Foreign, IReadOnlyList<PolicyViolation> Forbidden)>(o.ProofRoot,
-            root => (ProofDirectory.ProofTreeDigest(root), ProofWorkspace.LibraryProblem(root, o.Library, ToolVersion, mayLack: false), ProofPolicy.Check(root)));
-        if (unreadable is not null)
+        var (before, problems) = InputLoader.ReadLibrary(o, needsProofs: true, provided: true);
+        if (problems.Count > 0)
         {
-            return (null, $"{Codes.ToolFailure}: {unreadable}");
-        }
-
-        if (state.Foreign is { } foreign)
-        {
-            return (null, $"{Codes.LibraryMismatch}: {foreign}");
-        }
-
-        if (state.Forbidden.FirstOrDefault() is { } forbidden)
-        {
-            return (null, $"{Codes.ProofPolicy}: {forbidden.File}:{forbidden.Line}: {forbidden.Message}");
+            return (null, problems[0]);
         }
 
         var lean = Toolchain.FindLean(toolLock.LeanToolchain);
@@ -123,7 +113,7 @@ public static partial class VerifyPipeline
             ? new Dictionary<string, string?> { [EnvironmentVariables.Path] = Path.Combine(lean, "bin") + Path.PathSeparator + Environment.GetEnvironmentVariable(EnvironmentVariables.Path) }
             : null;
         var lake = lean is not null && o.Lake == Tools.Lake ? Path.Combine(lean, "bin", OperatingSystem.IsWindows() ? "lake.exe" : "lake") : o.Lake;
-        var ordinary = new LeanRunner(lake, o.Timeout, environment);
+        var ordinary = new LeanRunner(lake, o.Timeout, environment, gate);
         var version = await ordinary.ToolchainAsync(o.ProofRoot, ct).ConfigureAwait(false);
         if (version.Value != toolLock.LeanToolchain)
         {
@@ -143,16 +133,22 @@ public static partial class VerifyPipeline
             return (null, $"{Codes.ToolFailure}: {library.Diagnostic}");
         }
 
-        var (digest, unknown) = ProofDirectory.AskProofs(ProofWorkspace.Brings(o.Library) ? o.Library : o.ProofRoot, ProofContext.LibraryDigest);
-        if (digest is null)
+        // As in a build: what was compared and compiled is one library only if nothing changed in between.
+        var (tree, changed) = LookAgain(o, before);
+        if (changed is not null)
+        {
+            return (null, $"{Codes.ToolFailure}: {changed}");
+        }
+
+        var (context, unknown) = ProofContext.Of(o, toolLock, read.Digest);
+        if (context is null)
         {
             return (null, $"{Codes.ToolFailure}: {unknown}");
         }
 
         // Without it Lean imports the modules itself, as in a build. That is slower and says the same.
         var prepared = (await ordinary.EnvironmentAsync(o.ProofRoot, ct).ConfigureAwait(false)).Value is { } known ? new PreparedLean(known, environment, directory) : null;
-        return (new LiveTools(toolLock, read.Digest, ProofDirectory.ProofTreeDigest(o.ProofRoot), version.Value, new LeanRunner(lake, o.Timeout, environment, prepared: prepared), ordinary,
-            new ProofContext(ToolVersion, toolLock.LeanToolchain, digest, read.Digest)), null);
+        return (new LiveTools(toolLock, read.Digest, tree!, version.Value, new LeanRunner(lake, o.Timeout, environment, gate, prepared), ordinary, context), null);
     }
 
     /// <summary>What is wrong with the compiled library of this machine (ADR-55). An edit never compiles it.</summary>
@@ -164,9 +160,9 @@ public static partial class VerifyPipeline
     {
         try
         {
-            return Hashing.Sha256Hex(File.ReadAllText(o.LockPath).ReplaceLineEndings("\n")) == tools.LockDigest && ProofDirectory.ProofTreeDigest(o.ProofRoot) == tools.ProofTree;
+            return ToolchainLockFile.DigestOf(File.ReadAllText(o.LockPath)) == tools.LockDigest && ProofDirectory.ProofTreeDigest(o.ProofRoot) == tools.ProofTree;
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch (Exception e) when (e.IsFileFailure)
         {
             return false;
         }

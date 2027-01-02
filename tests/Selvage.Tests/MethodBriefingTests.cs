@@ -26,7 +26,7 @@ public sealed class MethodBriefingTests
     private static MethodAnswer Ask(string source, string name = "M")
     {
         var compilation = ProjectForecastTests.Project("using System; using Selvage;\n" + source);
-        var (methods, problem) = ProjectForecast.Of(compilation, null, "/work/Shop");
+        var (methods, problem) = ProjectForecast.Of(compilation, null, "/work/Shop", CancellationToken.None);
         Assert.IsNull(problem);
         return MethodBriefing.Of(compilation, methods.First(m => Regex.IsMatch(m.Method, @"\." + name + @"(\(|\.[sg]et|$)")), "/work/Shop");
     }
@@ -73,9 +73,9 @@ public sealed class MethodBriefingTests
 
         var filled = ProjectForecastTests.Project(Framed(source, answer, filled: true));
         Assert.IsEmpty(filled.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), string.Join("\n", filled.GetDiagnostics()));
-        var bound = ContractBinder.Bind(filled, default, floatingPoint: true);
+        var bound = ContractBinder.Bind(filled, floatingPoint: true);
         Assert.IsEmpty(bound.Diagnostics.Where(d => d.Id.StartsWith("SEL10", StringComparison.Ordinal)), string.Join("\n", bound.Diagnostics));
-        Assert.AreEqual(1, bound.Rules.Length);
+        Assert.HasCount(1, bound.Rules);
 
         Assert.Contains(d => d.Severity == DiagnosticSeverity.Error, ProjectForecastTests.Project(Framed(source, answer, filled: false)).GetDiagnostics());
     }
@@ -155,7 +155,7 @@ public sealed class MethodBriefingTests
             var guard = name.Text.Contains('.', StringComparison.Ordinal) ? "item == null || " : "";
             var ruled = ProjectForecastTests.Project("using System; using Selvage;\n" + source.Replace("public int M(", "[Verify] public int M(", StringComparison.Ordinal)
                 .Replace("{ _sum += n", $"{{ Spec.Ensures((int result) => {guard}({clause})); _sum += n", StringComparison.Ordinal));
-            var bound = ContractBinder.Bind(ruled, default, floatingPoint: true);
+            var bound = ContractBinder.Bind(ruled, floatingPoint: true);
             Assert.IsTrue(bound.Rules.Length == 1 && bound.Diagnostics.All(d => d.Severity != DiagnosticSeverity.Error), name + "\n" + string.Join("\n", bound.Diagnostics));
         }
 

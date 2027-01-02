@@ -3,7 +3,7 @@ namespace Selvage.Cli.Commands;
 /// <summary>Writes the required set derived from the source code, for example for a review.</summary>
 public static class CatalogCommand
 {
-    public static async Task<int> RunAsync(Arguments a)
+    public static async Task<int> RunAsync(Arguments a, CancellationToken ct)
     {
         var projects = a.Paths(OptionNames.Project).Select(Path.GetFullPath).ToList();
         if (projects.Count == 0)
@@ -16,7 +16,7 @@ public static class CatalogCommand
         a.RejectUnused();
         var directory = output is null ? null : Path.GetDirectoryName(Path.GetFullPath(output)) ?? throw new UsageException($"--out expects a file: '{output}'.");
 
-        var result = await CodeCatalog.BuildAsync(projects, profile).ConfigureAwait(false);
+        var result = await CodeCatalog.BuildAsync(projects, profile, ct).ConfigureAwait(false);
         foreach (var error in result.Errors)
         {
             Console.Error.WriteLine("Error: " + error);
@@ -40,8 +40,8 @@ public static class CatalogCommand
         }
         else
         {
-            Directory.CreateDirectory(directory!);
-            await File.WriteAllTextAsync(output, json).ConfigureAwait(false);
+            RunFiles.CreateDirectory(directory!);
+            await RunFiles.WriteAsync(output, json, ct).ConfigureAwait(false);
         }
 
         return 0;

@@ -32,7 +32,7 @@ public sealed record LiveEndpoint(string Pipe, string Lock, string Work, string 
                 Directory.CreateDirectory(directory);
             }
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch (Exception e) when (e.IsFileFailure)
         {
             return (null, e.Message);
         }
@@ -52,7 +52,7 @@ public sealed record LiveEndpoint(string Pipe, string Lock, string Work, string 
 /// <param name="verify">Verifies one snapshot.</param>
 /// <param name="status">Fills in what the verifier counts.</param>
 /// <param name="pause">Ends when nobody has asked for anything for so long that the service is no longer worth its memory.</param>
-public sealed class LiveServer(LiveEndpoint endpoint, Func<LiveJob, Action<LiveEvent>, CancellationToken, Task<LiveEnd>> verify, Func<LiveStatus, LiveStatus> status, Func<CancellationToken, Task> pause)
+public sealed class LiveServer(LiveEndpoint endpoint, Func<LiveJob, Action<Func<string, LiveEvent>>, CancellationToken, Task<LiveEnd>> verify, Func<LiveLoad, LiveStatus> status, Func<CancellationToken, Task> pause)
 {
     /// <summary>How many snapshots may wait.</summary>
     public const int Capacity = 64;
@@ -88,12 +88,24 @@ public sealed class LiveServer(LiveEndpoint endpoint, Func<LiveJob, Action<LiveE
     /// <returns>False if another one runs. Then this one has done nothing.</returns>
     public async Task<bool> RunAsync(CancellationToken ct)
     {
-        FileStream held;
         try
         {
-            held = new FileStream(endpoint.Lock, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            return await ServeAsync(ct).ConfigureAwait(false);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        finally
+        {
+            // Whoever still listens takes the end of the connection for the end of the service (live stop), so it comes after the jobs, the working directory and the lock.
+            // Who has asked for the end goes last: with the last connection .NET deletes the socket, and the service started next has to find its own.
+            foreach (var client in _clients.Keys.OrderBy(c => c.Farewell is not null))
+            {
+                await CloseAsync(client).ConfigureAwait(false);
+            }
+        }
+    }
+
+    private async Task<bool> ServeAsync(CancellationToken ct)
+    {
+        if (ExclusiveFile.TryOpen(endpoint.Lock) is not { } held)
         {
             return false;
         }
@@ -164,7 +176,7 @@ public sealed class LiveServer(LiveEndpoint endpoint, Func<LiveJob, Action<LiveE
             {
                 break;
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            catch (Exception e) when (e.IsFileFailure)
             {
                 // Somebody else's process, or one that left at once. It has heard nothing.
                 heard = false;
@@ -180,18 +192,24 @@ public sealed class LiveServer(LiveEndpoint endpoint, Func<LiveJob, Action<LiveE
             }
 
             talks.RemoveAll(t => t.IsCompletedSuccessfully);
-            talks.Add(TalkAsync(scheduler, new Client(connected), ct));
+            var talk = TalkAsync(scheduler, new Client(connected), ct);
+            talks.Add(talk);
+            Watch(talk);
         }
 
         await pipe.DisposeAsync().ConfigureAwait(false);
         await Task.WhenAll(talks).ConfigureAwait(false);
     }
 
+    /// <summary>An exception that nobody foresaw ends the service (ADR-49), and not only when somebody waits for the work.</summary>
+    private void Watch(Task work) => _ = work.ContinueWith(t => _stop.TrySetException(t.Exception!.InnerExceptions), CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
+
     private async Task TalkAsync(LiveScheduler scheduler, Client client, CancellationToken stop)
     {
         _clients[client] = 0;
         using var both = CancellationTokenSource.CreateLinkedTokenSource(stop, client.Gone.Token);
         var sending = SendAsync(client, both.Token);
+        Watch(sending);
         try
         {
             var greeted = false;
@@ -200,40 +218,51 @@ public sealed class LiveServer(LiveEndpoint endpoint, Func<LiveJob, Action<LiveE
                 Interlocked.Increment(ref _activity);
                 if (!greeted)
                 {
-                    greeted = request.Type == LiveRequest.Hello && request.Version == LiveFrames.Version && request.Selvage == VerifyPipeline.ToolVersion;
-                    client.Tell(greeted ? new LiveEvent { Type = LiveEvent.Hello, Id = request.Id, Version = LiveFrames.Version, Selvage = VerifyPipeline.ToolVersion }
-                        : new LiveEvent { Type = LiveEvent.Error, Id = request.Id, Version = LiveFrames.Version, Selvage = VerifyPipeline.ToolVersion,
-                            Text = $"This service speaks version {LiveFrames.Version} of the protocol and is part of Selvage {VerifyPipeline.ToolVersion}." });
+                    var id = (request as LiveRequest.Hello)?.Id ?? "";
+                    greeted = request is LiveRequest.Hello { Version: LiveFrames.Version } hello && hello.Selvage == VerifyPipeline.ToolVersion;
+                    client.Tell(greeted ? new LiveEvent.Hello(id, LiveFrames.Version, VerifyPipeline.ToolVersion)
+                        : new LiveEvent.Error(id, $"This service speaks version {LiveFrames.Version} of the protocol and is part of Selvage {VerifyPipeline.ToolVersion}.", LiveFrames.Version, VerifyPipeline.ToolVersion));
                     if (!greeted)
                     {
                         break;
                     }
                 }
-                else if (Answer(scheduler, client, request) is { } wrong)
+                else if (Answer(scheduler, client, request) is { } answer)
                 {
-                    client.Tell(new LiveEvent { Type = LiveEvent.Error, Id = request.Id, Text = wrong });
+                    client.Tell(answer);
                 }
             }
         }
         catch (ProtocolException e)
         {
-            client.Tell(new LiveEvent { Type = LiveEvent.Error, Id = "", Text = e.Message });
+            client.Tell(new LiveEvent.Error("", e.Message));
         }
         catch (Exception e) when (e is IOException or OperationCanceledException)
         {
             // The client has gone, or the service ends.
         }
-
-        // Work that only this client waited for ends with it.
-        scheduler.Cancel(client);
-        client.Outbox.Writer.TryComplete();
-        await sending.ConfigureAwait(false);
-        if (client.Farewell is not null)
+        finally
         {
-            // It has left without waiting for the answer.
-            _stop.TrySetResult();
-        }
+            // Work that only this client waited for ends with it.
+            scheduler.Cancel(client);
+            client.Outbox.Writer.TryComplete();
+            await sending.ConfigureAwait(false);
+            if (client.Farewell is not null)
+            {
+                // It has left without waiting for the answer.
+                _stop.TrySetResult();
+            }
 
+            // At the end of the service the connection stays open until everything else has ended (RunAsync).
+            if (!stop.IsCancellationRequested)
+            {
+                await CloseAsync(client).ConfigureAwait(false);
+            }
+        }
+    }
+
+    private async Task CloseAsync(Client client)
+    {
         _clients.TryRemove(client, out _);
         await client.Pipe.DisposeAsync().ConfigureAwait(false);
         client.Gone.Dispose();
@@ -258,52 +287,45 @@ public sealed class LiveServer(LiveEndpoint endpoint, Func<LiveJob, Action<LiveE
         }
     }
 
-    /// <summary>Does what is asked. Null, or what is wrong with the request.</summary>
-    private string? Answer(LiveScheduler scheduler, Client client, LiveRequest request)
+    /// <summary>Does what is asked.</summary>
+    /// <returns>The answer, or null if it comes later or there is none.</returns>
+    private LiveEvent? Answer(LiveScheduler scheduler, Client client, LiveRequest request) => request switch
     {
-        switch (request.Type)
+        LiveRequest.Hello hello => new LiveEvent.Error(hello.Id, "The connection has begun already."),
+        LiveRequest.Submit submit => Submitted(scheduler, client, submit),
+        LiveRequest.Cancel cancel => Cancelled(scheduler, client, cancel),
+        LiveRequest.Status asked => new LiveEvent.Status(asked.Id, status(Load(scheduler))),
+        LiveRequest.Shutdown shutdown => client.Farewell = new LiveEvent.Stopping(shutdown.Id),
+    };
+
+    private static LiveEvent? Submitted(LiveScheduler scheduler, Client client, LiveRequest.Submit request)
+    {
+        if (!IsPath(request.Project, ".csproj") || request.Buffers.Keys.Any(b => !IsPath(b, null)))
         {
-            case LiveRequest.Submit:
-                if (request.Project is not { } project || !IsPath(project, ".csproj") || (request.Buffers ?? new Dictionary<string, string>()).Keys.FirstOrDefault(b => !IsPath(b, null)) is not null)
-                {
-                    return "A request names its project and its documents by full paths without '..'.";
-                }
-
-                var job = LiveJob.For(project, request.Buffers ?? new Dictionary<string, string>(), request.Trusted == true);
-
-                // Asked here as well, so that a project that is switched off never takes a place in the queue, and what still ran for it stops.
-                if (LiveVerifier.Admit(project, job.Trusted) is { } refused)
-                {
-                    scheduler.Cancel(client, project: project);
-                    client.Tell(new LiveEvent { Type = LiveEvent.Done, Id = request.Id, Outcome = refused.Outcome, Text = refused.Text });
-                    return null;
-                }
-
-                scheduler.Submit(client, request.Id, job, client.Tell);
-                return null;
-            case LiveRequest.Cancel:
-                scheduler.Cancel(client, project: request.Project, id: request.Project is null ? request.Id : null);
-                return null;
-            case LiveRequest.Status:
-                var (waiting, running) = scheduler.Load;
-                client.Tell(new LiveEvent
-                {
-                    Type = LiveEvent.Done, Id = request.Id,
-                    Status = status(new LiveStatus
-                    {
-                        Process = Environment.ProcessId, Clients = _clients.Count, Waiting = waiting, Running = running, Started = scheduler.Started, Judged = scheduler.Judged,
-                        Cancelled = scheduler.Cancelled, Superseded = scheduler.Superseded, MemoryBytes = Environment.WorkingSet,
-                        Projects = 0, FreshProofs = 0, KeptProofs = 0, StoredProofs = 0, LeanStarts = 0, ProbeStarts = 0, ParsedFiles = 0,
-                    }),
-                });
-                return null;
-            case LiveRequest.Shutdown:
-                client.Farewell = new LiveEvent { Type = LiveEvent.Done, Id = request.Id };
-                client.Tell(client.Farewell);
-                return null;
-            default:
-                return $"Unknown request '{request.Type}'.";
+            return new LiveEvent.Error(request.Id, "A request names its project and its documents by full paths without '..'.");
         }
+
+        // Asked here as well, so that a project that is switched off never takes a place in the queue, and what still ran for it stops.
+        if (LiveVerifier.Admit(request.Project, request.Trusted) is { } refused)
+        {
+            scheduler.Cancel(client, project: request.Project);
+            return refused.For(request.Id);
+        }
+
+        scheduler.Submit(client, request.Id, LiveJob.For(request.Project, request.Buffers, request.Trusted), client.Tell);
+        return null;
+    }
+
+    private static LiveEvent? Cancelled(LiveScheduler scheduler, Client client, LiveRequest.Cancel request)
+    {
+        scheduler.Cancel(client, project: request.Project);
+        return null;
+    }
+
+    private LiveLoad Load(LiveScheduler scheduler)
+    {
+        var (waiting, running) = scheduler.Load;
+        return new LiveLoad(_clients.Count, waiting, running, scheduler.Started, scheduler.Judged, scheduler.Cancelled, scheduler.Superseded);
     }
 
     private static bool IsPath(string path, string? extension)

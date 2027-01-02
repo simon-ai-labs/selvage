@@ -49,10 +49,14 @@ public sealed class EveryBuildTests
         StringAssert.Contains(debug.StandardOutput, "a = -2147483648");
         StringAssert.Contains(debug.StandardOutput, config);
         Assert.AreEqual(ResultStatus.Refuted, E2E.ReadResult(Evidence(fixture)).Results.Single().Status);
-        Assert.AreNotEqual(0, (await BuildTests.BuildAsync(fixture, "-c", "Release")).ExitCode);
+        var strict = await BuildTests.BuildAsync(fixture, "-c", "Release");
+        Assert.AreNotEqual(0, strict.ExitCode, strict.StandardOutput);
+        StringAssert.Contains(strict.StandardOutput, "error SEL2001");
 
         File.WriteAllText(config, """{"release":"warning"}""");
-        Assert.AreNotEqual(0, (await BuildTests.BuildAsync(fixture, "-c", "Debug")).ExitCode);
+        strict = await BuildTests.BuildAsync(fixture, "-c", "Debug");
+        Assert.AreNotEqual(0, strict.ExitCode, strict.StandardOutput);
+        StringAssert.Contains(strict.StandardOutput, "error SEL2001");
         var release = await BuildTests.BuildAsync(fixture, "-c", "Release");
         Assert.AreEqual(0, release.ExitCode, release.StandardOutput);
         StringAssert.Contains(release.StandardOutput, "warning SEL2001");
@@ -114,7 +118,7 @@ public sealed class EveryBuildTests
         Assert.AreEqual(proven, build.ExitCode == 0, because);
         Assert.AreEqual(proven, !build.StandardOutput.Contains("error SEL2001", StringComparison.Ordinal), because);
         var results = E2E.ReadResult(Evidence(fixture)).Results;
-        Assert.IsTrue(results.All(r => r.Status == ResultStatus.Proven) == proven, because);
+        Assert.AreEqual(proven, results.All(r => r.Status == ResultStatus.Proven), because);
         Assert.IsTrue(results.All(r => r.Subject!.AssemblySha256 == Hashing.Sha256File(FormDll(fixture))), because);
         return build;
     }
@@ -240,8 +244,7 @@ public sealed class EveryBuildTests
         CollectionAssert.AreEquivalent(new[] { "Same", "Flip" }, E2E.ReadResult(Evidence(fixture)).Results.Select(r => r.Title).ToList());
         Assert.AreNotEqual(plain[0], Hashing.Sha256File(FormDll(fixture)));
         CollectionAssert.AreEqual(System.Reflection.AssemblyName.GetAssemblyName(Dll(fixture)).GetPublicKey(), System.Reflection.AssemblyName.GetAssemblyName(FormDll(fixture)).GetPublicKey());
-        Assert.IsFalse(Directory.EnumerateFiles(fixture.Directory, "*.g.cs", SearchOption.AllDirectories).Any(f => !f.StartsWith(Form(fixture), StringComparison.Ordinal) && f.EndsWith("Second.g.cs", StringComparison.Ordinal)),
-            "The compiler of the build itself writes no more files than without Selvage.");
+        Assert.DoesNotContain(f => !f.StartsWith(Form(fixture), StringComparison.Ordinal) && f.EndsWith("Second.g.cs", StringComparison.Ordinal), Directory.EnumerateFiles(fixture.Directory, "*.g.cs", SearchOption.AllDirectories), "The compiler of the build itself writes no more files than without Selvage.");
     }
 
     /// <summary>The symbols of a Release build decide. What only a Debug build does is not proven, and the messages say that another form was.</summary>

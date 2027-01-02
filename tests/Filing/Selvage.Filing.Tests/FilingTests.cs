@@ -7,9 +7,9 @@ internal static class Reference
 
     public static string Data(string name) => Path.Combine(AppContext.BaseDirectory, "Data", name);
 
-    public static JsonElement Corpus { get; } = JsonDocument.Parse(File.ReadAllText(Data("edges.json"))).RootElement;
+    public static JsonElement Corpus { get; } = JsonElement.Parse(File.ReadAllText(Data("edges.json")));
 
-    public static JsonElement Expected { get; } = JsonDocument.Parse(File.ReadAllText(Data("expected.json"))).RootElement;
+    public static JsonElement Expected { get; } = JsonElement.Parse(File.ReadAllText(Data("expected.json")));
 
     public static IEnumerable<(int State, int Action, int Output)> Edges()
         => Corpus.GetProperty("edges").EnumerateArray()
@@ -27,8 +27,8 @@ public sealed class CorpusTests
     [TestMethod]
     public void CorpusHasThePlannedSize()
     {
-        Assert.AreEqual(60, Reference.Edges().Count());
-        Assert.AreEqual(76, Reference.Invalid().Count());
+        Assert.HasCount(60, Reference.Edges());
+        Assert.HasCount(76, Reference.Invalid());
         Assert.AreEqual(10, Reference.Expected.GetProperty("states").GetInt32());
         Assert.AreEqual(2, Reference.Expected.GetProperty("sendEdges").GetInt32());
         Assert.AreEqual(18, Reference.Expected.GetProperty("rejectedSends").GetInt32());

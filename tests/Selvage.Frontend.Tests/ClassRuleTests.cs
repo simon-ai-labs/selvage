@@ -8,7 +8,13 @@ public class ClassRuleTests // issue 354
 
     private static string Class(string members, string head = "public sealed class T") => "using System;\nusing System.Collections.Generic;\nusing Selvage;\n" + head + "\n{\n    private int _a;\n    " + members + "\n}\n";
 
-    private static BindingResult Bind(string source, bool valid = true) => ContractBinder.Bind(TestSources.Compile(source, valid: valid));
+    private static BindingResult Bind(string source, bool valid = true)
+    {
+        var compilation = TestSources.Compile(source, valid: valid);
+        var result = ContractBinder.Bind(compilation);
+        TestSources.AssertEditorAgrees(compilation, result); // issue 471
+        return result;
+    }
 
     private static BindingResult Accepted(string members)
     {
@@ -82,7 +88,7 @@ public class ClassRuleTests // issue 354
     [DataRow(Holds + " public Func<int> Later() => () => _a;", DisplayName = "a lambda that reads")]
     public void AcceptedForms(string members)
     {
-        var result = ContractBinder.Bind(TestSources.Compile(Class(members)), default, floatingPoint: true);
+        var result = ContractBinder.Bind(TestSources.Compile(Class(members)), floatingPoint: true);
         Assert.IsEmpty(result.Diagnostics, TestSources.Show(result.Diagnostics));
         Assert.IsTrue(result.Declared.Any(d => d.Method.MethodKind == MethodKind.Constructor));
     }
@@ -150,6 +156,28 @@ public class ClassRuleTests // issue 354
         var result = Bind(Class("private void Holds() { Spec.Always(_a >= missing); }"), valid: false);
         Assert.AreEqual("CS0103", result.Diagnostics.Single().Id);
         Assert.AreEqual("SEL1011", Bind(Class("private dynamic _x = 1; private void Holds() { Spec.Always(_x); }")).Diagnostics.Single().Id);
+    }
+
+    /// <summary>The attribute at a primary constructor took the check of the class away.</summary>
+    [TestMethod]
+    [DataRow("")]
+    [DataRow("[method: Verify] ")]
+    public void APrimaryConstructorKeepsItWithAndWithoutVerify(string attribute) // issue 470
+    {
+        var result = Bind("using Selvage; " + attribute + "public sealed class T(int a) { private int _a = a > 0 ? a : 0; public int A => _a; private void Holds() { Spec.Always(_a >= 0); } }");
+        Assert.IsEmpty(result.Diagnostics, TestSources.Show(result.Diagnostics));
+        Assert.AreEqual("T (constructor)", result.Declared.Single().Title);
+        Assert.AreEqual("System.Void T::.ctor(System.Int32)", result.Rules.Single().Rule.Target.Signature);
+        TestSources.AssertAt(result.Rules.Single().Location, "T");
+    }
+
+    /// <summary>A partial method is one method, whichever of its two parts has the attribute.</summary>
+    [TestMethod]
+    public void AWriterInTwoPartsIsReadOnce() // issue 470
+    {
+        var result = Bind(Class(Holds + " [Verify] public partial void Set(); public partial void Set() { Spec.Ensures(() => _a == 1); _a = 1; }", "public sealed partial class T"));
+        Assert.IsNotEmpty(result.Diagnostics);
+        Assert.DoesNotContain(d => d.Id == "SEL1008", result.Diagnostics, TestSources.Show(result.Diagnostics));
     }
 
     [TestMethod]

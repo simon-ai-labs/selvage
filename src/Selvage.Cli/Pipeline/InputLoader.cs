@@ -3,6 +3,8 @@ namespace Selvage.Cli.Pipeline;
 /// <summary>Loads what every phase of a run rests on: the catalog, the contracts, the toolchain lock and the approved rules.</summary>
 public static class InputLoader
 {
+    private static readonly string[] This = ["this"];
+
     /// <param name="mayBuild">False for a decision about an existing delivery: then no project is built.</param>
     /// <param name="library">Whether the proof directory is looked at now. A run looks at it only when it has to prove something, or to say how a changed contract relates to the approved one.</param>
     /// <param name="needsProofs">False for <c>approve</c>, which proves no rule and works without the proof directory. The approved rules are not compared either: it records them.</param>
@@ -10,10 +12,10 @@ public static class InputLoader
     {
         var errors = new List<string>();
         var supplied = new Dictionary<string, string>(o.Assemblies, StringComparer.Ordinal);
-        var before = supplied.Values.Concat(o.Delivered.Values).Distinct().Where(File.Exists).ToDictionary(p => p, Hashing.Sha256File);
+        var before = supplied.Values.Concat(o.Delivered.Values).Distinct().Where(File.Exists).ToDictionary(p => p, p => RunFiles.Use(p, Hashing.Sha256File));
         var access = new ProjectAccess(mayBuild, supplied.Concat(o.Delivered.Where(d => !supplied.ContainsKey(d.Key))).ToDictionary(), o.Compilations);
         var (catalog, code) = await ReadRulesAsync(o, access, errors, ct).ConfigureAwait(false);
-        foreach (var (path, digest) in before.Where(b => !File.Exists(b.Key) || Hashing.Sha256File(b.Key) != b.Value))
+        foreach (var (path, digest) in before.Where(b => !File.Exists(b.Key) || RunFiles.Use(b.Key, Hashing.Sha256File) != b.Value))
         {
             errors.Add($"{Codes.SubjectMismatch}: The supplied DLL '{path}' (SHA-256 {digest[..12]}) was changed while the project was read. Build first, then supply the DLL.");
         }
@@ -96,7 +98,7 @@ public static class InputLoader
         }
         else
         {
-            var loaded = CatalogLoader.Load(await File.ReadAllTextAsync(o.CatalogPath, ct).ConfigureAwait(false));
+            var loaded = CatalogLoader.Load(await RunFiles.ReadAsync(o.CatalogPath, ct).ConfigureAwait(false));
             errors.AddRange(loaded.Errors.Select(e => $"{Codes.CatalogInvalid}: {e}"));
             catalog = loaded.Catalog;
             if (o.ContractsProject is not null)
@@ -149,7 +151,7 @@ public static class InputLoader
 
         foreach (var file in approvals.Where(File.Exists))
         {
-            var bytes = await File.ReadAllBytesAsync(file, ct).ConfigureAwait(false);
+            var bytes = await RunFiles.UseAsync(file, path => File.ReadAllBytesAsync(path, ct)).ConfigureAwait(false);
             using var text = new StreamReader(new MemoryStream(bytes, writable: false));
             var (required, problem) = ApprovedContracts.Read(await text.ReadToEndAsync(ct).ConfigureAwait(false), file, o.Profile);
             if (required is null)
@@ -201,8 +203,8 @@ public static class InputLoader
             }
         }
 
-        var names = (current.Target.IsInstance ? new[] { "this" } : []).Concat(source?.ParameterNames ?? current.Target.Declared.Select((_, i) => $"argument {i + 1}")).ToList();
-        return await ContractComparison.VerdictAsync(ContractComparison.Recorded(approved.Contract, approved.ContractSha256!), current, names, lean, o.ProofRoot,
+        var names = (current.Target.IsInstance ? This : []).Concat(source?.ParameterNames ?? current.Target.Declared.Select((_, i) => $"argument {i + 1}")).ToList();
+        return await ContractComparison.VerdictAsync(approved, current, names, lean, o.ProofRoot,
             Path.Combine(EvidenceStore.ProfileDirectory(o), JobFile.ComparisonDirectory), toolLock?.AllowedAxioms ?? [], ct).ConfigureAwait(false);
     }
 
@@ -242,15 +244,13 @@ public static class InputLoader
 
     internal static Inputs WithIndex(VerifyOptions o, Inputs inputs, string path, bool reuse)
     {
-        var root = ProofWorkspace.Brings(o.Library) ? o.Library : o.ProofRoot;
-        var (library, problem) = ProofDirectory.AskProofs(root, ProofContext.LibraryDigest);
-        if (library is null)
+        var (context, problem) = ProofContext.Of(o, inputs.Lock, inputs.LockDigest);
+        if (context is null)
         {
             o.Out.WriteLine($"Selvage: warning SEL1103: Cannot compare the proof library. {problem}");
             return inputs;
         }
 
-        var context = new ProofContext(VerifyPipeline.ToolVersion, inputs.Lock.LeanToolchain, library, inputs.LockDigest);
         return inputs with { Index = new ProofIndex(path, context, o.Out, reuse, o.Projects.Count == 0 ? inputs.Catalog.CatalogVersion : null) };
     }
 }

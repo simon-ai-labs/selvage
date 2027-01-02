@@ -39,6 +39,9 @@ Lean compiles the library and before anything is proven or decided:
   and no instance for literals or coercions such as `OfNat`. The library needs these for its tactics. A Lean file outside it and outside these two directories blocks every result anyway, whatever it holds.
 
 In addition, the comparison checks the axioms reported by Lean (SEL4008).
+In the pinned Lean 4.37.1 this list can be too short: `#print axioms` can miss axioms of imported declarations ([Lean issue 15226](https://github.com/leanprover/lean4/issues/15226), repaired for 4.38).
+No case is known in the library of Selvage; for 760 of its 19,004 constants the list was compared with a walk over everything they use, and none was too short ([issue 559](https://github.com/simon-ai-labs/selvage/issues/559)). Beside this check stand the forbidden words in Lean files (SEL4011), the comparison of the library
+with that of the tool (SEL4029) and, at a release, the second kernel, which collects the axioms itself from everything the proof rests on (SEL4028).
 
 **Answers are no evidence.** `selvage status`, `candidates`, `method`, `bind`, `result`, `explain` and `guide`, and the server `selvage mcp` that passes them on, prove nothing and have no part in the
 decision about a release. `candidates` is a forecast, and `result` repeats what the last build found, with a status only if that build is still about the current files. No decision reads what they write. The
@@ -50,7 +53,7 @@ rules (`SEL4003`, `SEL4004`) is what finds that ([ADR-69](adr/ADR-69-server-for-
 - **Commands that build or compile a project are for a repository you trust.** MSBuild runs what the project, its `Directory.Build` files and the SDK that `global.json` names tell it to. `selvage status` only evaluates the project, with the installed SDK.
 - **The source rule is a text filter.** It recognizes patterns, not semantics. A proof author with
   malicious intent could find Lean mechanisms that the filter does not know (for example local
-  instances that reinterpret literals, a macro of the library that sets an option without the command `set_option`, or anything inside the braces of an interpolated string, which counts as text). Countermeasures: review of the proof files and the comparison of
+  instances that reinterpret literals, a macro of the library that sets an option without the command `set_option`, anything inside the braces of an interpolated string, which counts as text, or a token that the library declares itself and that contains a quotation mark or the beginning of a comment: only Lean knows its table of tokens, and the filter knows those of Lean 4.37.1). Countermeasures: review of the proof files and the comparison of
   the theorem type printed by Lean with the required statement, character by character except for
   line breaks.
 - **Name binding of the required type.** The proof file names definitions fully qualified. Whoever
@@ -277,7 +280,9 @@ rules (`SEL4003`, `SEL4004`) is what finds that ([ADR-69](adr/ADR-69-server-for-
   If an invocation throws `OutOfMemoryException`, the search skips that input and continues with the next one.
   This includes an exception thrown explicitly by the method. Such a run supplies no counterexample,
   confirmed example, witness for the precondition or evidence of a difference between the runtime modes.
-  If the child process itself fails, the search reports a technical failure.
+  If the child process itself fails, the search reports a technical failure. If it ends while it runs one of the inputs,
+  the inputs before that one run again in a process of their own. Only a complete answer to all of them, marked so that what
+  the method writes itself is not taken for a result, can refute the rule; otherwise it stays a technical failure, and the message names the input if the earlier ones violate nothing.
   Outside of `accept` one child runs several rules one after the other. Whatever it finds is reported only after a process of its own confirmed it. State that an earlier rule left in the base library could hide a violation; that weakens the search and no proof ([ADR-53](adr/ADR-53-shared-search-processes.md)).
 - **The search runs on the build machine, also for a DLL of another architecture.** If the DLL, or one next to it, is built for arm64 and the search runs on x64, or
   the other way round, the child process loads the same IL with its own architecture in the header, in memory only ([ADR-39](adr/ADR-39-other-architectures.md)). The result says so in a note if that is the verified DLL; for one next to it there is no note. Digest, proof

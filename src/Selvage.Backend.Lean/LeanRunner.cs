@@ -19,7 +19,7 @@ public sealed record VerifyReport
     public required string Theorem { get; init; }
     public string? Statement { get; init; }
     public IReadOnlyList<string> Axioms { get; init; } = [];
-    
+
     /// <summary>The digest of the proof file, as Lean printed it from the file it checked.</summary>
     public string? ProofSha256 { get; init; }
 
@@ -106,7 +106,7 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
         }
 
         List<string> arguments = ["--json", "--memory=" + MemoryLimit.ToString(CultureInfo.InvariantCulture), .. options];
-        if (prepared is not null && await prepared.ImportsAsync(proofRoot, await File.ReadAllTextAsync(file, ct).ConfigureAwait(false), timeout, ct).ConfigureAwait(false) is { } imports)
+        if (prepared is not null && await prepared.ImportsAsync(proofRoot, await RunFiles.ReadAsync(file, ct).ConfigureAwait(false), timeout, ct).ConfigureAwait(false) is { } imports)
         {
             arguments.Add("--incr-load=" + imports);
         }
@@ -144,14 +144,14 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
             return new ToolCall<T>(ToolOutcome.NotFound, default, $"Lean was not found: {p.StandardError.Trim()}. Please run 'selvage doctor'.", p);
         }
 
-        if (p.TimedOut)
-        {
-            return new ToolCall<T>(ToolOutcome.TimedOut, default, $"Timeout after {p.Elapsed.TotalSeconds:F0} s in {what}; the process tree was terminated.", p);
-        }
+        return new ToolCall<T>(p.Outcome, default, p.Problem(what, Failed)!, p);
 
         // Lake names what failed in its output and writes no more than "build failed" to standard error.
-        var said = string.Join('\n', p.StandardOutput.Split('\n').Where(l => l.StartsWith("error: ", StringComparison.Ordinal)).Append(p.StandardError));
-        return new ToolCall<T>(ToolOutcome.Failed, default, ToolText.Exited(what, p.ExitCode, string.IsNullOrWhiteSpace(said) ? p.StandardOutput : said, []), p);
+        string Failed(ProcessResult run)
+        {
+            var said = string.Join('\n', run.StandardOutput.Split('\n').Where(l => l.StartsWith("error: ", StringComparison.Ordinal)).Append(run.StandardError));
+            return ToolText.Exited(what, run.ExitCode, string.IsNullOrWhiteSpace(said) ? run.StandardOutput : said, []);
+        }
     }
 
     /// <summary>The Lean toolchain the proof package resolves to, in the notation of the toolchain lock.</summary>
@@ -198,7 +198,7 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
     /// <param name="module">Where Lean stores the compiled proof file, for the second kernel. Null: nowhere.</param>
     public async Task<ToolCall<LeanCheck>> CheckAsync(string proofRoot, string hullPath, string theorem, CancellationToken ct = default, string? module = null)
     {
-        var lines = await File.ReadAllLinesAsync(hullPath, ct).ConfigureAwait(false);
+        var lines = await RunFiles.UseAsync(hullPath, file => File.ReadAllLinesAsync(file, ct)).ConfigureAwait(false);
         var checkLine = Array.FindIndex(lines, l => l.StartsWith("#check (", StringComparison.Ordinal)) + 1;
         if (checkLine == 0)
         {
@@ -286,7 +286,7 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
         async Task<List<bool?>> Ask(List<int> which)
         {
             var (text, theorems) = write(which);
-            await File.WriteAllTextAsync(file, text, ct).ConfigureAwait(false);
+            await RunFiles.WriteAsync(file, text, ct).ConfigureAwait(false);
             var said = await SaidAsync(proofRoot, file, ct, budget).ConfigureAwait(false);
             return theorems.Select(t => Answered(said, t.Theorem) ? Proves(said, t.Theorem, t.Statement, allowedAxioms) : (bool?)null).ToList();
         }
@@ -388,7 +388,7 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
         var end = $"\nend SelvageGenerated.{id}\n";
         async Task<ProcessResult?> Check(string text)
         {
-            await File.WriteAllTextAsync(file, declarations + text + end, ct).ConfigureAwait(false);
+            await RunFiles.WriteAsync(file, declarations + text + end, ct).ConfigureAwait(false);
             return (await RunLarge([], Path.GetFullPath(file), proofRoot, ct).ConfigureAwait(false)).Value;
         }
 

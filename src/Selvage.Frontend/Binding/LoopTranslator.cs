@@ -27,11 +27,11 @@ namespace Selvage.Frontend.Binding
         /// <summary>
         /// The clauses of every loop of the method in the order of the source text, none if no loop has one, and <c>null</c> after a diagnostic.
         /// </summary>
-        public static IReadOnlyList<IrLoop>? Read(SemanticModel model, SyntaxNode syntax, IMethodSymbol method, IReadOnlyList<InvocationExpressionSyntax> calls, System.Action<Diagnostic> report)
+        public static IReadOnlyList<IrLoop>? Read(SemanticModel model, SyntaxNode syntax, IrTarget target, IMethodSymbol method, IReadOnlyList<InvocationExpressionSyntax> calls, System.Action<Diagnostic> report)
         {
             if (calls.Count == 0)
             {
-                return new IrLoop[0];
+                return [];
             }
 
             var loops = syntax.DescendantNodes(n => !(n is AnonymousFunctionExpressionSyntax || n is LocalFunctionStatementSyntax))
@@ -71,12 +71,6 @@ namespace Selvage.Frontend.Binding
             if (!complete)
             {
                 return null;
-            }
-
-            // The binder of the rule reports the signature.
-            if (ContractBinder.TargetOf(method) is not { } target)
-            {
-                return new IrLoop[0];
             }
 
             var assigned = new HashSet<ISymbol>(model.GetOperation(syntax)!.Descendants().SelectMany(PathTranslator.Assigned).OfType<IParameterSymbol>(), SymbolEqualityComparer.Default);
@@ -127,17 +121,17 @@ namespace Selvage.Frontend.Binding
                 .Select(s => (InvocationExpressionSyntax)((ExpressionStatementSyntax)s).Expression) ?? Enumerable.Empty<InvocationExpressionSyntax>();
         }
 
-        protected override IrExpr? Translate(IOperation op)
+        protected override IrExpr? TranslateOne(IOperation op)
         {
             var root = op is ILocalReferenceOperation { ConstantValue: { HasValue: false } } local ? IrLoop.Local + Index(local.Local) : Changed(op) is { } parameter ? IrLoop.Current + Argument(parameter) : -1;
             if (root < 0)
             {
-                return base.Translate(op);
+                return base.TranslateOne(op);
             }
 
             if (ContractBinder.MapType(op.Type) is { } type)
             {
-                return Observe(IrObservation.Value(new IrPlace(root, new IrField[0], true), type));
+                return Observe(IrObservation.Value(new IrPlace(root, [], true), type));
             }
 
             Unsupported(op.Syntax, Describe(op));

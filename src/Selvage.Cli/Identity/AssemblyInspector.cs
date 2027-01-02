@@ -40,12 +40,7 @@ public static class AssemblyInspector
 {
     /// <param name="path">The DLL.</param>
     /// <param name="beside">The directory of the DLLs that it refers to; null if they are next to it.</param>
-    public static AssemblyFacts Inspect(string path, string? beside = null) => Inspect(File.ReadAllBytes(path), path, beside);
-
-    /// <param name="bytes">The DLL. It need not be a file.</param>
-    /// <param name="path">What it is called.</param>
-    /// <param name="beside">The directory of the DLLs that it refers to; null if they are where <paramref name="path"/> is.</param>
-    public static AssemblyFacts Inspect(byte[] bytes, string path, string? beside)
+    public static AssemblyFacts Inspect(string path, string? beside = null)
     {
         using var image = AssemblyImage.Read(path);
         return Inspect(image, path, beside);
@@ -55,13 +50,7 @@ public static class AssemblyInspector
     public static AssemblyFacts Inspect(AssemblyImage image, string path, string? beside = null)
     {
         ArgumentNullException.ThrowIfNull(image);
-        var pe = image.Pe;
-        if (!pe.HasMetadata)
-        {
-            throw new BadImageFormatException("The file contains no .NET metadata.");
-        }
-
-        var md = image.Metadata;
+        var md = image.Followed;
         if (!md.IsAssembly)
         {
             throw new BadImageFormatException("The file is a module without an assembly manifest.");
@@ -89,7 +78,7 @@ public static class AssemblyInspector
             enums.Add(type, fact);
         }
 
-        return new AssemblyFacts(path, name, image.Sha256, mvid, framework, configuration, references, ReadMethods(md, provider)) { Enums = enums, HasNativeCode = HasNativeCode(pe) };
+        return new AssemblyFacts(path, name, image.Sha256, mvid, framework, configuration, references, ReadMethods(md, provider)) { Enums = enums, HasNativeCode = HasNativeCode(image.Pe) };
     }
 
     /// <summary>
@@ -109,15 +98,17 @@ public static class AssemblyInspector
     /// <summary>The methods of an assembly image, without anything that needs its file.</summary>
     public static IReadOnlyList<MethodFact> Methods(Stream image)
     {
-        using var pe = new PEReader(image, PEStreamOptions.LeaveOpen);
-        var md = pe.HasMetadata ? pe.GetMetadataReader() : throw new BadImageFormatException("The file contains no .NET metadata.");
-        return ReadMethods(md, new NameProvider(md));
+        ArgumentNullException.ThrowIfNull(image);
+        using var bytes = new MemoryStream();
+        image.CopyTo(bytes);
+        using var read = new AssemblyImage(bytes.ToArray());
+        return Methods(read);
     }
 
     public static IReadOnlyList<MethodFact> Methods(AssemblyImage image)
     {
         ArgumentNullException.ThrowIfNull(image);
-        return ReadMethods(image.Metadata, new NameProvider(image.Metadata));
+        return ReadMethods(image.Followed, new NameProvider(image.Metadata));
     }
 
     private static List<MethodFact> ReadMethods(MetadataReader md, NameProvider provider)
@@ -181,13 +172,12 @@ public static class AssemblyInspector
                 if (File.Exists(path))
                 {
                     // nosemgrep: csharp.lang.security.filesystem.unsafe-path-combine.unsafe-path-combine - a simple name from the reference table, read as data
-                    var bytes = File.ReadAllBytes(path);
-                    digests[file] = Hashing.Sha256Hex(bytes);
-                    using var pe = new PEReader(new MemoryStream(bytes, writable: false));
-                    if (pe.HasMetadata)
+                    using var library = AssemblyImage.Read(path);
+                    digests[file] = library.Sha256;
+                    // No enums from one that is damaged. The extraction of a method that needs it names the file and the reason.
+                    if (library.IsInOrder)
                     {
-                        var other = pe.GetMetadataReader();
-                        declared[file] = found = ReadEnums(other, new NameProvider(other));
+                        declared[file] = found = ReadEnums(library.Metadata, new NameProvider(library.Metadata));
                     }
                 }
             }
@@ -403,7 +393,11 @@ public static class AssemblyInspector
     /// A named-field lookup alone cannot detect an extra field, even on an empty type.</summary>
     public static string? StorageMismatch(AssemblyImage image, IReadOnlyList<IrStorage> storage)
     {
-        if (storage.Count == 0) return null;
+        if (storage.Count == 0)
+        {
+            return null;
+        }
+
         try
         {
             var md = image.Metadata;
@@ -413,7 +407,11 @@ public static class AssemblyInspector
             foreach (var layout in storage)
             {
                 var definitions = owners[layout.Owner].ToList();
-                if (definitions.Count != 1) return $"Spec.SameValues needs one definition of {layout.Owner} in the DLL.";
+                if (definitions.Count != 1)
+                {
+                    return $"Spec.SameValues needs one definition of {layout.Owner} in the DLL.";
+                }
+
                 var owner = md.GetTypeDefinition(definitions[0]);
                 // A class with this name in another library can have fields of its own.
                 if ((owner.Attributes & TypeAttributes.Sealed) == 0 || owner.BaseType.Kind != HandleKind.TypeReference ||
@@ -427,7 +425,11 @@ public static class AssemblyInspector
                 foreach (var handle in owner.GetFields())
                 {
                     var field = md.GetFieldDefinition(handle);
-                    if ((field.Attributes & FieldAttributes.Static) != 0) continue;
+                    if ((field.Attributes & FieldAttributes.Static) != 0)
+                    {
+                        continue;
+                    }
+
                     var name = md.GetString(field.Name);
                     if (!seen.Add(name) || !layout.Fields.TryGetValue(name, out var expected) ||
                         field.DecodeSignature(qualified, null) != expected)
