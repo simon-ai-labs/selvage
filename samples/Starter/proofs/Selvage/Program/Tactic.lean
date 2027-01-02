@@ -857,6 +857,8 @@ private def objectAsTerm : SObj → Term
   | .delegate t m => .sub (valueAsTerm t) (.lit m)
   | .comparer t m => .mul (valueAsTerm t) (.lit m)
   | .items k vs => .quot (numbersTerm (kindAsList k)) (listTerm (vs.map valueAsTerm))
+  -- There is no loop-head shape for a query sequence; the decoder below refuses this marker.
+  | .growing _ _ | .gathered _ _ _ _ _ => .lit 0
 
 private def termAsObject : Term → Option SObj
   | .add (.and (.lit t) (.and (.lit s) bases)) fields => some (.inst ⟨t.toNat, termNumbers bases, s == 1⟩ ((unpackList fields).filterMap fun
@@ -866,6 +868,8 @@ private def termAsObject : Term → Option SObj
   | .mul t (.lit m) => some (.comparer (termAsValue t) m.toNat)
   | .quot k vs => some (.items (listAsKind (termNumbers k)) ((unpackList vs).map termAsValue))
   | _ => none
+
+example : termAsObject (.lit 0) = none := rfl
 
 /-- The state at a head: where, the arguments and the local variables, and the objects made so far. -/
 private structure Arrival where

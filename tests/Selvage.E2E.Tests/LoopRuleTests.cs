@@ -49,6 +49,30 @@ public sealed class LoopRuleTests
         Assert.AreEqual(ResultStatus.Refuted, results["Wrong"].Status, run.ToString());
     }
 
+    /// <summary>A query result cannot be assumed to have a fixed value across a later loop.</summary>
+    [TestMethod]
+    public async Task AQueryResultCarriedThroughALoopStaysOpen()
+    {
+        var (run, results, _, _) = await VerifyAsync("""
+            [Verify] public static int QueryBeforeLoop(int[] xs)
+            {
+                Spec.Requires(xs != null);
+                Spec.Ensures((int r) => r >= 0);
+                var selected = xs.Where(x => x > 0).ToArray();
+                var count = 0;
+                for (var i = 0; i < selected.Length; i++)
+                {
+                    Spec.Invariant(() => i >= 0 && i <= selected.Length && count >= 0);
+                    Spec.Decreases(() => selected.Length - i);
+                    count++;
+                }
+                return count;
+            }
+            """);
+
+        Assert.IsTrue(results["QueryBeforeLoop"].Status is ResultStatus.Unknown or ResultStatus.Unsupported, run.ToString());
+    }
+
     private const string Up = """
             [Verify] public static int Up(int n)
             {
