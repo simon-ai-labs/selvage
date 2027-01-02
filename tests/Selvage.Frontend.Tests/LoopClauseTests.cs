@@ -241,6 +241,22 @@ public sealed class LoopClauseTests
         Assert.IsNull(loop.MeasurePlace, "No clause says it.");
     }
 
+    /// <summary>The entries gone through, and a condition for them that names their number. In the condition the two entries come first, and the variables of the loop behind them.</summary>
+    [TestMethod] // issue 572
+    [DataRow("xs", DisplayName = "array")]
+    [DataRow("list", DisplayName = "List")]
+    [DataRow("view", DisplayName = "IReadOnlyList")]
+    public void ForeachSaysWhatHoldsForTheEntriesGoneThrough(string source)
+    {
+        var loop = Bound("var best = 0; foreach (var x in " + source + ") { Spec.Invariant((int passed) => " + source + ".Take(passed).All(y => y <= best || y < passed) && " + source + ".Any(y => y == n)); best = x; }", Sequences).Declared.Single().Loops.Single();
+        var (gone, any) = (loop.Observations.First(o => o.Kind == IrObservationKind.Items), loop.Observations.Last(o => o.Kind == IrObservationKind.Items));
+        Assert.AreEqual(IrLoop.Local + 1, gone.UpTo!.Root, "The number of entries gone through is the second variable.");
+        CollectionAssert.AreEqual(new[] { 0, IrLoop.Local + 2 + IrObservation.CallRoot, IrLoop.Local + 1 + IrObservation.CallRoot }, gone.Entries.Select(e => e.Place.Root).ToArray());
+        Assert.IsNull(any.UpTo);
+        Assert.AreEqual(gone.Place, any.Place);
+        Assert.AreEqual(-1, loop.Locals.ToList().IndexOf(source), "What the clause names is the parameter, not the copy the loop goes through.");
+    }
+
     // issue 572
     [TestMethod]
     public void DecreasesInForeachReplacesTheNumberOfEntriesLeft()

@@ -1,6 +1,6 @@
 # ADR-80 - `foreach` over an array or a list, with an invariant
 
-**Status:** accepted and implemented (2027-01-01), for [issue 572](https://github.com/simon-ai-labs/selvage/issues/572). Extends [ADR-12](ADR-12-exceptions-and-loops.md), [ADR-14](ADR-14-lists-comparers-any-order.md) and [ADR-61](ADR-61-lists-in-fields-and-interfaces.md), and builds on [issue 580](https://github.com/simon-ai-labs/selvage/issues/580).
+**Status:** accepted and implemented (2027-01-01), for [issue 572](https://github.com/simon-ai-labs/selvage/issues/572). Extends [ADR-12](ADR-12-exceptions-and-loops.md), [ADR-14](ADR-14-lists-comparers-any-order.md) and [ADR-61](ADR-61-lists-in-fields-and-interfaces.md), and builds on [issue 580](https://github.com/simon-ai-labs/selvage/issues/580) and [issue 567](https://github.com/simon-ai-labs/selvage/issues/567).
 **The trusted model changes, for lists only:** `Decode.lean` replaces the calls on an enumerator (`markEach`) and refuses an image that goes through a list and can change one otherwise than by making it longer (`keepsLists`), `Paths.lean` checks the depth of the stack against the code of the assembly (`asDeep`), and `Model.lean` has four names for the members, without a meaning in `exec`.
 The extractor describes three of them by IL. No axiom and not the lock changes, and no rule about code that was within the model before means anything else. For arrays nothing trusted changes.
 
@@ -65,6 +65,8 @@ commit `297acf930fb0f5c07fd4e51d78e521b4ad2e5d1f` of [dotnet/dotnet](https://git
 8. **A list that got longer ends the loop in `InvalidOperationException`, and a program that can change one in another way is refused as a whole.** See below.
 9. **What becomes trusted:** the replacement and its conditions in `Decode.lean`, the three bodies in IL, the assemblies and signatures of the members, as in A20, and for the interface one more sentence in A44: `GetEnumerator` gives the entries the indexer gives, in this order, and neither it nor `Dispose` does anything else.
    An assembly with a type that implements one of the interfaces of A44, or that derives from one of another assembly and names `IEnumerable<T>` anew, is refused.
+10. **A clause can speak about the entries gone through:** `xs.Take(passed).All(x => x <= most)` and `xs.Take(passed).Any(...)`. That is the bound of [ADR-12](ADR-12-exceptions-and-loops.md), point 14, and nothing of it is new. A search that returns a position needs a counter of the method, because `passed` is only in the clause, and the invariant says `at == passed`.
+    Then the loop reads the entry at the one variable and the rule names it at the other. So the proof search adds for two reads of the same array or list: the positions differ, or what stands there is the same (`Fact.moved` in `Instances.lean`). Lean proves that from the meaning; nothing trusted changes.
 
 ## Why a changed list cannot slip through
 
@@ -109,7 +111,7 @@ The model has no counter of changes. So it has to be shown that no run of the mo
 - Without `Spec.Invariant` a rule stays open, as for any loop, and so does one about a method that calls another one with a loop or has a loop inside of another one.
 - A program that goes through a list and can change one in another way than with `Add`, whichever list it is. Until issue 573 arrives that is every program that changes a list.
 - An enumerator that is used by hand, if the compiler does not write the code of `foreach` for it.
-- A statement about the entries gone through ("all so far are positive") needs [issue 567](https://github.com/simon-ai-labs/selvage/issues/567).
+- A condition about entries names a parameter, in an invariant also a local variable, and no list in a field, as everywhere ([ADR-73](ADR-73-conditions-over-entries.md)). It knows `int`, `long`, enums over them and sealed classes, and no strings. An invariant cannot say how many of the entries gone through meet a condition, only a bound of that number, and nothing about a sum but a bound.
 
 ## How it was checked
 
@@ -121,4 +123,6 @@ The model has no counter of changes. So it has to be shown that no run of the mo
 - **A list that got longer:** `ProgramEachTests` runs the IL that stands for `MoveNext` next to the enumerators of .NET, for lists with up to three entries and one more before any question, directly and behind the interface. `ConformanceExamples.lean` has `MoveNext` with another length than at the start.
 - **With the real prover** (`LoopRuleTests`), for an array, a `List<int>` and an `IReadOnlyList<int>`: three right rules are proven, a wrong one is refuted with an input at its line, and one with a wrong invariant stays open. Rules over strings, over objects of the assembly, over a list in a field and with two loops are proven. Six methods that change the list in the loop, also in a called method and under
   another name, are not proven to return.
+- **The entries gone through** (`LoopRuleTests`), for an array, a `List<int>` and an `IReadOnlyList<int>`: whether all entries meet a condition, whether one does, a search that returns the entry, a search that returns its position, the largest entry, and a number with a bound are proven. For each a wrong method is refuted with an input at the line of its clause, and five wrong invariants
+  leave the rule open. The same with entries that are objects and can be null, and next to `Spec.Throws`. `samples/Programs/Readings.cs` has three of them, and each is refuted with one defect.
 - **No test holds it:** that Lean refuses an image with a member that changes a list. There is none yet that could stand in one; issue 573 has to add the example.

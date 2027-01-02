@@ -878,13 +878,15 @@ private partial def placesOf {α : Type} (f : Loc → List α) : Loc → List α
     | .field l _ | .len l | .item l | .over l _ | .rest l _ | .cut l _ => placesOf f l
     | .entry a b | .plus a b | .minus a b => placesOf f a ++ placesOf f b
     | _ => []
-private partial def termPlaces : Term → List Loc
-  | .arg i => [.arg i]
-  | .field l f => [.field l f]
-  | .addr l | .len l | .item l => [l]
-  | .entry l p => [.entry l p]
-  | .every l n p => l :: termPlaces n ++ termPlaces p
-  | .count a b => [a, b]
+/-- The places a term reads, with whether it asks which object stands there. -/
+private partial def termPlaces : Term → List (Loc × Bool)
+  | .arg i => [(.arg i, false)]
+  | .field l f => [(.field l f, false)]
+  | .addr l => [(l, true)]
+  | .len l | .item l => [(l, false)]
+  | .entry l p => [(.entry l p, false)]
+  | .every l n p => (l, false) :: termPlaces n ++ termPlaces p
+  | .count a b => [(a, false), (b, false)]
   | .add a b | .sub a b | .mul a b | .quot a b | .band a b | .ask _ a b | .eq a b | .lt a b | .le a b | .iff a b | .and a b | .or a b => termPlaces a ++ termPlaces b
   | .div a _ | .mod a _ | .char a _ | .cap a | .written _ a | .wrap32 a | .wrap64 a | .uns32 a | .uns64 a | .dec a | .flag a | .not a => termPlaces a
   | .join a b c d => termPlaces a ++ termPlaces b ++ termPlaces c ++ termPlaces d
@@ -916,18 +918,22 @@ private def VC.terms : VC → List Term
   | .all a b => a.terms ++ b.terms
 
 /-- The condition as the steps below can read it, with a proof that it is enough, and what is left to show. The positions are those at which the run reads an
-    entry of the same array or list, and those that refute the other conditions about it. -/
+    entry of the same array or list, and those that refute the other conditions about it. Where it reads the same list at two positions, they may be the same one. -/
 def withInstances (vc : VC) : MetaM (Lean.Expr × MVarId) := do
   let used := vc.every.eraseDups
   let qs := (used.map (·.1)).eraseDups
   let open_ (vc : Lean.Expr) : MetaM Lean.Expr := do mkFreshExprSyntheticOpaqueMVar (← (← holdsGoal vc).mvarId!.getType)
-  if qs.isEmpty then
+  let parts := (vc.terms.flatMap termPlaces).eraseDups
+  let places := parts.map (·.1)
+  let entries := (places.flatMap (placesOf fun (l : Loc) => match l with | .entry l p => [(l, p)] | _ => [])).eraseDups
+  let moved := entries.zipIdx.flatMap fun ((l, p), k) => (entries.drop (k + 1)).flatMap fun (l', q) =>
+    if l = l' then parts.filterMap fun (a, addr) => if a.moved p q ≠ a ∧ parts.contains (a.moved p q, addr) then some (Fact.moved p q a addr) else none else []
+  if qs.isEmpty ∧ moved.isEmpty then
     let goal ← open_ (toExpr vc)
     return (goal, goal.mvarId!)
-  let places := vc.terms.flatMap termPlaces
   let n := (places.flatMap (placesOf fun (l : Loc) => match l with | .arg i => [i + 1] | _ => [])).foldl max 0
   let read := (places.flatMap (placesOf fun (l : Loc) => match l with | .entry l p => [(l, p)] | .field l f => (entryOf f).toList.map fun i => (l, Loc.lit (Int.ofNat i)) | _ => [])).eraseDups
-  let facts := qs.zipIdx.flatMap fun (q, j) =>
+  let facts := moved ++ qs.zipIdx.flatMap fun (q, j) =>
     let here := read.filterMap fun (l, p) => if l = q.of then some p else none
     let refuting := qs.zipIdx.filterMap fun (r, m) => if m ≠ j ∧ r.of = q.of ∧ used.contains (r, false) then some (Loc.arg (n + m)) else none
     (if used.contains (q, true) then (here ++ refuting).map (Fact.held j) else []) ++
@@ -1212,10 +1218,11 @@ elab "sel_omega" : tactic => withMainContext do
            | sel_linear)))
   else evalTactic (← `(tactic| sel_linear))
 
-/-- Whether an assumption is one that `VC.instances` gives: that a condition about every entry holds, or something else. -/
+/-- Whether an assumption is one that `VC.instances` gives: that a condition about every entry holds, or something else. Where a pass takes one of two numbers, `sel_unknowns` gives
+    no names, because the `if` keeps the terms in its instance. -/
 private def saysOfEvery (type : Lean.Expr) : Bool :=
   let named (e : Lean.Expr) := match e.getAppFnArgs with
-    | (``Eq, #[_, a, b]) => a.isFVar && b.int? == some 1
+    | (``Eq, #[_, a, b]) => (a.isFVar || isAtom a) && b.int? == some 1
     | _ => false
   match type.getAppFnArgs with
   | (``Or, #[a, _]) => named a || a.isAppOfArity ``Not 1 && named a.appArg!
