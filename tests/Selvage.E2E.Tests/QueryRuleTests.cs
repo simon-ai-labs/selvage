@@ -44,6 +44,10 @@ public sealed class QueryRuleTests // issue 569
             [Verify] public static int[] AtLeast(int[] xs, int least) { Spec.Requires(xs != null); Spec.Ensures((int[] r) => r != null && r.Length <= xs.Length && r.All(x => x >= least)); return xs.Where(x => x >= least).ToArray(); }
             [Verify] public static List<Line> There(IReadOnlyList<Line> xs) { Spec.Requires(xs != null); Spec.Ensures((List<Line> r) => r.All(x => x != null && x.Units > 2)); return xs.Where(x => x != null && x.Units > 2).ToList(); }
 
+            // What the precondition says about the other parameters holds at every position.
+            [Verify] public static int[] Bound(int[] xs, int k) { Spec.Requires(xs != null && k > 0); Spec.Ensures((int[] r) => r.All(x => x > 0)); return xs.Where(x => x > k).ToArray(); }
+            [Verify] public static int[] Divided(int[] xs, int k) { Spec.Requires(xs != null && k > 1); Spec.Ensures((int[] r) => r.Length == xs.Length); return xs.Select(x => x / k).ToArray(); }
+
             // Chains, in a local variable, and the same query read twice.
             [Verify] public static int[] Chain(int[] xs) { Spec.Requires(xs != null); Spec.Ensures((int[] r) => r.All(x => x > 1 && x <= 11)); return xs.Where(x => x > 0).Where(x => x < 11).Select(x => x + 1).ToArray(); }
             [Verify] public static List<int> After(int[] xs) { Spec.Requires(xs != null && xs.All(x => x < 100)); Spec.Ensures((List<int> r) => r.All(x => x > 5 && x < 101)); return xs.Select(x => x + 1).Where(x => x > 5).ToList(); }
@@ -56,7 +60,7 @@ public sealed class QueryRuleTests // issue 569
             """);
 
         Assert.AreEqual(0, run.ExitCode, run.ToString());
-        Assert.HasCount(12, results);
+        Assert.HasCount(14, results);
         AllAre(ResultStatus.Proven, results.Values);
     }
 
@@ -103,7 +107,6 @@ public sealed class QueryRuleTests // issue 569
             [Verify] public static int[] Either(int[] xs, bool all) { Spec.Requires(xs != null); Spec.Ensures((int[] r) => all || r.All(x => x > 0)); return all ? xs.ToArray() : xs.Where(x => x > 0).ToArray(); }
 
             // A query may not leave the method, and nobody else reads it.
-            [Verify] public static IEnumerable<int> Returned(int[] xs) { Spec.Requires(xs != null); Spec.Ensures((IEnumerable<int> r) => r != null); return xs.Where(x => x > 0); }
             [Verify] public static int Stored(Order o, int[] xs) { Spec.Requires(o != null && xs != null); Spec.Ensures((int r) => r == 0); var h = new Order(); h.Kept = xs.Where(x => x > 0); return 0; }
             [Verify] public static int Passed(int[] xs) { Spec.Requires(xs != null); Spec.Ensures((int r) => r == 0); return Nothing(xs.Where(x => x > 0)); }
             static int Nothing(IEnumerable<int> q) => 0;
@@ -115,12 +118,33 @@ public sealed class QueryRuleTests // issue 569
         Assert.AreNotEqual(0, run.ExitCode, run.ToString());
         string[] open = ["Exact", "Made", "Counting", "Some", "Either"];
         AllAre(ResultStatus.Unknown, results.Where(r => open.Contains(r.Key)).Select(r => r.Value));
-        string[] refused = ["Returned", "Stored", "Passed", "Captured", "Compared", "Asked"];
+        string[] refused = ["Stored", "Passed", "Captured", "Compared", "Asked"];
         AllAre(ResultStatus.Unsupported, results.Where(r => refused.Contains(r.Key)).Select(r => r.Value));
-        Assert.HasCount(11, results);
+        Assert.HasCount(10, results);
         foreach (var name in refused)
         {
             Assert.Contains("uses a query of Where or Select", results[name].Reason, name);
         }
+    }
+
+    /// <summary>A rule about a sequence that nobody has read is refused where it is written, and a helper cannot hand out a query either.</summary>
+    [TestMethod]
+    public async Task AQueryIsNoResult()
+    {
+        var (run, results, _) = await VerifyAsync("""
+            static IEnumerable<int> Positive(int[] xs) => xs.Where(x => x > 0);
+            [Verify] public static int Helped(int[] xs) { Spec.Requires(xs != null); Spec.Ensures((int r) => r >= 0); return Positive(xs).ToArray().Length; }
+            """);
+        Assert.AreNotEqual(0, run.ExitCode, run.ToString());
+        Assert.AreEqual(ResultStatus.Unsupported, results["Helped"].Status);
+        Assert.Contains("The method Queries.T::Positive uses a query of Where or Select", results["Helped"].Reason);
+
+        var fixture = Fixture.Create("Handed", """
+            using System.Collections.Generic; using System.Linq; using Selvage;
+            public static class T { [Verify] public static IEnumerable<int> Out(int[] xs) { Spec.Requires(xs != null); Spec.Ensures((IEnumerable<int> r) => r != null); return xs.Where(x => x > 0); } }
+            """);
+        var refused = await fixture.RunAsync("verify", fixture.NewOut(), "--format", "msbuild");
+        Assert.AreNotEqual(0, refused.ExitCode, refused.ToString());
+        Assert.Contains("SEL1009", refused.ToString());
     }
 }

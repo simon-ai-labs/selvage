@@ -1647,6 +1647,88 @@ public sealed class ProgramModelTests
         }
     }
 
+    private const string QueryMethods = """
+        using System; using System.Collections.Generic; using System.Linq;
+        public sealed class Item { public int V; }
+        public static class T
+        {
+            static int Mark(int[] r) { var s = r.Length + 1; for (var n = 0; n < r.Length; n++) s = s * 31 + r[n]; return s; }
+            static int MarkList(List<int> r) { var s = r.Count + 1; for (var n = 0; n < r.Count; n++) s = s * 31 + r[n]; return s; }
+            static int Triple(int x) => x * 3;
+            public static int Kept(List<int> a, List<int> b, int i) => Mark(a.Where(x => x > 0).ToArray());
+            public static int KeptList(List<int> a, List<int> b, int i) => MarkList(a.Where(x => x >= i).ToList());
+            public static int Made(List<int> a, List<int> b, int i) => Mark(a.Select(x => x + i).ToArray());
+            public static int MadeList(List<Item> a, List<Item> b, int i) => MarkList(a.Select(x => x == null ? 9 : x.V).ToList());
+            public static long Wide(List<int> a, List<int> b, int i) { var r = a.Select(x => x * 3L).ToArray(); return r.Length == 0 ? -1 : r[r.Length - 1]; }
+            public static int Objects(List<Item> a, List<Item> b, int i) { var r = a.Where(x => x != null).ToList(); return r.Count == 0 ? -1 : r[0].V; }
+            public static bool SameObject(List<Item> a, List<Item> b, int i) { var r = a.Select(x => x).ToArray(); return r.Length > 0 && r[0] == a.ToArray()[0]; }
+            public static int Nulls(List<Item> a, List<Item> b, int i) => a.Where(x => x == null).ToArray().Length;
+            public static int Group(List<int> a, List<int> b, int i) => Mark(a.Select(Triple).ToArray());
+            public static int Chain(List<int> a, List<int> b, int i) => Mark(a.Where(x => x != 0).Where(x => x > -5).Select(x => x - 1).Where(x => x != 4).ToArray());
+            public static int MapFirst(List<int> a, List<int> b, int i) => MarkList(a.Select(x => x + 1).Select(x => x * 2).Where(x => x > 0).ToList());
+            public static int Two(List<int> a, List<int> b, int i) { var p = a.Where(x => x > 0); var q = b.Select(x => -x); return Mark(q.ToArray()) - Mark(p.ToArray()); }
+
+            // When something runs: nothing before the end, per entry first the filter and then the projection, and all of it again for a second end.
+            public static int Lazy(List<int> a, List<int> b, int i) { var n = 0; var q = a.Where(x => { n++; return x > 0; }); var before = n; var r = q.ToArray(); return before * 100 + n * 10 + r.Length; }
+            public static int Order(List<int> a, List<int> b, int i) { var n = 1; a.Where(x => { n = n * 3 + 1; return x > 0; }).Select(x => { n = n * 3 + 2; return x; }).ToList(); return n; }
+            public static int Turned(List<int> a, List<int> b, int i) { var n = 1; a.Select(x => { n = n * 3 + 2; return x; }).Where(x => { n = n * 3 + 1; return x > 0; }).ToArray(); return n; }
+            public static int Twice(List<int> a, List<int> b, int i) { var n = 0; var q = a.Select(x => { n++; return x + n; }); var s = Mark(q.ToArray()); return s * 7 + Mark(q.ToArray()); }
+            public static int Shared(List<int> a, List<int> b, int i) { var q = a.Where(x => x > 0); var r = q.Select(x => x + 1); return Mark(r.ToArray()) * 5 + Mark(q.ToArray()); }
+            public static int Later(List<Item> a, List<Item> b, int i) { var q = a.Where(x => x != null && x.V > 0); if (a.Any() && a.ToArray()[0] != null) { a.ToArray()[0].V = 77; } var r = q.ToList(); return r.Count == 0 ? -1 : r[0].V; }
+            public static int Limit(List<int> a, List<int> b, int i) { var k = 0; var q = a.Where(x => x > k); k = 5; return q.ToArray().Length; }
+
+            // The result is a new one, never null, and an array without entries is the one that Array.Empty gives.
+            public static bool Fresh(List<int> a, List<int> b, int i) { var x = a.ToList(); var y = a.ToList(); return x != y && x != (object)a; }
+            public static bool FreshArray(List<int> a, List<int> b, int i) => a.ToArray() != a.ToArray();
+            public static bool NoneLeft(List<int> a, List<int> b, int i) => a.Where(x => x > 0 && x < 0).ToArray() == Array.Empty<int>();
+            public static bool NoneMade(List<int> a, List<int> b, int i) => a.Select(x => x).ToArray() == Array.Empty<int>();
+            public static bool NoneInList(List<int> a, List<int> b, int i) => a.Where(x => x > 0 && x < 0).ToList() != a.Where(x => x > 0 && x < 0).ToList();
+            public static int Written(List<int> a, List<int> b, int i) { var r = a.ToArray(); if (r.Length > 0) { r[0] = 1000; } return Mark(a.ToArray()); }
+
+            // What throws, and when.
+            public static int Reads(List<Item> a, List<Item> b, int i) => a.Select(x => x.V).ToArray().Length;
+            public static int Checked(List<int> a, List<int> b, int i) => Mark(a.Select(x => checked(x + 1)).ToArray());
+            public static int Wraps(List<int> a, List<int> b, int i) => Mark(a.Select(x => unchecked(x + 1)).ToArray());
+            public static int FilteredAway(List<int> a, List<int> b, int i) => Mark(a.Where(x => x != 0).Select(x => 100 / x).ToArray());
+            public static int Divides(List<int> a, List<int> b, int i) => Mark(a.Select(x => 100 / x).Where(x => x != 0).ToArray());
+            public static int NoEnd(List<Item> a, List<Item> b, int i) { var q = a.Select(x => x.V); return 5; }
+            public static int AtOnce(List<int> a, List<int> b, int i) { var n = 0; try { var q = a.Where(x => x > 0); n = 1; var r = q.ToArray(); n = 2; } catch (ArgumentNullException) { n += 10; } return n; }
+            public static int AtTheEnd(List<Item> a, List<Item> b, int i) { var n = 0; try { var q = a.Select(x => x.V); n = 1; var r = q.ToArray(); n = 2; } catch (NullReferenceException) { n += 10; } return n; }
+            public static int NoCondition(List<int> a, List<int> b, int i) { Func<int, bool> none = null; return a.Where(none).ToArray().Length; }
+            public static int NoFunction(List<int> a, List<int> b, int i) { Func<int, int> none = null; return a.Select(none).ToArray().Length; }
+            public static int NotAsked(List<int> a, List<int> b, int i) { Func<int, bool> none = null; try { var q = a.Where(none); return 1; } catch (ArgumentNullException) { return 2; } }
+        }
+        """;
+
+    /// <summary>
+    /// <c>Where</c>, <c>Select</c>, <c>ToArray</c> and <c>ToList</c> over lists, arrays and what stands behind <c>IReadOnlyList</c> (ADR-75): null in the place of all three, no entry, null entries, chains, a query
+    /// that is used twice or never, what changes between the query and its end, how often and in which order the functions run, and ones that throw.
+    /// </summary>
+    [TestMethod]
+    [DataRow(OptimizationLevel.Release)]
+    [DataRow(OptimizationLevel.Debug)]
+    public async Task QueriesBehaveInTheModelAsOnTheRuntime(OptimizationLevel optimization) // issue 569
+    {
+        foreach (var (shape, type, arrays) in new[] { (ProgramShape.List, "List<$1>", false), (ProgramShape.Array, "$1[]", false), (ProgramShape.List, "IReadOnlyList<$1>", true) })
+        {
+            // Only the parameters: a result is a List or an array in each of the three.
+            var source = Regex.Replace(QueryMethods, @"List<(\w+)>(?= [ab], | b, )", type);
+            var expected = await ItemsAgreeAsync(source, optimization, shape, arrays);
+            foreach (var name in new[] { "Kept", "MadeList", "Chain", "Lazy", "Fresh", "NoEnd", "NoCondition", "NoFunction" })
+            {
+                Assert.Contains(name + ": threw argumentNull", expected, type);
+            }
+
+            foreach (var line in new[] { "Reads: threw nullReference", "Checked: threw overflow", "Divides: threw divideByZero", "NoEnd: 5", "Fresh: 1", "NoneLeft: 1", "NoneMade: 1", "NoneMade: 0", "NoneInList: 1", "FreshArray: 0", "FreshArray: 1", "AtOnce: 10", "AtOnce: 2",
+                "AtTheEnd: 11", "AtTheEnd: 10", "NotAsked: 2", "Later: 77", "Limit: 1", "Lazy: 0", "Lazy: 32", "SameObject: 1", "Nulls: 1" })
+            {
+                Assert.Contains(line, expected, type);
+            }
+
+            Assert.DoesNotContain(l => l.StartsWith("FilteredAway: threw divide", StringComparison.Ordinal), expected);
+        }
+    }
+
     /// <summary>
     /// An object behind <c>IReadOnlyList</c> that is neither an array nor a list is read through its enumerator (sources of .NET: <c>TryGetSpan</c> in Enumerable.cs). If that yields the entries of the
     /// index, as assumption A44 asks, the answers are those for a list, and the condition runs as often.

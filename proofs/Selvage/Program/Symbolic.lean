@@ -1632,6 +1632,11 @@ def leftOf : VC → Option (Term × Option SVal)
     | r, none => r
   | _ => none
 
+/-- What the path knows, said again where a position has a goal of its own. -/
+def pathVC : List (Term × Bool) → VC → VC
+  | [], v => v
+  | (t, b) :: rest, v => .assume (if b then t else .not t) (pathVC rest v)
+
 /-- The loop that fills the result of a query over `l`. At every position the query answers and changes nothing but its cells; then the result has an entry for each position that meets the condition,
     and how many that are is the number of a scan, or the length where all of them do. -/
 def fillVC (g : Gather) (mt : Method) (m : Nat) (l : Loc) (s : List SVal) (w : SWorld) (each : SFrame → SWorld → (Option SVal → SWorld → VC) → VC) (goOn : List SVal → SWorld → VC) : VC :=
@@ -1645,7 +1650,7 @@ def fillVC (g : Gather) (mt : Method) (m : Nat) (l : Loc) (s : List SVal) (w : S
   match w.rule, start params 0, leftOf (run inside.anywhere (leftVC m g.current)) with
   | some r, some (args, _), some (holds, some gives) =>
     if (locItems p.image params l).isSome = true ∧ w0.steady = true ∧ (Scan.mk l holds).simple = true ∧ l.fixed = true ∧ gives.simple = true then
-      let body := .assume (insideTerm l) (knownVC params p args r l none inside.anywhere fun w' => run w' (takenVC params p cs m g.current g.elem inside.anywhere holds gives))
+      let body := .assume (insideTerm l) (pathVC inside.anywhere.path (knownVC params p args r l none inside.anywhere fun w' => run w' (takenVC params p cs m g.current g.elem inside.anywhere holds gives)))
       let after := fun (size : Term) => goOn (.new w0.news.length :: s) { w0 with news := w0.news ++ [.gathered g.list g.elem ⟨l, holds⟩ gives size] }
       if holds = .tt then .all body (.assume (lengthTerm l) (after (.len l)))
       else match (Scan.mk l holds).number 0 r.scans with
