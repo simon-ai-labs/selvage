@@ -302,7 +302,7 @@ public static class Prober
 
     private static IReadOnlyList<string> Again => ["exec", "--roll-forward", "LatestMajor", Self, CommandNames.Probe];
 
-    /// <summary>Starts a child that waits for jobs. It ends with its input, so also if this process is stopped.</summary>
+    /// <summary>Starts a child that waits for jobs. It ends with its input, so also after this process. A method that it runs at that moment goes on only on macOS; elsewhere the system ends the child with this process.</summary>
     internal static Process? StartServer(string workDirectory, IReadOnlyDictionary<string, string?> settings)
         => ProcessRunner.StartOpen(Host, [.. Again, ServeOption], workDirectory, settings);
 

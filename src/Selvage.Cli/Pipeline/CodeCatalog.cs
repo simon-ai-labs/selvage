@@ -50,10 +50,10 @@ public static class CodeCatalog
     public static string? UnknownProfile(string profile)
         => KnownProfiles.ContainsKey(profile) ? null : $"{Codes.CatalogInvalid}: The profile '{profile}' is not known. Known: {string.Join(", ", KnownProfiles.Keys)}.";
 
-    public static Task<CodeCatalogResult> BuildAsync(IReadOnlyList<string> projects, string profile, CancellationToken ct = default)
+    public static Task<CodeCatalogResult> BuildAsync(IReadOnlyList<string> projects, string profile, CancellationToken ct)
         => BuildAsync(projects, profile, Defaults.Configuration, ProjectAccess.Build, ct);
 
-    public static async Task<CodeCatalogResult> BuildAsync(IReadOnlyList<string> projects, string profile, string configuration, ProjectAccess access, CancellationToken ct = default)
+    public static async Task<CodeCatalogResult> BuildAsync(IReadOnlyList<string> projects, string profile, string configuration, ProjectAccess access, CancellationToken ct)
     {
         var errors = new List<string>();
         var empty = new BoundContracts(new Dictionary<string, IrRule>(), new Dictionary<string, string>(), [], "");
@@ -186,7 +186,7 @@ public static class CodeCatalog
     /// required set, but the catalog decides which rules are required and which contract each of them has.
     /// </summary>
     public static async Task<CodeCatalogResult> ForCatalogAsync(Catalog? catalog, string project, string configuration, string? targetFramework, string profile,
-        ProjectAccess access, CancellationToken ct = default)
+        ProjectAccess access, CancellationToken ct)
     {
         var errors = new List<string>();
         var captured = Captured([project], "--contracts", access, errors);

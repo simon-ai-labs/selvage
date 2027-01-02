@@ -16,14 +16,14 @@ public static class StatusCommand
 
     private const string Profile = "SelvageProfile";
 
-    public static async Task<int> RunAsync(Arguments a)
+    public static async Task<int> RunAsync(Arguments a, CancellationToken ct)
     {
         var json = AnswerWriter.IsJson(a);
         var project = Path.GetFullPath(a.RequiredPath(OptionNames.Project));
         var lockPath = ToolchainLockFile.Choose(a, AppContext.BaseDirectory);
         a.RejectUnused();
 
-        var read = await ToolchainLockFile.ReadAsync(lockPath).ConfigureAwait(false);
+        var read = await ToolchainLockFile.ReadAsync(lockPath, ct).ConfigureAwait(false);
         if (read.Lock is not { } toolLock || InputLoader.LockProblem(toolLock) is not null)
         {
             return AnswerWriter.Fail(json, StatusAnswer.ToolName, AnswerScope.Project, Codes.ToolchainMismatch, read.Lock is { } unusable ? InputLoader.LockProblem(unusable)! : read.Message);
@@ -46,7 +46,7 @@ public static class StatusCommand
         }
 
         var (wish, namesSdks) = SdkWish(globalJson);
-        var (selected, known, problem) = await AskAsync(project, wish).ConfigureAwait(false);
+        var (selected, known, problem) = await AskAsync(project, wish, ct).ConfigureAwait(false);
         if (problem is not null)
         {
             return AnswerWriter.Fail(json, StatusAnswer.ToolName, AnswerScope.Project, Codes.CatalogInvalid, "MSBuild cannot read the project: " + problem.Trim().Replace(directory + Path.DirectorySeparatorChar, "", StringComparison.Ordinal));
@@ -70,13 +70,13 @@ public static class StatusCommand
     }
 
     /// <summary>The version of the SDK and what the project says, or why MSBuild cannot read it. Without an SDK there is neither.</summary>
-    private static async Task<(string? Sdk, ProjectFacts? Facts, string? Problem)> AskAsync(string project, string wish)
+    private static async Task<(string? Sdk, ProjectFacts? Facts, string? Problem)> AskAsync(string project, string wish, CancellationToken ct)
     {
         var apart = Directory.CreateTempSubdirectory("selvage-status-").FullName;
         try
         {
-            await File.WriteAllTextAsync(Path.Combine(apart, GlobalJson), wish).ConfigureAwait(false);
-            var sdk = await ProcessRunner.RunAsync(Tools.Dotnet, ["--version"], apart, TimeSpan.FromMinutes(1)).ConfigureAwait(false);
+            await File.WriteAllTextAsync(Path.Combine(apart, GlobalJson), wish, ct).ConfigureAwait(false);
+            var sdk = await ProcessRunner.RunAsync(Tools.Dotnet, ["--version"], apart, TimeSpan.FromMinutes(1), null, ct).ConfigureAwait(false);
             if (sdk is not { Started: true, ExitCode: 0 })
             {
                 return (null, null, null);
@@ -84,7 +84,7 @@ public static class StatusCommand
 
             var asked = await ProcessRunner.RunAsync(Tools.Dotnet,
                 ["msbuild", project, "-nologo", "-noAutoResponse", "-nodeReuse:false", "-getProperty:" + string.Join(',', Settings.Concat(["TargetFramework", "TargetFrameworks", "UsingSelvageSdk", Profile])), "-getItem:PackageReference,PackageVersion," + RuleProjects],
-                apart, TimeSpan.FromMinutes(5)).ConfigureAwait(false);
+                apart, TimeSpan.FromMinutes(5), null, ct).ConfigureAwait(false);
             var (facts, problem) = asked is { Started: true, ExitCode: 0 } ? Read(asked.StandardOutput) : (null, asked.StandardOutput + asked.StandardError);
             return (sdk.StandardOutput.Trim(), facts, facts is null ? problem ?? "" : null);
         }

@@ -10,7 +10,7 @@ public sealed class LiveSchedulerTests
     private sealed class Work
     {
         public required LiveJob Job { get; init; }
-        public required Action<LiveEvent> Publish { get; init; }
+        public required Action<Func<string, LiveEvent>> Publish { get; init; }
         public required CancellationToken Token { get; init; }
         public TaskCompletionSource<LiveEnd> End { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
@@ -54,14 +54,14 @@ public sealed class LiveSchedulerTests
         private void Tell(LiveEvent said)
         {
             Heard.Add(said);
-            if (said.Type == LiveEvent.Done)
+            if (said is LiveEvent.Done)
             {
                 Assert.IsTrue(_asked.Single(a => a.Id == said.Id).End.TrySetResult(said), "A request ended twice.");
             }
         }
     }
 
-    private static readonly LiveEvent Verdict = new() { Type = LiveEvent.Verdict, Rules = [] };
+    private static LiveEvent Verdict(string id) => new LiveEvent.Verdict(id, [], []);
 
     [TestMethod]
     public async Task ARequestHearsItsVerdictAndEndsOnce()
@@ -74,8 +74,8 @@ public sealed class LiveSchedulerTests
         work.Publish(Verdict);
         work.End.SetResult(new LiveEnd(LiveOutcome.Judged, null, 3));
 
-        Assert.AreEqual((LiveOutcome.Judged, 3), ((await end).Outcome!.Value, (await end).Prepared!.Value));
-        CollectionAssert.AreEqual(new[] { LiveEvent.Verdict, LiveEvent.Done }, client.Heard.Select(h => h.Type).ToArray());
+        Assert.AreEqual((LiveOutcome.Judged, 3), ((await end).Outcome, (await end).Prepared!.Value));
+        CollectionAssert.AreEqual(new[] { typeof(LiveEvent.Verdict), typeof(LiveEvent.Done) }, client.Heard.Select(h => h.GetType()).ToArray());
         Assert.IsTrue(client.Heard.TrueForAll(h => h.Id == "1"));
     }
 
@@ -92,7 +92,7 @@ public sealed class LiveSchedulerTests
         Assert.IsTrue(first.Token.IsCancellationRequested);
         first.Publish(Verdict);
         var second = await bench.NextAsync();
-        Assert.IsFalse(client.Heard.Exists(h => h.Type == LiveEvent.Verdict), "The verdict about the older text was heard.");
+        Assert.IsFalse(client.Heard.Exists(h => h is LiveEvent.Verdict), "The verdict about the older text was heard.");
         second.End.SetResult(new LiveEnd(LiveOutcome.Judged));
         Assert.AreEqual(LiveOutcome.Judged, (await newer).Outcome);
         Assert.AreEqual((2L, 1L, 1L, 0L), (bench.Scheduler.Started, bench.Scheduler.Judged, bench.Scheduler.Superseded, bench.Scheduler.Cancelled));
@@ -154,7 +154,7 @@ public sealed class LiveSchedulerTests
         work.End.SetResult(new LiveEnd(LiveOutcome.Judged));
         (await bench.NextAsync()).End.SetResult(new LiveEnd(LiveOutcome.Incomplete, "why"));
         Assert.AreEqual((LiveOutcome.Judged, LiveOutcome.Incomplete), ((await first).Outcome, (await second).Outcome));
-        Assert.AreEqual("why", (await second).Text);
+        Assert.AreEqual("why", Assert.IsInstanceOfType<LiveEvent.Done>(await second).Text);
     }
 
     [TestMethod]

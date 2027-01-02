@@ -965,6 +965,8 @@ An edit could not be verified.
 
 The [verification of edits](quickstart.md#6-verify-while-you-type) gave no verdict. The message says why: the service could not be started or ended, the project was not built yet or was changed since, the text does not compile, or `--trust` is missing. Builds are not affected and never report it.
 
+If the editor sends a change of a file that cannot be read, Selvage does not know the text on the screen any more. It takes back what it said about the projects of that file and names the file. Nothing is verified for them until the file is closed or opened again. If the input of `selvage lsp` is no message at all, the process writes the reason to standard error and ends with exit code 4.
+
 **What to do.** Follow the reason that the message names, for example build the project once. `dotnet build` gives the verdict in any case.
 
 ### SEL4033
@@ -982,6 +984,14 @@ The rule is proven, but nobody approved its contract.
 The proof is accepted, but nobody approved this contract, and the build (`SelvageRequireApproval=true`) or the command (`--require-approval`) demands that for every rule. The contract is missing in `selvage.required.json`, or its entry has the old schema, which records none. Reported for each such rule at its method. A refuted or open rule is reported as such instead.
 
 **What to do.** Read the rule. If it says what is meant, record it with `selvage approve`.
+
+### SEL4035
+
+The command was stopped before it was done.
+
+Somebody ended Selvage while it worked, for example with Ctrl+C or `kill` (SIGINT or SIGTERM). Every tool that it had started was ended first. Nothing was decided: there is no receipt, and nothing counts as proven. A second signal ends Selvage at once and without this line. It says nothing about the code or the rules.
+
+**What to do.** Run the command or the build again.
 
 ## Information about a proven method
 

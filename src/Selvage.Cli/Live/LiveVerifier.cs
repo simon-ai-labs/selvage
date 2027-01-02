@@ -58,18 +58,18 @@ public sealed class LiveVerifier(string home, string work, string? library = nul
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
         {
-            return new LiveEnd(LiveOutcome.Unavailable, $"{Codes.BuildConfiguration}: Cannot read selvage.config. {e.Message.ReplaceLineEndings(" ")}");
+            return new LiveEnd(LiveOutcome.Unavailable, $"Cannot read selvage.config. {e.Message.ReplaceLineEndings(" ")}", Code: Codes.BuildConfiguration);
         }
     }
 
-    public async Task<LiveEnd> RunAsync(LiveJob job, Action<LiveEvent> publish, CancellationToken ct)
+    public async Task<LiveEnd> RunAsync(LiveJob job, Action<Func<string, LiveEvent>> publish, CancellationToken ct)
     {
         var watch = Stopwatch.StartNew();
         List<LivePhase> phases = [];
         void Phase(string name)
         {
             phases.Add(new LivePhase(name, watch.ElapsedMilliseconds));
-            publish(new LiveEvent { Type = LiveEvent.Progress, Phase = name });
+            publish(id => new LiveEvent.Progress(id, name));
         }
 
         // Before anything of the project is read as code. The setting is asked again before a result is told, because it can change meanwhile.
@@ -123,7 +123,7 @@ public sealed class LiveVerifier(string home, string work, string? library = nul
             }
 
             Phase("verdict");
-            publish(new LiveEvent { Type = LiveEvent.Verdict, Rules = verdict.Rules, Phases = phases });
+            publish(id => new LiveEvent.Verdict(id, verdict.Rules, phases));
             var fresh = verdict.Rules.Count(r => !r.Kept && r.Status == ResultStatus.Proven);
             var prepared = await verdict.PrepareAsync(ct).ConfigureAwait(false);
             if (fresh > 0)

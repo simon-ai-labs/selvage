@@ -8,7 +8,7 @@ namespace Selvage.Cli.Commands;
 /// </summary>
 public static class SetupCommand
 {
-    public static async Task<int> RunAsync(Arguments a)
+    public static async Task<int> RunAsync(Arguments a, CancellationToken ct)
     {
         var lockPath = ToolchainLockFile.Choose(a, AppContext.BaseDirectory);
         var check = a.Flag(OptionNames.Check);
@@ -16,7 +16,7 @@ public static class SetupCommand
         var sdk = a.Single(OptionNames.Sdk);
         a.RejectUnused();
 
-        var (toolLock, refused) = await Preparation.LockAsync(lockPath, sdk).ConfigureAwait(false);
+        var (toolLock, refused) = await Preparation.LockAsync(lockPath, sdk, ct).ConfigureAwait(false);
         if (toolLock is null)
         {
             return Fail(Codes.ToolchainMismatch, refused);
@@ -33,7 +33,7 @@ public static class SetupCommand
             return ExitCodes.Open;
         }
 
-        return await InstallAsync(toolLock, archive).ConfigureAwait(false);
+        return await InstallAsync(toolLock, archive, ct).ConfigureAwait(false);
     }
 
     private static int Fail(string code, string message)
@@ -44,7 +44,7 @@ public static class SetupCommand
 
     /// <summary>Installs the Lean of the lock.</summary>
     /// <param name="archive">A file to take it from, or null for the address in the lock.</param>
-    internal static async Task<int> InstallAsync(ToolchainLock toolLock, string? archive)
+    internal static async Task<int> InstallAsync(ToolchainLock toolLock, string? archive, CancellationToken ct)
     {
         if (Toolchain.LeanDirectory(toolLock.LeanToolchain) is not { } target)
         {
@@ -62,7 +62,7 @@ public static class SetupCommand
             return Fail(Codes.ToolchainMismatch, $"The toolchain lock names no https address for Lean: '{pinned.Url}'.");
         }
 
-        var result = await new LeanInstaller().InstallAsync(target, url, pinned.Sha256, archive, Console.Out).ConfigureAwait(false);
+        var result = await new LeanInstaller().InstallAsync(target, url, pinned.Sha256, archive, Console.Out, ct).ConfigureAwait(false);
         return result.Ready ? 0 : Fail(result.Outcome == LeanInstallOutcome.WrongArchive ? Codes.ToolchainMismatch : Codes.MissingComponent, result.Diagnostic);
     }
 }

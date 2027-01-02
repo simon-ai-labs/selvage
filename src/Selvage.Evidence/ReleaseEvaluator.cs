@@ -141,9 +141,9 @@ public static class ReleaseEvaluator
             var matching = bundles.Where(b => b.Evidence.Rule == rule.Id && b.Evidence.Profile == profile).ToList();
             results.Add(matching.Count switch
             {
-                0 => Fail(rule, profile, ResultStatus.Error, Codes.MissingResult, "There is no result for this required rule."),
-                1 => EvaluateRule(catalog, rule, profile, catalogProfile, expectations, matching[0], decodeRaw),
-                _ => Fail(rule, profile, ResultStatus.Error, Codes.MissingResult, $"There are {matching.Count} results for this required rule; the assignment is ambiguous."),
+                0 => ResultOf(rule, profile, ResultStatus.Error, Codes.MissingResult, "There is no result for this required rule."),
+                1 => EvaluateRule(new Case(catalog, rule, profile, catalogProfile, expectations, matching[0]), decodeRaw),
+                _ => ResultOf(rule, profile, ResultStatus.Error, Codes.MissingResult, $"There are {matching.Count} results for this required rule; the assignment is ambiguous."),
             } with
             { OptimisedForm = expectations.OptimisedForms.Contains(rule.Target.Assembly) });
         }
@@ -180,416 +180,555 @@ public static class ReleaseEvaluator
         };
     }
 
-    private static RuleResult EvaluateRule(Catalog catalog, CatalogRule rule, string profile, CatalogProfile? catalogProfile,
-        ReleaseExpectations expectations, EvidenceBundle bundle, Func<string, VerifierFacts?> decodeRaw)
-    {
-        var e = bundle.Evidence;
-        RuleResult Error(string code, string reason) => Fail(rule, profile, ResultStatus.Error, code, reason, e, bundle.Location);
-        // Like the original report of Lean, an answer is read only if it is there and unchanged.
-        RuleResult? Unusable(string? digest, string? answer, string whose) => digest is null ? null
-            : answer is null ? Error(Codes.MissingResult, $"The original answer of the {whose} is missing.")
-            : Hashing.Sha256Hex(answer) != digest ? Error(Codes.EvidenceTampered, $"The original answer of the {whose} was changed after the check.") : null;
+    /// <summary>Where the evidence says that the proof comes from. Each of them has checks of its own.</summary>
+    private enum ClaimedOrigin { Fresh, Listed, Carried, Stored }
 
-        if (e.Schema != JobEvidence.SchemaId)
+    /// <summary>Null means that the fields contradict each other. That is refused where the claim is judged, so the earlier checks keep their say.</summary>
+    private static ClaimedOrigin? OriginOf(JobEvidence e) => (e.ProvenIn, e.CarriedSha256) switch
+    {
+        (null, null) => ClaimedOrigin.Fresh,
+        ("selvage.proofs.json", null) => ClaimedOrigin.Listed,
+        ("selvage.proofs.json", not null) => ClaimedOrigin.Carried,
+        (JobEvidence.LocalStore, null) => ClaimedOrigin.Stored,
+        _ => null,
+    };
+
+    /// <summary>One required rule with its evidence, and what it is compared with.</summary>
+    private sealed record Case(Catalog Catalog, CatalogRule Rule, string Profile, CatalogProfile? CatalogProfile, ReleaseExpectations Expectations, EvidenceBundle Bundle)
+    {
+        public JobEvidence Evidence => Bundle.Evidence;
+
+        public RuleResult Result(ResultStatus status, string code, string reason) => ResultOf(Rule, Profile, status, code, reason, Evidence, Bundle.Location);
+
+        public RuleResult Error(string code, string reason) => Result(ResultStatus.Error, code, reason);
+    }
+
+    /// <summary>The order of the checks. The first one that refuses decides the code and the message.</summary>
+    private static RuleResult EvaluateRule(Case c, Func<string, VerifierFacts?> decodeRaw)
+    {
+        if ((Record(c) ?? Statement(c) ?? WithoutVerifier(c) ?? Subject(c) ?? References(c) ?? Toolchain(c) ?? Observed(c) ?? Kept(c)) is { } refused)
         {
-            return Error(Codes.ReportInvalid, $"Unknown evidence schema '{e.Schema}'.");
+            return refused;
         }
 
-        if (e.CatalogVersion != catalog.CatalogVersion || e.ContractVersion != rule.ContractVersion)
+        var (facts, unread) = Report(c, decodeRaw);
+        if (unread is not null)
         {
-            return Error(Codes.EvidenceTampered, "The evidence was produced against a different catalog state or contract version and is stale.");
+            return unread;
+        }
+
+        if (c.Evidence.Failure is not null)
+        {
+            return c.Error(Codes.EvidenceTampered, "The evidence names a failure and a successful check at the same time.");
+        }
+
+        // The expected proof file comes from the contract and the delivered bytes, never from the evidence.
+        if (!c.Expectations.ExpectedProofs.TryGetValue(c.Rule.Id, out var expected))
+        {
+            return c.Error(Codes.StatementMismatch, "Selvage generates no proof for this rule and the delivered method; the evidence cannot belong to it.");
+        }
+
+        return KeptFile(c, expected) ?? ProofFile(c, facts, expected) ?? Origin(c) ?? Axioms(c, facts) ?? SecondKernel(c, expected)
+            ?? Definitions(c, expected) ?? Domain(c, facts) ?? Level(c) ?? Approval(c) ?? Proven(c, facts, expected);
+    }
+
+    /// <summary>Whether the evidence can be read as what it says it is: its schema, the state of the catalog and a failure that names a verdict of its own.</summary>
+    private static RuleResult? Record(Case c)
+    {
+        var e = c.Evidence;
+        if (e.Schema != JobEvidence.SchemaId)
+        {
+            return c.Error(Codes.ReportInvalid, $"Unknown evidence schema '{e.Schema}'.");
+        }
+
+        if (e.CatalogVersion != c.Catalog.CatalogVersion || e.ContractVersion != c.Rule.ContractVersion)
+        {
+            return c.Error(Codes.EvidenceTampered, "The evidence was produced against a different catalog state or contract version and is stale.");
         }
 
         // A failure names one of the three states without a verdict. Anything else, above all "proven", is no failure.
         if (e.Failure is { } stated && (!ReleaseDecisions.IsWithoutVerdict(stated.Status)
             || string.IsNullOrWhiteSpace(stated.Code) || string.IsNullOrWhiteSpace(stated.Message)))
         {
-            return Error(Codes.ReportInvalid, "The failure record of the evidence is incomplete or contradictory.");
+            return c.Error(Codes.ReportInvalid, "The failure record of the evidence is incomplete or contradictory.");
         }
 
-        // 1. Statement: the evidence must concern the statement approved in the catalog.
-        if (e.StatementKind != rule.Statement.Kind)
+        return null;
+    }
+
+    /// <summary>The evidence must concern the statement approved in the catalog.</summary>
+    private static RuleResult? Statement(Case c)
+    {
+        var e = c.Evidence;
+        if (e.StatementKind != c.Rule.Statement.Kind)
         {
-            return Error(Codes.StatementMismatch, "The kind of the required statement differs from the catalog.");
+            return c.Error(Codes.StatementMismatch, "The kind of the required statement differs from the catalog.");
         }
 
-        if (rule.Statement.Kind == "contract")
+        if (c.Rule.Statement.Kind == "contract")
         {
-            if (!expectations.ContractDigests.TryGetValue(rule.Id, out var current))
+            if (!c.Expectations.ContractDigests.TryGetValue(c.Rule.Id, out var current))
             {
-                return Error(Codes.ContractMissing, "The contract project does not contain this rule. Deleting a rule is an error of its own.");
+                return c.Error(Codes.ContractMissing, "The contract project does not contain this rule. Deleting a rule is an error of its own.");
             }
 
-            if (current != rule.Statement.ContractSha256)
+            if (current != c.Rule.Statement.ContractSha256)
             {
-                return Error(Codes.ContractMismatch, "The contract in the contract project differs from the approved version in the catalog. Every change to the statement needs a new business approval.");
+                return c.Error(Codes.ContractMismatch, "The contract in the contract project differs from the approved version in the catalog. Every change to the statement needs a new business approval.");
             }
 
-            if (e.ContractSha256 != rule.Statement.ContractSha256)
+            if (e.ContractSha256 != c.Rule.Statement.ContractSha256)
             {
-                return Error(Codes.StatementMismatch, "The evidence was produced for a different version of the contract.");
+                return c.Error(Codes.StatementMismatch, "The evidence was produced for a different version of the contract.");
             }
         }
-        else if (e.StatementDefinition != rule.Statement.Definition)
+        else if (e.StatementDefinition != c.Rule.Statement.Definition)
         {
-            return Error(Codes.StatementMismatch, "The evidence concerns a different named required statement.");
+            return c.Error(Codes.StatementMismatch, "The evidence concerns a different named required statement.");
         }
 
-        if (e.ProofModule != rule.Proof.Module || e.ProofTheorem != rule.Proof.Theorem)
+        if (e.ProofModule != c.Rule.Proof.Module || e.ProofTheorem != c.Rule.Proof.Theorem)
         {
-            return Error(Codes.StatementMismatch, "The evidence uses a different proof lemma than the one assigned in the catalog.");
+            return c.Error(Codes.StatementMismatch, "The evidence uses a different proof lemma than the one assigned in the catalog.");
         }
 
-        // 2. Pipeline failures before the verifier (resolution, extraction, policy).
-        if (e.Failure is { } failure && failure.Status is ResultStatus.Error or ResultStatus.Unsupported)
+        return null;
+    }
+
+    /// <summary>Failures before the verifier (resolution, extraction, policy).</summary>
+    private static RuleResult? WithoutVerifier(Case c)
+    {
+        var e = c.Evidence;
+        if (e.Failure is { Status: ResultStatus.Error or ResultStatus.Unsupported } failure)
         {
-            return Fail(rule, profile, failure.Status, failure.Code, failure.Message, e, bundle.Location);
+            return c.Result(failure.Status, failure.Code, failure.Message);
         }
 
-        // 3. Binding to the delivered bytes.
+        return null;
+    }
+
+    /// <summary>Binding to the delivered bytes.</summary>
+    private static RuleResult? Subject(Case c)
+    {
+        var e = c.Evidence;
         if (e.Subject is not { } subject)
         {
-            return Error(Codes.SubjectMismatch, "The evidence names no identity of the checked artifact.");
+            return c.Error(Codes.SubjectMismatch, "The evidence names no identity of the checked artifact.");
         }
 
-        if (subject.Signature != rule.Target.Signature || subject.AssemblyName != rule.Target.Assembly)
+        if (subject.Signature != c.Rule.Target.Signature || subject.AssemblyName != c.Rule.Target.Assembly)
         {
-            return Error(Codes.SubjectMismatch, "The evidence concerns a different method than the one fixed in the catalog.");
+            return c.Error(Codes.SubjectMismatch, "The evidence concerns a different method than the one fixed in the catalog.");
         }
 
-        if (!expectations.DeliveredAssemblies.TryGetValue(subject.AssemblyName, out var delivered))
+        if (!c.Expectations.DeliveredAssemblies.TryGetValue(subject.AssemblyName, out var delivered))
         {
-            return Error(Codes.SubjectMismatch, $"There is no delivery digest for the assembly {subject.AssemblyName}.");
+            return c.Error(Codes.SubjectMismatch, $"There is no delivery digest for the assembly {subject.AssemblyName}.");
         }
 
-        if (expectations.NativeCode.Contains(subject.AssemblyName))
+        if (c.Expectations.NativeCode.Contains(subject.AssemblyName))
         {
-            return Error(Codes.NativeCode, "The delivered DLL contains native code (ReadyToRun or mixed mode). The runtime runs that code; the proof is about the IL.");
+            return c.Error(Codes.NativeCode, "The delivered DLL contains native code (ReadyToRun or mixed mode). The runtime runs that code; the proof is about the IL.");
         }
 
         if (!string.Equals(delivered, subject.AssemblySha256, StringComparison.Ordinal))
         {
-            return Error(Codes.SubjectMismatch, "The identity of the delivered DLL differs: the evidence holds for different bytes.");
+            return c.Error(Codes.SubjectMismatch, "The identity of the delivered DLL differs: the evidence holds for different bytes.");
         }
 
-        if (catalogProfile is not null && (subject.TargetFramework != catalogProfile.TargetFramework
-            || !string.Equals(subject.Configuration, catalogProfile.Configuration, StringComparison.OrdinalIgnoreCase)))
+        if (c.CatalogProfile is not null && (subject.TargetFramework != c.CatalogProfile.TargetFramework
+            || !string.Equals(subject.Configuration, c.CatalogProfile.Configuration, StringComparison.OrdinalIgnoreCase)))
         {
-            return Error(Codes.ProfileMismatch, $"The artifact is {subject.TargetFramework}/{subject.Configuration}, the profile requires {catalogProfile.TargetFramework}/{catalogProfile.Configuration}. Debug stands for every DLL that was compiled without Optimize, whatever the configuration is called.");
+            return c.Error(Codes.ProfileMismatch, $"The artifact is {subject.TargetFramework}/{subject.Configuration}, the profile requires {c.CatalogProfile.TargetFramework}/{c.CatalogProfile.Configuration}. Debug stands for every DLL that was compiled without Optimize, whatever the configuration is called.");
         }
 
-        foreach (var reference in expectations.References)
+        return null;
+    }
+
+    /// <summary>Binding to the DLLs beside it. The subject is there, or nothing gets here.</summary>
+    private static RuleResult? References(Case c)
+    {
+        var e = c.Evidence;
+        foreach (var reference in c.Expectations.References)
         {
-            if (!subject.References.TryGetValue(reference.Key, out var bound))
+            if (!e.Subject!.References.TryGetValue(reference.Key, out var bound))
             {
-                return Error(Codes.SubjectMismatch, $"The digest of the bound reference {reference.Key} is missing from the evidence.");
+                return c.Error(Codes.SubjectMismatch, $"The digest of the bound reference {reference.Key} is missing from the evidence.");
             }
 
             if (bound != reference.Value)
             {
-                return Error(Codes.SubjectMismatch, $"The bound reference {reference.Key} was swapped.");
+                return c.Error(Codes.SubjectMismatch, $"The bound reference {reference.Key} was swapped.");
             }
         }
 
-        // 4. Toolchain state.
+        return null;
+    }
+
+    /// <summary>The state of the tools, and that Selvage wrote the proof itself.</summary>
+    private static RuleResult? Toolchain(Case c)
+    {
+        var e = c.Evidence;
         if (e.Tool is not { } tool)
         {
-            return Error(Codes.ToolchainMismatch, "The evidence names no toolchain state.");
+            return c.Error(Codes.ToolchainMismatch, "The evidence names no toolchain state.");
         }
 
-        if (tool.LeanToolchain != expectations.Lock.LeanToolchain)
+        if (tool.LeanToolchain != c.Expectations.Lock.LeanToolchain)
         {
-            return Error(Codes.ToolchainMismatch, "The evidence was produced with a toolchain state other than the pinned one.");
+            return c.Error(Codes.ToolchainMismatch, "The evidence was produced with a toolchain state other than the pinned one.");
         }
 
-        if (!expectations.Lock.VerifierSdk.Accepts(tool.SdkVersion))
+        if (!c.Expectations.Lock.VerifierSdk.Accepts(tool.SdkVersion))
         {
-            return Error(Codes.ToolchainMismatch, $"The evidence was produced with .NET SDK {tool.SdkVersion ?? "(not recorded)"}; the toolchain lock pins {expectations.Lock.VerifierSdk.Version} (rollForward {expectations.Lock.VerifierSdk.RollForward}).");
+            return c.Error(Codes.ToolchainMismatch, $"The evidence was produced with .NET SDK {tool.SdkVersion ?? "(not recorded)"}; the toolchain lock pins {c.Expectations.Lock.VerifierSdk.Version} (rollForward {c.Expectations.Lock.VerifierSdk.RollForward}).");
         }
 
-        if (expectations.ProofTreeSha256 is { } tree && (e.Verifier is not null || bundle.RawReportText is not null) && tree != e.ProofTreeSha256)
+        if (c.Expectations.ProofTreeSha256 is { } tree && (e.Verifier is not null || c.Bundle.RawReportText is not null) && tree != e.ProofTreeSha256)
         {
-            return Error(Codes.EvidenceTampered, "The proof tree of the evidence does not match the state to be released.");
+            return c.Error(Codes.EvidenceTampered, "The proof tree of the evidence does not match the state to be released.");
         }
 
         // Application-specific proof files are not an admissible way to obtain evidence.
         if (e.ApplicationProofFiles is > 0)
         {
-            return Error(Codes.ProofPolicy, $"The proof directory contains {e.ApplicationProofFiles} application-specific Lean files. Selvage generates every proof itself; handwritten proofs are not allowed.");
+            return c.Error(Codes.ProofPolicy, $"The proof directory contains {e.ApplicationProofFiles} application-specific Lean files. Selvage generates every proof itself; handwritten proofs are not allowed.");
         }
 
-        // 5. Observations on the DLL: a confirmed deviation refutes the rule.
+        return null;
+    }
+
+    /// <summary>Observations on the DLL: a confirmed deviation refutes the rule.</summary>
+    private static RuleResult? Observed(Case c)
+    {
+        var e = c.Evidence;
         if (e.Observations?.ExampleConflict is { } conflict)
         {
-            return Error(Codes.WitnessMissing, "Business case and contract contradict each other: " + conflict);
+            return c.Error(Codes.WitnessMissing, "Business case and contract contradict each other: " + conflict);
         }
 
         if (e.Observations?.Counterexample is { } counterexample)
         {
             if (counterexample is { Source: "call-precondition", FailedPrecondition: { } failed })
             {
-                return Fail(rule, profile, ResultStatus.Refuted, Codes.CallRefuted,
-                    $"Input ({string.Join(", ", counterexample.Args)}) violates the precondition of {failed}.", e, bundle.Location) with
+                return c.Result(ResultStatus.Refuted, Codes.CallRefuted,
+                    $"Input ({string.Join(", ", counterexample.Args)}) violates the precondition of {failed}.") with
                 { Counterexample = counterexample };
             }
 
             var code = counterexample.Source == "catalog-example" ? Codes.ExampleViolated : Codes.Refuted;
             var expected = counterexample.Expected is not { } wanted ? counterexample.Violated is null ? "the postcondition" : "what " + counterexample.Violated.Text + " says"
                 : wanted.StartsWith(Counterexample.Throw, StringComparison.Ordinal) ? Counterexample.Wanted(wanted) : "value " + wanted;
-            return Fail(rule, profile, ResultStatus.Refuted, code,
-                $"Input ({string.Join(", ", counterexample.Args)}): expected {expected}, {Counterexample.Subject(expectations.OptimisedForms.Contains(rule.Target.Assembly))} {Counterexample.Does(counterexample.Actual)}.", e, bundle.Location) with
+            return c.Result(ResultStatus.Refuted, code,
+                $"Input ({string.Join(", ", counterexample.Args)}): expected {expected}, {Counterexample.Subject(c.Expectations.OptimisedForms.Contains(c.Rule.Target.Assembly))} {Counterexample.Does(counterexample.Actual)}.") with
             { Counterexample = counterexample };
         }
 
-        // A kept rule has no report. The line must match the independently regenerated proof below.
-        // With a carried one there is a report, about the file that ties the bytes to the kept part.
-        var carried = e.CarriedSha256 is not null;
-        var listed = !carried && e.ProvenIn == "selvage.proofs.json";
-        var stored = e.ProvenIn == JobEvidence.LocalStore;
-        if (stored && (!expectations.LocalProofs || e.SecondKernel is not null || tool.SelvageVersion != expectations.SelvageVersion))
+        return null;
+    }
+
+    /// <summary>What a proof that Lean did not check in this run may claim at all.</summary>
+    private static RuleResult? Kept(Case c)
+    {
+        var e = c.Evidence;
+        // This one asks for the name alone, so that a proof of the store that also claims to be carried over is refused here as well.
+        if (e.ProvenIn == JobEvidence.LocalStore && (!c.Expectations.LocalProofs || e.SecondKernel is not null || e.Tool!.SelvageVersion != c.Expectations.SelvageVersion))
         {
-            return Error(Codes.EvidenceTampered, "A proof of the local proof store does not count here. Only a build without Optimize may use one, for the same version of Selvage and without a second kernel.");
+            return c.Error(Codes.EvidenceTampered, "A proof of the local proof store does not count here. Only a build without Optimize may use one, for the same version of Selvage and without a second kernel.");
         }
 
-        VerifierFacts? decoded = null;
-        if (listed)
+        if (OriginOf(e) is ClaimedOrigin.Listed
+            && (e.FreshProof != false || e.ProvenFor is not null || e.RawReport is not null || e.RawReportSha256 is not null
+                || c.Bundle.RawReportText is not null || e.Verifier is not null || e.SecondKernel is not null || e.Definitions is not null || e.ProofTreeSha256 is not null))
         {
-            if (e.FreshProof != false || e.ProvenFor is not null || e.RawReport is not null || e.RawReportSha256 is not null
-                || bundle.RawReportText is not null || e.Verifier is not null || e.SecondKernel is not null || e.Definitions is not null || e.ProofTreeSha256 is not null)
-            {
-                return Error(Codes.EvidenceTampered, "A kept proof cannot claim a verifier report, a proof directory or a previous DLL.");
-            }
+            return c.Error(Codes.EvidenceTampered, "A kept proof cannot claim a verifier report, a proof directory or a previous DLL.");
         }
-        else
+
+        return null;
+    }
+
+    /// <summary>The original report: present, unchanged, decodable and consistent with the normalized fields. A proof kept by the file has none, and then both are null.</summary>
+    private static (VerifierFacts? Facts, RuleResult? Refused) Report(Case c, Func<string, VerifierFacts?> decodeRaw)
+    {
+        var e = c.Evidence;
+        if (OriginOf(e) is ClaimedOrigin.Listed)
         {
-            // 6. Original report: present, unchanged, decodable and consistent with the normalized fields.
-            if (e.Verifier is not { } normalized || bundle.RawReportText is null || e.RawReportSha256 is null)
-            {
-                return e.Failure is { } open
-                    ? AtClause(Fail(rule, profile, open.Status, open.Code, open.Message + Undecided(e), e, bundle.Location), e) with
-                    {
-                        // With a proof file its time was used up, without one the method is not covered. A rule that names a statement has no proof file either, and nothing about the method helps there.
-                        Cause = open.Status != ResultStatus.Unknown || open.Code == Codes.ClassRuleOpen ? null : e.HullSha256 is not null ? OpenCause.Budget : e.StatementKind == "contract" ? OpenCause.Uncovered : null,
-                    }
-                    : Error(Codes.MissingResult, "The verifier's original report is missing.");
-            }
+            return (null, null);
+        }
 
-            if (Hashing.Sha256Hex(bundle.RawReportText) != e.RawReportSha256)
-            {
-                return Error(Codes.EvidenceTampered, "The original report was changed after the check.");
-            }
-
-            try
-            {
-                decoded = decodeRaw(bundle.RawReportText);
-            }
-            catch (Exception ex) when (ex is FormatException or System.Text.Json.JsonException or InvalidOperationException or KeyNotFoundException)
-            {
-                return Error(Codes.ReportInvalid, "Invalid report format: " + ex.Message);
-            }
-
-            if (decoded is null)
-            {
-                return Error(Codes.ReportInvalid, "Invalid report format from the verifier.");
-            }
-
-            if (decoded.Verified != normalized.Verified || decoded.Theorem != normalized.Theorem
-                || !decoded.Axioms.SequenceEqual(normalized.Axioms) || decoded.ProofSha256 != normalized.ProofSha256 || decoded.Satisfiable != normalized.Satisfiable || decoded.Independent != normalized.Independent)
-            {
-                return Error(Codes.EvidenceTampered, "Normalized fields and original report do not match.");
-            }
-
-            if (!decoded.Verified)
-            {
-                return decoded.FailureKind switch
+        if (e.Verifier is not { } normalized || c.Bundle.RawReportText is null || e.RawReportSha256 is null)
+        {
+            return (null, e.Failure is { } open
+                ? AtClause(c.Result(open.Status, open.Code, open.Message + Undecided(e)), e) with
                 {
-                    "unsolved-goal" or "elaboration-error" when e.Failure is { Code: Codes.CallOpen } call => Open(Codes.CallOpen, call.Message, null),
-                    "unsolved-goal" or "elaboration-error" => Open(Codes.ProofOpen, StillOpen(e), e.Open is { } open && (open.Return || open.Clauses.Count > 0) ? Shown(!open.Return, open.Loops && open.OpenLoops?.FirstOrDefault()?.Part != LoopPart.Before) : null),
-                    "resource-limit" => Open(Codes.ProofResourceLimit, "The proof became too large for the prover. A larger time budget does not help; fewer branches in the method or simpler clauses do.", OpenCause.Size),
-                    "memory-limit" => Open(Codes.ProofResourceLimit, "The proof needs more memory than the prover may use. A larger time budget does not help; fewer branches in the method or simpler clauses do.", OpenCause.Size),
-                    _ => Error(Codes.ToolFailure, $"Verifier reports {decoded.FailureKind ?? "an error"} in stage {decoded.Stage}: " + FirstLine(decoded.FailureMessage)),
-                };
-
-                RuleResult Open(string code, string reason, OpenCause? cause) => AtClause(Fail(rule, profile, ResultStatus.Unknown, code, reason, e, bundle.Location), e) with { Cause = cause };
-            }
+                    // With a proof file its time was used up, without one the method is not covered. A rule that names a statement has no proof file either, and nothing about the method helps there.
+                    Cause = open.Status != ResultStatus.Unknown || open.Code == Codes.ClassRuleOpen ? null : e.HullSha256 is not null ? OpenCause.Budget : e.StatementKind == "contract" ? OpenCause.Uncovered : null,
+                }
+                : c.Error(Codes.MissingResult, "The verifier's original report is missing."));
         }
 
-        if (e.Failure is not null)
+        if (Hashing.Sha256Hex(c.Bundle.RawReportText) != e.RawReportSha256)
         {
-            return Error(Codes.EvidenceTampered, "The evidence names a failure and a successful check at the same time.");
+            return (null, c.Error(Codes.EvidenceTampered, "The original report was changed after the check."));
         }
 
-        // The expected proof file comes from the contract and the delivered bytes, never from the evidence.
-        if (!expectations.ExpectedProofs.TryGetValue(rule.Id, out var expectedProof))
+        VerifierFacts? decoded;
+        try
         {
-            return Error(Codes.StatementMismatch, "Selvage generates no proof for this rule and the delivered method; the evidence cannot belong to it.");
+            decoded = decodeRaw(c.Bundle.RawReportText);
         }
-
-        if (listed && (!expectedProof.Listed || tool.SelvageVersion != expectations.SelvageVersion))
+        catch (Exception ex) when (ex is FormatException or System.Text.Json.JsonException or InvalidOperationException or KeyNotFoundException)
         {
-            return Error(Codes.StatementMismatch, "The regenerated proof does not match selvage.proofs.json.");
+            return (null, c.Error(Codes.ReportInvalid, "Invalid report format: " + ex.Message));
         }
 
-        if (carried && (e.FreshProof != false || e.ProvenIn != "selvage.proofs.json" || e.SecondKernel is not null || e.Definitions is not null))
+        if (decoded is null)
         {
-            return Error(Codes.EvidenceTampered, "A proof carried over to other tokens names the file that keeps it and claims neither to be fresh nor a second kernel.");
+            return (null, c.Error(Codes.ReportInvalid, "Invalid report format from the verifier."));
         }
 
-        if (carried && (expectedProof.Carried is not { Listed: true } || tool.SelvageVersion != expectations.SelvageVersion || e.PortableSha256 != expectedProof.PortableSha256))
+        if (decoded.Verified != normalized.Verified || decoded.Theorem != normalized.Theorem
+            || !decoded.Axioms.SequenceEqual(normalized.Axioms) || decoded.ProofSha256 != normalized.ProofSha256 || decoded.Satisfiable != normalized.Satisfiable || decoded.Independent != normalized.Independent)
         {
-            return Error(Codes.StatementMismatch, "The regenerated proof about the program without tokens does not match selvage.proofs.json.");
+            return (null, c.Error(Codes.EvidenceTampered, "Normalized fields and original report do not match."));
         }
 
+        return decoded.Verified ? (decoded, null) : (null, NotVerified(c, decoded));
+    }
+
+    /// <summary>Lean did not accept the proof. That leaves the rule open, unless the tool failed.</summary>
+    private static RuleResult NotVerified(Case c, VerifierFacts decoded)
+    {
+        var e = c.Evidence;
+        return decoded.FailureKind switch
+        {
+            "unsolved-goal" or "elaboration-error" when e.Failure is { Code: Codes.CallOpen } call => Open(Codes.CallOpen, call.Message, null),
+            "unsolved-goal" or "elaboration-error" => Open(Codes.ProofOpen, StillOpen(e), e.Open is { } open && (open.Return || open.Clauses.Count > 0) ? Shown(!open.Return, open.Loops && open.OpenLoops?.FirstOrDefault()?.Part != LoopPart.Before) : null),
+            "resource-limit" => Open(Codes.ProofResourceLimit, "The proof became too large for the prover. A larger time budget does not help; fewer branches in the method or simpler clauses do.", OpenCause.Size),
+            "memory-limit" => Open(Codes.ProofResourceLimit, "The proof needs more memory than the prover may use. A larger time budget does not help; fewer branches in the method or simpler clauses do.", OpenCause.Size),
+            _ => c.Error(Codes.ToolFailure, $"Verifier reports {decoded.FailureKind ?? "an error"} in stage {decoded.Stage}: " + FirstLine(decoded.FailureMessage)),
+        };
+
+        RuleResult Open(string code, string reason, OpenCause? cause) => AtClause(c.Result(ResultStatus.Unknown, code, reason), e) with { Cause = cause };
+    }
+
+    /// <summary>The file selvage.proofs.json has the proof that this version generates anew, or the part of it that holds for all tokens.</summary>
+    private static RuleResult? KeptFile(Case c, ExpectedProof expected)
+    {
+        var e = c.Evidence;
+        if (OriginOf(e) is ClaimedOrigin.Listed && (!expected.Listed || e.Tool!.SelvageVersion != c.Expectations.SelvageVersion))
+        {
+            return c.Error(Codes.StatementMismatch, "The regenerated proof does not match selvage.proofs.json.");
+        }
+
+        if (e.CarriedSha256 is null)
+        {
+            return null;
+        }
+
+        if (OriginOf(e) is not ClaimedOrigin.Carried || e.FreshProof != false || e.SecondKernel is not null || e.Definitions is not null)
+        {
+            return c.Error(Codes.EvidenceTampered, "A proof carried over to other tokens names the file that keeps it and claims neither to be fresh nor a second kernel.");
+        }
+
+        if (expected.Carried is not { Listed: true } carried || e.Tool!.SelvageVersion != c.Expectations.SelvageVersion || e.PortableSha256 != expected.PortableSha256)
+        {
+            return c.Error(Codes.StatementMismatch, "The regenerated proof about the program without tokens does not match selvage.proofs.json.");
+        }
+
+        if (e.CarriedSha256 != carried.HullSha256)
+        {
+            return c.Error(Codes.StatementMismatch, "The file that carries the kept proof over is not the one that this Selvage version generates for the current contract and the delivered method.");
+        }
+
+        return null;
+    }
+
+    /// <summary>The required theorem and statement in the required proof file, both in what the evidence says and in what Lean read.</summary>
+    private static RuleResult? ProofFile(Case c, VerifierFacts? facts, ExpectedProof expected)
+    {
+        var e = c.Evidence;
         // The file Lean read: the whole proof, or what carries a kept one over.
-        var read = carried ? expectedProof.Carried! : expectedProof;
-        if (carried && e.CarriedSha256 != read.HullSha256)
+        var read = OriginOf(e) is ClaimedOrigin.Carried ? expected.Carried! : expected;
+        if (facts is not null && facts.Theorem != read.Theorem)
         {
-            return Error(Codes.StatementMismatch, "The file that carries the kept proof over is not the one that this Selvage version generates for the current contract and the delivered method.");
+            return c.Error(Codes.StatementMismatch, $"The theorem checked is {facts.Theorem}, required is {read.Theorem}.");
         }
 
-        if (decoded is not null && decoded.Theorem != read.Theorem)
+        if (e.HullTheorem != expected.Theorem)
         {
-            return Error(Codes.StatementMismatch, $"The theorem checked is {decoded.Theorem}, required is {read.Theorem}.");
+            return c.Error(Codes.StatementMismatch, $"The evidence names the theorem {e.HullTheorem ?? "(not recorded)"}, required is {expected.Theorem}.");
         }
 
-        if (e.HullTheorem != expectedProof.Theorem)
+        if (facts is not null && string.Join(' ', (facts.Statement ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)) != read.Statement)
         {
-            return Error(Codes.StatementMismatch, $"The evidence names the theorem {e.HullTheorem ?? "(not recorded)"}, required is {expectedProof.Theorem}.");
+            return c.Error(Codes.StatementMismatch, $"The statement checked is not the required one: {read.Statement}.");
         }
 
-        if (decoded is not null && string.Join(' ', (decoded.Statement ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)) != read.Statement)
+        if (facts is not null && facts.Independent != expected.Independent)
         {
-            return Error(Codes.StatementMismatch, $"The statement checked is not the required one: {read.Statement}.");
+            return c.Error(Codes.StatementMismatch, "The report of the verifier does not agree with the required proof file on whether the rule holds although other threads write.");
         }
 
-        if (decoded is not null && decoded.Independent != expectedProof.Independent)
+        if (e.HullSha256 != expected.HullSha256)
         {
-            return Error(Codes.StatementMismatch, "The report of the verifier does not agree with the required proof file on whether the rule holds although other threads write.");
-        }
-
-        if (e.HullSha256 != expectedProof.HullSha256)
-        {
-            return Error(Codes.StatementMismatch, "The proof file checked is not the one that this Selvage version generates for the current contract and the delivered method.");
+            return c.Error(Codes.StatementMismatch, "The proof file checked is not the one that this Selvage version generates for the current contract and the delivered method.");
         }
 
         // What the evidence says about the file is one thing, which file Lean read another: that digest comes from its report.
-        if (decoded is not null && decoded.ProofSha256 != read.ProofSha256)
+        if (facts is not null && facts.ProofSha256 != read.ProofSha256)
         {
-            return Error(Codes.StatementMismatch, "The report of the verifier is about another proof file than the one for the current contract and the delivered method.");
+            return c.Error(Codes.StatementMismatch, "The report of the verifier is about another proof file than the one for the current contract and the delivered method.");
         }
 
-        if (expectedProof.References.FirstOrDefault(r => !subject.References.TryGetValue(r.Key, out var recorded) || recorded != r.Value) is { Key: { } swapped })
+        if (expected.References.FirstOrDefault(r => !e.Subject!.References.TryGetValue(r.Key, out var recorded) || recorded != r.Value) is { Key: { } swapped })
         {
-            return Error(Codes.SubjectMismatch, $"The rule speaks about an enum of {swapped}; the evidence holds for other bytes of this file than the ones delivered.");
+            return c.Error(Codes.SubjectMismatch, $"The rule speaks about an enum of {swapped}; the evidence holds for other bytes of this file than the ones delivered.");
         }
 
-        if (e.ProofSource != "SelvageGenerated" || string.IsNullOrEmpty(e.Strategy) || e.ApplicationProofFiles is null || e.FreshProof is not { } fresh || !ReleaseDecisions.IsOriginStated(fresh, e.ProvenIn is not null)
-            || fresh == (listed || carried || stored) || stored != (e.ProvenFor is not null) || string.IsNullOrEmpty(e.Run)
-            || e.StrategySha256 != Hashing.Sha256Hex(e.Strategy + "\n" + tool.SelvageVersion))
+        return null;
+    }
+
+    /// <summary>Who wrote the proof, in which run, and where it comes from. Evidence whose fields contradict each other is refused here at the latest.</summary>
+    private static RuleResult? Origin(Case c)
+    {
+        var e = c.Evidence;
+        if (e.ProofSource != "SelvageGenerated" || string.IsNullOrEmpty(e.Strategy) || e.ApplicationProofFiles is null || e.FreshProof is not { } fresh
+            || OriginOf(e) is not { } origin || !ReleaseDecisions.IsOriginStated(fresh, origin != ClaimedOrigin.Fresh) || (origin == ClaimedOrigin.Stored) != (e.ProvenFor is not null)
+            || string.IsNullOrEmpty(e.Run)
+            || e.StrategySha256 != Hashing.Sha256Hex(e.Strategy + "\n" + e.Tool!.SelvageVersion))
         {
-            return Error(Codes.EvidenceTampered, "The evidence does not state completely how the proof was produced (source, strategy, application proof files, run).");
+            return c.Error(Codes.EvidenceTampered, "The evidence does not state completely how the proof was produced (source, strategy, application proof files, run).");
         }
 
-        var forbidden = (decoded?.Axioms ?? []).Where(a => !expectations.Lock.AllowedAxioms.Contains(a, StringComparer.Ordinal)).ToList();
+        return null;
+    }
+
+    /// <summary>Only the axioms of the toolchain lock.</summary>
+    private static RuleResult? Axioms(Case c, VerifierFacts? facts)
+    {
+        var forbidden = (facts?.Axioms ?? []).Where(a => !c.Expectations.Lock.AllowedAxioms.Contains(a, StringComparer.Ordinal)).ToList();
         if (forbidden.Count > 0)
         {
-            return Error(Codes.AxiomNotAllowed, "Axioms not allowed: " + string.Join(", ", forbidden));
+            return c.Error(Codes.AxiomNotAllowed, "Axioms not allowed: " + string.Join(", ", forbidden));
         }
 
-        // An answer of the second kernel counts whenever there is one, also where nobody demanded it.
-        if (e.SecondKernel is null && expectations.SecondKernel)
+        return null;
+    }
+
+    /// <summary>An answer of the second kernel counts whenever there is one, also where nobody demanded it.</summary>
+    private static RuleResult? SecondKernel(Case c, ExpectedProof expected)
+    {
+        var e = c.Evidence;
+        if (e.SecondKernel is null && c.Expectations.SecondKernel)
         {
-            return Error(Codes.SecondKernel, "The proof was not checked by the second kernel, and this decision requires it.");
+            return c.Error(Codes.SecondKernel, "The proof was not checked by the second kernel, and this decision requires it.");
         }
 
-        if (Unusable(e.SecondKernel?.AnswerSha256, bundle.KernelAnswer, "second kernel") is { } lost)
+        if (Unusable(c, e.SecondKernel?.AnswerSha256, c.Bundle.KernelAnswer, "second kernel") is { } lost)
         {
             return lost;
         }
 
         // It may have been asked about all proofs of the run at once. Then the answer names the theorems of other rules as well, but none that this decision does not know.
-        if (e.SecondKernel?.Problem(bundle.KernelAnswer!, expectedProof.Theorem, expectedProof.ProofSha256, expectations.Lock.AllowedAxioms, expectedProof.Throws, expectedProof.Calls, expectedProof.Independent,
-                [.. expectations.ExpectedProofs.Values.Select(p => p.Theorem)]) is { } refusal)
+        if (e.SecondKernel?.Problem(c.Bundle.KernelAnswer!, expected, c.Expectations.Lock.AllowedAxioms, [.. c.Expectations.ExpectedProofs.Values.Select(p => p.Theorem)]) is { } refusal)
         {
-            return Error(Codes.SecondKernel, $"Lean accepted the proof, the second kernel ({e.SecondKernel.Name} {e.SecondKernel.Version}) did not: {refusal}");
+            return c.Error(Codes.SecondKernel, $"Lean accepted the proof, the second kernel ({e.SecondKernel.Name} {e.SecondKernel.Version}) did not: {refusal}");
         }
 
-        // A correct proof of a statement that means something else in the library it was compiled with.
-        if (e.Definitions is null && expectations.Definitions)
+        return null;
+    }
+
+    /// <summary>A correct proof of a statement that means something else in the library it was compiled with.</summary>
+    private static RuleResult? Definitions(Case c, ExpectedProof expected)
+    {
+        var e = c.Evidence;
+        if (e.Definitions is null && c.Expectations.Definitions)
         {
-            return Error(Codes.DefinitionsDiffer, "The definitions behind the proven statement were not compared with those of this version of Selvage, and this decision requires it.");
+            return c.Error(Codes.DefinitionsDiffer, "The definitions behind the proven statement were not compared with those of this version of Selvage, and this decision requires it.");
         }
 
-        if (Unusable(e.Definitions?.AnswerSha256, bundle.DefinitionsAnswer, "comparison of the definitions") is { } gone)
+        if (Unusable(c, e.Definitions?.AnswerSha256, c.Bundle.DefinitionsAnswer, "comparison of the definitions") is { } gone)
         {
             return gone;
         }
 
-        if (e.Definitions?.Problem(bundle.DefinitionsAnswer!, expectedProof.Theorem, expectedProof.Independent) is { } difference)
+        if (e.Definitions?.Problem(c.Bundle.DefinitionsAnswer!, expected) is { } difference)
         {
-            return Error(Codes.DefinitionsDiffer, difference);
+            return c.Error(Codes.DefinitionsDiffer, difference);
         }
 
-        // 7. Vacuous contracts: at least one admissible business case must be confirmed on the DLL.
-        var automated = rule.Proof.Kind == ProofKind.Automated;
-        if (!ReleaseDecisions.IsInhabited(automated, rule.Examples.Count, e.Observations?.InDomain ?? 0, e.Observations?.ExamplesConfirmed ?? 0))
+        return null;
+    }
+
+    /// <summary>Like the original report of Lean, an answer is read only if it is there and unchanged.</summary>
+    private static RuleResult? Unusable(Case c, string? digest, string? answer, string whose) => digest is null ? null
+        : answer is null ? c.Error(Codes.MissingResult, $"The original answer of the {whose} is missing.")
+        : Hashing.Sha256Hex(answer) != digest ? c.Error(Codes.EvidenceTampered, $"The original answer of the {whose} was changed after the check.") : null;
+
+    /// <summary>Vacuous contracts: at least one admissible business case must be confirmed on the DLL.</summary>
+    private static RuleResult? Domain(Case c, VerifierFacts? facts)
+    {
+        var e = c.Evidence;
+        var automated = c.Rule.Proof.Kind == ProofKind.Automated;
+        if (!ReleaseDecisions.IsInhabited(automated, c.Rule.Examples.Count, e.Observations?.InDomain ?? 0, e.Observations?.ExamplesConfirmed ?? 0))
         {
-            return Error(Codes.EmptyDomain, automated && rule.Examples.Count == 0
+            return c.Error(Codes.EmptyDomain, automated && c.Rule.Examples.Count == 0
                 ? "None of the checked inputs satisfies the precondition. If the Spec.Requires conditions contradict each other, the rule would be vacuously true."
                 : "No admissible input was confirmed. An unsatisfiable precondition does not pass acceptance.");
         }
 
-        if (decoded is { Satisfiable: false })
+        if (facts is { Satisfiable: false })
         {
-            return Error(Codes.EmptyDomain, "It is not proven that any input satisfies the precondition. If the Spec.Requires conditions contradict each other, the rule would be vacuously true.");
+            return c.Error(Codes.EmptyDomain, "It is not proven that any input satisfies the precondition. If the Spec.Requires conditions contradict each other, the rule would be vacuously true.");
         }
 
-        // 8. Level. A contract theorem about the extracted entry point is Cil; named statements carry the
-        //    level protected in the catalog, because their definition includes the refinement theorem.
-        var level = rule.Statement.Kind == "contract" ? EvidenceLevel.Cil : rule.Level;
-        if (!ReleaseDecisions.Reaches(level, rule.Level))
+        return null;
+    }
+
+    /// <summary>A contract theorem about the extracted entry point is Cil; named statements carry the level protected in the catalog, because their definition includes the refinement theorem.</summary>
+    private static EvidenceLevel LevelOf(CatalogRule rule) => rule.Statement.Kind == "contract" ? EvidenceLevel.Cil : rule.Level;
+
+    /// <summary>The level that the catalog requires.</summary>
+    private static RuleResult? Level(Case c)
+    {
+        var level = LevelOf(c.Rule);
+        if (!ReleaseDecisions.Reaches(level, c.Rule.Level))
         {
-            return Error(Codes.LevelInsufficient, $"The proven level is {level}, the required level is {rule.Level}.");
+            return c.Error(Codes.LevelInsufficient, $"The proven level is {level}, the required level is {c.Rule.Level}.");
         }
 
-        // 9. Only a rule that holds is worth a look: a refuted or open one has to change before anybody approves it.
-        if (expectations.ApprovedSignatures is { } approved && !approved.Contains(rule.Target.Signature))
+        return null;
+    }
+
+    /// <summary>Only a rule that holds is worth a look: a refuted or open one has to change before anybody approves it.</summary>
+    private static RuleResult? Approval(Case c)
+    {
+        if (c.Expectations.ApprovedSignatures is { } approved && !approved.Contains(c.Rule.Target.Signature))
         {
-            return Error(Codes.NotApproved, "The proof is accepted, but this contract is not in the approved set, and this decision requires that. Read it and record it with 'selvage approve'.");
+            return c.Error(Codes.NotApproved, "The proof is accepted, but this contract is not in the approved set, and this decision requires that. Read it and record it with 'selvage approve'.");
         }
 
-        return new RuleResult
+        return null;
+    }
+
+    /// <summary>Every check passed: the theorem, and what was checked beside it.</summary>
+    private static RuleResult Proven(Case c, VerifierFacts? facts, ExpectedProof expected)
+    {
+        var e = c.Evidence;
+        // The report about a proof that was carried over names the theorem that carries it, and not the required one.
+        var carried = OriginOf(e) is ClaimedOrigin.Carried;
+        return c.Result(ResultStatus.Proven, "SEL0000", "The required theorem is checked for the named artifact.") with
         {
-            Rule = rule.Id,
-            Profile = profile,
-            Title = rule.Title,
-            Status = ResultStatus.Proven,
-            Level = level,
-            RequiredLevel = rule.Level,
-            Code = "SEL0000",
-            Reason = "The required theorem is checked for the named artifact.",
-            ProofKind = rule.Proof.Kind.ToString(),
-            Subject = subject,
-            Theorem = expectedProof.Theorem,
-            Statement = carried ? expectedProof.Statement : decoded?.Statement ?? expectedProof.Statement,
-            Axioms = carried ? null : decoded?.Axioms,
-            Tool = tool,
-            Evidence = bundle.Location,
-            DurationMs = e.DurationMs,
-            Run = e.Run,
-            ContractSha256 = e.ContractSha256,
-            ProofSource = e.ProofSource,
-            Strategy = e.Strategy,
-            StrategySha256 = e.StrategySha256,
-            ApplicationProofFiles = e.ApplicationProofFiles,
+            Level = LevelOf(c.Rule),
+            Theorem = expected.Theorem,
+            Statement = carried ? expected.Statement : facts?.Statement ?? expected.Statement,
+            Axioms = carried ? null : facts?.Axioms,
             OpenGoals = 0,
             KernelChecked = true,
             GoalMatched = true,
-            FreshProof = e.FreshProof,
-            ProvenIn = e.ProvenIn,
-            ProvenFor = e.ProvenFor,
             SecondKernel = e.SecondKernel is { } second ? $"{second.Name} {second.Version}" : null,
-            NeedsA14 = !expectedProof.Independent && !expectedProof.WithoutMemory,
+            NeedsA14 = !expected.Independent && !expected.WithoutMemory,
             Hints = e.Hints,
         };
     }
@@ -657,7 +796,8 @@ public static class ReleaseEvaluator
         => path is null ? "" : " on the path where " + string.Join(" and ", path.Steps.Select(s => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{s.Place.Text} {s.Outcome} (line {s.Place.Line})")))
             + (path.End is { } end ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $", up to line {end}") : "");
 
-    private static RuleResult Fail(CatalogRule rule, string profile, ResultStatus status, string code, string reason, JobEvidence? e = null, string? location = null)
+    /// <summary>The one place that fills a result from the rule and the evidence. A proven one adds what its proof says.</summary>
+    private static RuleResult ResultOf(CatalogRule rule, string profile, ResultStatus status, string code, string reason, JobEvidence? e = null, string? location = null)
         => new()
         {
             Rule = rule.Id,
