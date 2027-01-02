@@ -10,7 +10,7 @@
 \doceyebrow{C\# contracts proved with Lean 4}
 \docshort{Selvage}
 \docversion{0.1}
-\docdate{2\,Jan\,2027, revision 83}
+\docdate{2\,Jan\,2027, revision 84}
 \docclassification{Public}
 
 % The documents under docs/ are only in the repository; a reader of this PDF gets there by the link.
@@ -390,7 +390,7 @@ Where a condition of \code{Spec.Throws} holds before the call, the method has to
 it has to return. The clauses in the loop only help the proof and are no part of the contract: a wrong one leaves the rule open.
 A loop can read the entries of an array or a list with an index, keep references in local variables and change an object that the method itself made
 before the loop. That everything else in memory stays as it was is proven, not assumed. Its clauses can say what holds for the
-entries passed so far: \code{xs.Take(i).All(x => x != k)}, and in a \code{foreach} \code{xs.Take(passed).All(x => x != k)}.
+entries passed so far: \code{xs.Take(i).All(x => x != k)}, and in a \code{foreach} \code{xs.Take(passed).All(x => x != k)}. With \code{n == xs.Take(i).Count(x => x > 0)} a loop that counts is proven against \code{Count} in the rule. A method with such clauses that itself calls \code{All}, \code{Any}, \code{Count} or \code{First} stays open.
 An object made in a pass, and a change to an object of the caller in the loop or before it, are not covered.
 Limits are in \repodoc{adr/ADR-12-exceptions-and-loops.md}.
 
@@ -407,7 +407,7 @@ The accessor of a property can carry a rule as well: \code{[Verify]} stands befo
 
 A contract is an expression over the parameters, the return value and their instance fields. A property
 counts as its field if it only returns it. Added since \code{1.1.0}: the length of an array and its entries at a constant index from 0 to 255, for example
-\code{r.Length == 2 \&\& r[0] == a}. In the version under development the index can also be a parameter, a field, the result or, at a loop, a variable (\code{r == -1 || xs[r] == k}, \repodoc{adr/ADR-79-entries-at-a-position.md}), and \code{xs.Take(n).All(x => ...)} speaks about the first \code{n} entries. References are compared with \code{null} and with
+\code{r.Length == 2 \&\& r[0] == a}. In the version under development the index can also be a parameter, a field, the result or, at a loop, a variable (\code{r == -1 || xs[r] == k}, \repodoc{adr/ADR-79-entries-at-a-position.md}), and \code{xs.Take(n).All(x => ...)}, also with \code{Any} or \code{Count}, speaks about the first \code{n} entries. References are compared with \code{null} and with
 \code{ReferenceEquals}. Strings are compared with \code{==}, \code{!=}, \code{string.Equals} and \code{string.IsNullOrEmpty}, measured with \code{Length} and joined;
 a \code{Nullable<T>} is asked for \code{HasValue}, \code{Value} and \code{GetValueOrDefault}. A contract may use
 addition, subtraction and multiplication, with \code{checked} or without, division, remainder, the bitwise
