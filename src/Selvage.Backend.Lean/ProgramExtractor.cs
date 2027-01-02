@@ -1002,7 +1002,7 @@ public static partial class ProgramExtractor
 
             if (member is not { } known || !Describe(new((int)i.Operand, specification, known)))
             {
-                throw new Refused($"{from} uses a generic method outside the profile (IL offset {i.Offset}). Of System.Linq it holds Any, Count, and All, Any, Count, First and FirstOrDefault with a condition, for entries that are no structs, and SequenceEqual with an explicit supported comparer or two Reverse<int> calls on int arrays.");
+                throw new Refused($"{from} uses a generic method outside the profile (IL offset {i.Offset}). Of System.Linq it holds Any, Count, and All, Any, Count, First and FirstOrDefault with a condition, for entries that are no structs, Where and Select with ToArray or ToList behind them, for entries that are no structs or strings, and SequenceEqual with an explicit supported comparer or two Reverse<int> calls on int arrays.");
             }
 
             RequireDeclared((MemberReferenceHandle)specification.Method, i, from);

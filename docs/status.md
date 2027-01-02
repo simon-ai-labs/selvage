@@ -5,8 +5,12 @@ what is missing.
 
 ## In development for 1.7.0
 
+**`Where` and `Select` ([issue 569](https://github.com/simon-ai-labs/selvage/issues/569), [ADR-75](adr/ADR-75-queries.md)):** both are read over arrays and lists if `ToArray` or `ToList` ends the query in the same method. A rule can say how many entries come back and what holds for each; what a certain entry is stays open.
+**This changes what is trusted:** two externals in `Model.lean` that make an array or a list and add an entry, the instructions of the four methods in the extractor, and assumption A49. The axioms, `Rule.lean` and the lock are unchanged.
+RUNS569
+
 **Lists as a result ([issue 570](https://github.com/simon-ai-labs/selvage/issues/570), [ADR-76](adr/ADR-76-lists-as-a-result.md)):** A method with a rule may return `List<T>`, `IReadOnlyList<T>` or `IReadOnlyCollection<T>`, a clause names `Count`, entries at constant indices and, also for an array, a condition for every entry, and the message of a refuted rule shows what came back. Nothing that is trusted changes: the axioms, the model,
-`Rule.lean`, the assumptions and the lock are the same, and only the proof search is extended. A method cannot make a list yet (#573, #569).
+`Rule.lean`, the assumptions and the lock are the same, and only the proof search is extended.
 RUNS570
 
 **Searches through arrays and lists ([issue 568](https://github.com/simon-ai-labs/selvage/issues/568), [ADR-74](adr/ADR-74-searches.md)):** `Any()`, `Count()`, and `Count`, `First` and `FirstOrDefault` with a condition are read in a method, and all but the last two in a clause. **This changes what is trusted:** two externals in `Model.lean` for the length and the entry of an array or a list,

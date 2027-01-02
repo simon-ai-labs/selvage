@@ -185,11 +185,10 @@ internal static class SkillTable
         Open("`SequenceEqual` on a new array", "bool M(int a) { Spec.Ensures((bool r) => r); return Enumerable.SequenceEqual(new[]{a},new[]{a},EqualityComparer<int>.Create(Same)); } static bool Same(int a,int b) => a==b;");
         Open("handing a `string[]` on as another type where the program also reads entries of an array of objects",
             "bool M(string[] a, Leaf[] b) { Spec.Requires(a != null && b != null && b.Length > 0); Spec.Ensures((bool r) => !r || a.Length > 0); return Any(a) && b[0] != null; } static bool Any(object[] x) => x.Length >= 1; public sealed class Leaf {}");
-        Open("everything else about arrays, `List<T>` and the rest of LINQ, also making a list with `new List<T>()` or `ToList()` (return an array as `IReadOnlyList<T>`), changing a list and `foreach`",
+        Open("everything else about arrays, `List<T>` and the rest of LINQ, also making a list with `new List<T>()` (return an array as `IReadOnlyList<T>`, or use `ToList()` as below), changing a list and `foreach`",
             "int M(int[] a) { Spec.Requires(a != null); Spec.Ensures((int r) => r == a.Length); Array.Reverse(a); return a.Length; }",
             "int M(List<int> a) { Spec.Requires(a != null && a.Count < 9); Spec.Ensures((int r) => r >= 0); a.Add(1); return a.Count; }",
             "List<int> M(int a) { Spec.Ensures((List<int> r) => r.Count == 1); return new List<int> { a }; }",
-            "List<int> M(int[] a) { Spec.Requires(a != null); Spec.Ensures((List<int> r) => r != null); return a.ToList(); }",
             "int M(int[] a) { Spec.Requires(a != null); Spec.Ensures((int r) => r >= 0); return a.Where(x => x > 0).Count(); }",
             "int M(List<int> a) { Spec.Requires(a != null); Spec.Ensures((int r) => r >= 0); int n=0; foreach(int x in a) n++; return n; }");
 
@@ -233,10 +232,7 @@ internal static class SkillTable
             "bool M(int[] a, int b) { Spec.Requires(a != null && b < 9); Spec.Ensures((bool r) => r == a.Any(x => x > 3)); int i = 0; while (i < b) { Spec.Invariant(() => i <= 9); Spec.Decreases(() => 9 - i); i++; } return a.Any(x => x > 3); }");
         Rejected("strings as entries", Of("string[]", "Any", "x => x == \"a\""));
         Open("a string literal in the condition of the method (`l.Name == \"big\"`)", Of("Line[]", "Any", "l => l != null && l.Name == \"big\"") + Lines);
-        foreach (var (name, call) in new[] { ("Where", "a.Where(x => x > 3).ToArray().Length"), ("Select", "a.Select(x => x).ToArray().Length"), ("Sum", "a.Sum()") })
-        {
-            Open($"`{name}`", $"int M(int[] a) {{ Spec.Requires(a != null); Spec.Ensures((int r) => r >= int.MinValue); return {call}; }}");
-        }
+        Open("`Sum`", "int M(int[] a) { Spec.Requires(a != null); Spec.Ensures((int r) => r >= int.MinValue); return a.Sum(); }");
 
         row = "`Count` and `First`"; // issue 568
         static string Gives(string call, string ensures, string requires = "xs != null", string type = "int[]") => $"int M({type} xs) {{ Spec.Requires({requires}); Spec.Ensures((int r) => {ensures}); return {call}; }} ";
@@ -257,6 +253,34 @@ internal static class SkillTable
         Open("an array that the method itself makes", "int M(int a) { Spec.Ensures((int r) => r >= 1); return new[] { a, 5 }.Count(x => x > 0); }");
         Open("`Spec.Throws` next to it", "int M(int[] xs) { Spec.Requires(xs != null); Spec.Throws<InvalidOperationException>(!xs.Any(x => x > 0)); Spec.Ensures((int r) => r > 0); return xs.First(x => x > 0); }");
         Open("a loop that counts, against `Count` in the rule", "int M(int[] xs) { Spec.Requires(xs != null); Spec.Ensures((int r) => r == xs.Count(x => x > 0)); var n = 0; for (var i = 0; i < xs.Length; i++) { if (xs[i] > 0) n++; } return n; }");
+
+        row = "`Where` and `Select`"; // issue 569
+        static string Query(string result, string ensures, string body, string requires = "xs != null", string parameters = "int[] xs") => $"{result} M({parameters}) {{ Spec.Requires({requires}); Spec.Ensures(({result} r) => {ensures}); {body} }} ";
+        Works("over arrays and lists of `int`, `long`, enums over them or sealed classes, in the method only, one behind the other in any order, with `ToArray()` or `ToList()` at the end, or one of these two alone as a copy: `return lines.Where(l => l.Cents > 0).Select(l => l.Cents).ToList();`",
+            Query("List<int>", "r.All(x => x > 1)", "return xs.Select(x => x < 9 ? x + 1 : 9).Where(x => x > 1).ToList();"),
+            Query("E[]", "r.All(x => x == E.B)", "return xs.Where(x => x == E.B).ToArray();", parameters: "List<E> xs") + Lines,
+            Query("List<int>", "r.Count == xs.Length", "return xs.ToList();"));
+        Works("The query may stand in a local variable", Query("int[]", "r.All(x => x > 0)", "var q = xs.Where(x => x > 0); return q.ToArray();"));
+        const string Paid = " public sealed class Paid { public long Cents; }";
+        Works("Say in the rule how many come back and what holds for each: `r.Count == lines.Count(l => l != null && l.Cents > 0) && r.All(c => c > 0)`",
+            Query("List<long>", "r.Count == lines.Count(l => l != null && l.Cents > 0) && r.All(c => c > 0)", "return lines.Where(l => l.Cents > 0).Select(l => l.Cents).ToList();", "lines != null && lines.All(l => l != null)", "List<Paid> lines") + Paid);
+        Works("`Select` alone keeps the length: `r.Length == xs.Length`", Query("int[]", "r.Length == xs.Length", "return xs.Select(x => x > 0 ? 1 : 2).ToArray();"));
+        Works("A condition that depends on a parameter goes inside: `r.All(x => all \\|\\| x > 0)`", Query("int[]", "r.All(x => all || x > 0)", "return xs.Where(x => all || x > 0).ToArray();", parameters: "int[] xs, bool all"));
+        Open("what a certain entry is (`r[0] == xs[0]`)", Query("int[]", "r.Length < 1 || r[0] == xs[0]", "return xs.Select(x => x).ToArray();", "xs != null && xs.Length > 0"));
+        Open("`r.Any(x => x > 0)` about such a result", Query("int[]", "r.Any(x => x > 0)", "return xs.Where(x => x > 0).ToArray();", "xs != null && xs.Any(x => x > 0)"));
+        Open("`all \\|\\| r.All(x => x > 0)`", Query("int[]", "all || r.All(x => x > 0)", "return xs.Where(x => all || x > 0).ToArray();", parameters: "int[] xs, bool all"));
+        Open("a query that is returned, stored in a field, captured by a lambda, handed to a method or read by `foreach` (end it with `ToArray()`)",
+            Query("int", "r >= 0", "kept = xs.Where(x => x > 0); return 1;") + "static IEnumerable<int> kept;",
+            Query("int", "r >= 0", "var q = xs.Where(x => x > 0); Func<int> f = () => q.ToArray().Length; return f();"),
+            Query("int", "r >= 0", "return H(xs.Where(x => x > 0));") + "static int H(IEnumerable<int> q) => q.ToArray().Length;",
+            Query("int", "r >= 0", "var n = 0; foreach (var x in xs.Where(x => x > 0)) n = 1; return n;"));
+        Open("`xs.Where(x => x > 0).Count()` and `Any`, `First` or `All` behind a query (write `xs.Count(x => x > 0)`)",
+            [.. new[] { "Count() >= 0", "Any()", "First(x => x > 1) > 1", "All(x => x > 1)" }.Select(end => Query("bool", "r || !r", $"return xs.Where(x => x > 0).{end};"))]);
+        Open("`Where` or `Select` with the index", Query("int", "r >= 0", "return xs.Where((x, i) => i > 0).ToArray().Length;"), Query("int", "r >= 0", "return xs.Select((x, i) => i).ToArray().Length;"));
+        Open("entries or results that are strings, structs or tuples", Query("int", "r >= 0", "return xs.Where(x => x != null).ToArray().Length;", parameters: "string[] xs"), Query("int", "r >= 0", "return xs.Select(x => (x, x)).ToArray().Length;"));
+        Open("`list.ToArray()` of a `List<T>` (write `Enumerable.ToArray(list)`)", Query("int", "r >= 0", "return xs.ToArray().Length;", parameters: "List<int> xs"));
+        Open("`Spec.Throws` next to it", "int[] M(int[] xs) { Spec.Throws<ArgumentNullException>(xs == null); Spec.Ensures((int[] r) => r.All(x => x > 0)); return xs.Where(x => x > 0).ToArray(); }");
+        Open("a source that the method itself makes", Query("int[]", "r.All(x => x > 0)", "return new[] { a, 5 }.Where(x => x > 0).ToArray();", "a > 0", "int a"));
 
         row = "Sets and dictionaries";
         static string Asks(string type, string key, string question) => $"bool M({type} set, {key} key) {{ Spec.Requires(set != null{(key == "string" ? " && key != null" : "")}); Spec.Ensures((bool r) => r == set.{question}(key)); return set.{question}(key); }}";
