@@ -125,6 +125,12 @@ public static partial class ProgramExtractor
             {
                 return Refuse("SequenceEqual without an explicit comparer requires two finite Reverse<int> calls on int arrays.");
             }
+
+            if (ProgramEach.Changed(program) is { } changed)
+            {
+                return Refuse(changed);
+            }
+
             return analysis.Invalid is { } invalid
                 ? empty with { Unsupported = reader.OfString ?? invalid, Rejected = program, Place = At(invalid, (analysis.Method, 0)) }
                 : empty with
@@ -588,6 +594,8 @@ public static partial class ProgramExtractor
             }
 
             RequireLoaded((MethodDefinitionHandle)MetadataTokens.EntityHandle(token), definition, code, localsToken, name);
+            code = Each(method, code, out method);
+            locals = [.. method.Locals];
             var monitors = externals.Values.ToLookup(e => e.Kind, e => e.Token);
             code = ProgramRegions.Locks(code, monitors[ExternalKind.MonitorEnter].ToHashSet(), monitors[ExternalKind.MonitorExit].ToHashSet());
             if (code.Instructions.FirstOrDefault(i => i.Op == ProgramOp.Call && externals.TryGetValue((int)i.Operand, out var e) && e.Kind is ExternalKind.MonitorEnter or ExternalKind.MonitorExit) is { } open)
@@ -894,6 +902,7 @@ public static partial class ProgramExtractor
             (r, c) => r.BaseOfException(c),
             (r, c) => r.OfDelegate(c),
             (r, c) => r.Monitor(c),
+            (r, c) => r.Each(c),
             (r, c) => r.Dispose(c),
             (r, c) => r.OfListOrComparer(c),
             (r, c) => r.Asked(c),
@@ -1339,6 +1348,12 @@ public static partial class ProgramExtractor
         private void Names(ProgramInstruction i, TypeDefinitionHandle from, string name)
         {
             var handle = Type(i, name);
+            if (handle.Kind == HandleKind.TypeSpecification && kinds.Enumerators.ContainsKey(kinds.TypeOf(handle).Type))
+            {
+                // Only what foreach does with it is described; see Each.
+                return;
+            }
+
             if (handle.Kind != HandleKind.TypeDefinition || !kinds.IsEnum((TypeDefinitionHandle)handle))
             {
                 throw new Refused($"{name} calls a method of {kinds.Describe(handle)} through its type (constrained., IL offset {i.Offset}). Described is only ToString() of an enum of the assembly.");
@@ -2267,8 +2282,16 @@ public static partial class ProgramExtractor
         /// </summary>
         public bool HasReadOnlyLists => hasReadOnlyLists ??= Implements(ProgramTypes.ReadOnlyIndexed) || Implements(ProgramTypes.ReadOnlyCollection);
 
+        private bool? givesOwnEntries;
+
+        /// <summary>
+        /// Whether <c>foreach</c> over a list behind an interface can run code of the assembly (ADR-80): a type that is such a list, or one that names <c>IEnumerable</c> anew and derives from another class, which can
+        /// be a list of .NET. The classes C# makes for <c>yield</c> derive from <c>object</c> and are no lists.
+        /// </summary>
+        public bool GivesOwnEntries => givesOwnEntries ??= HasReadOnlyLists || Implements(ProgramTypes.Sequence, t => BaseName(t) != "System.Object");
+
         /// <summary>Whether a type of the assembly, apart from those classes, names this generic interface.</summary>
-        public bool Implements(string type) => md.TypeDefinitions.Select(md.GetTypeDefinition)
+        public bool Implements(string type, Func<TypeDefinitionHandle, bool>? of = null) => md.TypeDefinitions.Where(t => of?.Invoke(t) != false).Select(md.GetTypeDefinition)
             .Where(t => !md.GetString(t.Name).StartsWith("<>z__ReadOnly", StringComparison.Ordinal))
             .SelectMany(t => t.GetInterfaceImplementations()).Select(i => md.GetInterfaceImplementation(i).Interface)
             .Any(i => i.Kind == HandleKind.TypeSpecification && Generic(i) is { } generic && NameOf(generic) == type);
@@ -2523,8 +2546,17 @@ public static partial class ProgramExtractor
                 Keyed[kind.Type] = ProgramQuestions.Name(keyed, typeArguments);
             }
 
+            if (kind.Type != 0 && genericType.Type != 0 && (genericType.Type == types.Of(ProgramEach.OfList, false) || genericType.Type == types.Of(ProgramEach.OfInterface, true)))
+            {
+                var ofList = genericType.Type == types.Of(ProgramEach.OfList, false);
+                Enumerators[kind.Type] = (ListOf(typeArguments[0]) with { Type = types.Of(ofList ? ProgramTypes.List : ProgramTypes.ReadOnlyIndexed, typeArguments[0].Type) }, ofList);
+            }
+
             return kind;
         }
+
+        /// <summary>The enumerators that were read, by the number of their type: the list each one goes through, and whether it is the struct of <c>List</c> (ADR-80).</summary>
+        public Dictionary<int, (ProgramKind List, bool IsStruct)> Enumerators { get; } = [];
 
         private ProgramKind Generic(ProgramKind genericType, ImmutableArray<ProgramKind> typeArguments)
             => (genericType.Delegate == OpenAction ? ProgramKind.Object with { Delegate = Function(typeArguments, null) }
@@ -2618,6 +2650,10 @@ public static partial class ProgramExtractor
 
         /// <summary>The same for the collections, to which an assembly mostly refers through another name.</summary>
         public bool IsCollections(EntityHandle parent) => RuntimeScope(parent) is "System.Private.CoreLib" or "System.Runtime" or "System.Collections";
+
+        /// <summary>The same for a generic type inside of another one.</summary>
+        public bool IsInCollections(EntityHandle parent) => parent.Kind == HandleKind.TypeSpecification && Generic(parent) is { } type
+            && md.GetTypeReference(type).ResolutionScope is { Kind: HandleKind.TypeReference } outer && IsCollections(outer);
 
         /// <summary>The same for <c>Monitor</c>.</summary>
         public bool IsThreading(EntityHandle parent) => RuntimeScope(parent) is "System.Private.CoreLib" or "System.Runtime" or "System.Threading";

@@ -884,6 +884,25 @@ public sealed class LoopRuleTests
                     return every;
                 }
             """;
+        // issue 572: the same with foreach.
+        static string Each(string name, string before, string pass, string after) => $$"""
+                [Verify] public static bool {{name}}(List<int> xs, Box box)
+                {
+                    Spec.Requires(xs != null && box != null);
+                    Spec.Ensures((bool r) => r == xs.All(x => x > 0));
+                    {{before}}
+                    var every = true;
+                    foreach (var x in xs)
+                    {
+                        Spec.Invariant((int passed) => every == xs.Take(passed).All(y => y > 0));
+                        if (x <= 0) every = false;
+                        {{pass}}
+                    }
+
+                    {{after}}
+                    return every;
+                }
+            """;
         var (run, results, _, _) = await VerifyAsync("""
                 public sealed class Box { public int N; }
 
@@ -907,9 +926,10 @@ public sealed class LoopRuleTests
                     return i;
                 }
 
-            """ + Every("OfTheCaller", ", Box box", "box.N = 1;", "") + Every("OfItsOwn", "", "var box = new Box(); box.N = 1;", ""));
+            """ + Every("OfTheCaller", ", Box box", "box.N = 1;", "") + Every("OfItsOwn", "", "var box = new Box(); box.N = 1;", "")
+            + Each("EachAfter", "box.N = 1;", "", "") + Each("EachInside", "", "box.N = x;", "") + Each("EachFirst", "", "", "box.N = 1;") + Each("EachOfItsOwn", "var own = new Box(); own.N = 1;", "own.N = x;", ""));
 
-        foreach (var open in new[] { "Counted", "OfTheCaller" })
+        foreach (var open in new[] { "Counted", "OfTheCaller", "EachAfter", "EachInside" })
         {
             Assert.AreEqual(Codes.ProofOpen, results[open].Code, open + run);
         }
@@ -1009,5 +1029,434 @@ public sealed class LoopRuleTests
         var tampered = await fixture.RunAsync("check", outDir);
         Assert.AreNotEqual(0, tampered.ExitCode, tampered.ToString());
         StringAssert.Contains(tampered.Out + tampered.Error, Codes.StatementMismatch);
+    }
+
+    /// <summary>The same methods over an array, a list and a list behind the interface.</summary>
+    private static string Over(string type, string length, string name) => $$"""
+            [Verify] public static long Sum{{name}}({{type}} xs)
+            {
+                Spec.Requires(xs != null);
+                Spec.Ensures((long r) => r >= 0L && r <= 10L * xs.{{length}});
+                var sum = 0L;
+                foreach (var x in xs)
+                {
+                    Spec.Invariant((int passed) => sum >= 0L && sum <= 10L * passed);
+                    if (x >= 0 && x <= 10) sum += x;
+                }
+
+                return sum;
+            }
+
+            [Verify] public static int Find{{name}}({{type}} xs, int wanted)
+            {
+                Spec.Throws<NullReferenceException>(xs == null);
+                Spec.Ensures((int r) => r >= -1 && r < xs.{{length}});
+                var at = 0;
+                foreach (var x in xs)
+                {
+                    Spec.Invariant((int passed) => at == passed);
+                    if (x == wanted) return at;
+                    at++;
+                }
+
+                return -1;
+            }
+
+            [Verify] public static int Counted{{name}}({{type}} xs)
+            {
+                Spec.Requires(xs != null);
+                Spec.Ensures((int r) => r == xs.{{length}});
+                var n = 0;
+                foreach (var x in xs)
+                {
+                    Spec.Invariant((int passed) => n == passed);
+                    Spec.Decreases((int passed) => (long)xs.{{length}} - passed);
+                    n++;
+                }
+
+                return n;
+            }
+
+            [Verify] public static long Above{{name}}({{type}} xs)
+            {
+                Spec.Requires(xs != null);
+                Spec.Ensures((long r) => r >= 0L && r <= 10L * xs.{{length}});
+                var sum = 0L;
+                foreach (var x in xs)
+                {
+                    Spec.Invariant((int passed) => sum >= 0L && sum <= 10L * passed);
+                    if (x >= 0 && x <= 11) sum += x;
+                }
+
+                return sum;
+            }
+
+            [Verify] public static int Early{{name}}({{type}} xs)
+            {
+                Spec.Requires(xs != null);
+                Spec.Ensures((int r) => r == xs.{{length}});
+                var n = 0;
+                foreach (var x in xs)
+                {
+                    Spec.Invariant((int passed) => n == passed + 1);
+                    n++;
+                }
+
+                return n;
+            }
+
+        """;
+
+    // issue 572
+    [TestMethod]
+    [DataRow("int[]", "Length", DisplayName = "array")]
+    [DataRow("System.Collections.Generic.List<int>", "Count", DisplayName = "List")]
+    [DataRow("System.Collections.Generic.IReadOnlyList<int>", "Count", DisplayName = "IReadOnlyList")]
+    public async Task ForeachWithAnInvariantIsProvenAndAWrongRuleIsRefutedAtItsLine(string type, string length)
+    {
+        var (run, results, fixture, _) = await VerifyAsync(Over(type, length, ""));
+        Assert.AreEqual(Codes.Refuted, results["Above"].Code, run.ToString());
+        StringAssert.Contains(run.Out, "Input (xs = new", "The input has an entry of 11.");
+        var code = File.ReadAllLines(Path.Combine(fixture.Directory, "Code.cs"));
+        var head = Array.FindIndex(code, l => l.Contains(" Above(", StringComparison.Ordinal));
+        var clause = Array.FindIndex(code, head, l => l.Contains("Spec.Ensures", StringComparison.Ordinal)) + 1;
+        StringAssert.Contains(run.Out.Split('\n').Single(l => l.Contains("Method Above ", StringComparison.Ordinal)), string.Create(CultureInfo.InvariantCulture, $"Code.cs({clause},"));
+
+        foreach (var name in new[] { "Sum", "Find", "Counted" })
+        {
+            Assert.AreEqual(ResultStatus.Proven, results[name].Status, name + run);
+        }
+
+        Assert.AreEqual(Codes.ProofOpen, results["Early"].Code, "A wrong invariant proves nothing." + run);
+        StringAssert.Contains(results["Early"].Reason, "not shown is that n == passed + 1 in ");
+        StringAssert.Contains(results["Early"].Reason, " holds before the first pass of the loop in line ");
+    }
+
+    /// <summary>The same method with <c>foreach</c> over each of the three.</summary>
+    private static string OverAll(string name, string method)
+        => string.Concat(new[] { ("", "int[]", "Length"), ("OfList", "List<int>", "Count"), ("OfInterface", "IReadOnlyList<int>", "Count") }.Select(t => method
+            .Replace($" {name}(", $" {name}{t.Item1}(", StringComparison.Ordinal).Replace("TYPE", t.Item2, StringComparison.Ordinal).Replace("SIZE", t.Item3, StringComparison.Ordinal)));
+
+    private static string[] OfAll(string name) => [name, name + "OfList", name + "OfInterface"];
+
+    private const string Each = """
+            [Verify] public static bool Each(TYPE xs, int most)
+            {
+                Spec.Requires(xs != null);
+                Spec.Ensures((bool r) => r == xs.All(x => x <= most));
+                foreach (var x in xs)
+                {
+                    Spec.Invariant((int passed) => xs.Take(passed).All(y => y <= most));
+                    if (x > most) return false;
+                }
+
+                return true;
+            }
+
+        """;
+
+    private const string Some = """
+            [Verify] public static bool Some(TYPE xs, int wanted)
+            {
+                Spec.Requires(xs != null);
+                Spec.Ensures((bool r) => r == xs.Any(x => x == wanted));
+                var found = false;
+                foreach (var x in xs)
+                {
+                    Spec.Invariant((int passed) => found == xs.Take(passed).Any(y => y == wanted));
+                    if (x == wanted) found = true;
+                }
+
+                return found;
+            }
+
+        """;
+
+    private const string Above = """
+            [Verify] public static int Above(TYPE xs, int least, int other)
+            {
+                Spec.Requires(xs != null && other <= least);
+                Spec.Ensures((int r) => r == other || (r > least && xs.Any(x => x == r)));
+                Spec.Ensures((int r) => r != other || xs.All(x => x <= least));
+                foreach (var x in xs)
+                {
+                    Spec.Invariant((int passed) => xs.Take(passed).All(y => y <= least));
+                    if (x > least) return x;
+                }
+
+                return other;
+            }
+
+        """;
+
+    private const string Where = """
+            [Verify] public static int Where(TYPE xs, int k)
+            {
+                Spec.Requires(xs != null);
+                Spec.Ensures((int r) => r >= -1 && r < xs.SIZE);
+                Spec.Ensures((int r) => r == -1 || xs[r] == k);
+                Spec.Ensures((int r) => xs.Take(r).All(x => x != k));
+                Spec.Ensures((int r) => r != -1 || xs.All(x => x != k));
+                var at = 0;
+                foreach (var x in xs)
+                {
+                    Spec.Invariant((int passed) => at == passed && xs.Take(passed).All(y => y != k));
+                    if (x == k) return at;
+                    at++;
+                }
+
+                return -1;
+            }
+
+        """;
+
+    private const string Most = """
+            [Verify] public static int Most(TYPE xs)
+            {
+                Spec.Requires(xs != null && xs.SIZE > 0);
+                Spec.Ensures((int r) => xs.All(x => x <= r) && xs.Any(x => x == r));
+                var best = xs[0];
+                foreach (var x in xs)
+                {
+                    Spec.Invariant((int passed) => xs.Take(passed).All(y => y <= best) && xs.Any(y => y == best));
+                    if (x > best) best = x;
+                }
+
+                return best;
+            }
+
+        """;
+
+    private const string Count = """
+            [Verify] public static int Count(TYPE xs, int least)
+            {
+                Spec.Requires(xs != null);
+                Spec.Ensures((int r) => r >= 0 && r <= xs.SIZE);
+                Spec.Ensures((int r) => (r == 0) == xs.All(x => x <= least));
+                var n = 0;
+                foreach (var x in xs)
+                {
+                    Spec.Invariant((int passed) => n >= 0 && n <= passed && (n == 0) == xs.Take(passed).All(y => y <= least));
+                    if (x > least) n++;
+                }
+
+                return n;
+            }
+
+        """;
+
+    /// <summary>The number of entries gone through cuts the array or the list, and the entry of the pass is the next one.</summary>
+    [TestMethod] // issue 572
+    public async Task AForeachSaysWhatHoldsForTheEntriesGoneThrough()
+    {
+        var (run, results, _, _) = await VerifyAsync(OverAll("Each", Each) + OverAll("Some", Some) + OverAll("Above", Above) + OverAll("Where", Where) + OverAll("Most", Most) + OverAll("Count", Count));
+
+        Assert.HasCount(18, results, run.ToString());
+        foreach (var (name, result) in results)
+        {
+            Assert.AreEqual(ResultStatus.Proven, result.Status, name + run);
+        }
+
+        Assert.AreEqual(0, run.ExitCode, run.ToString());
+    }
+
+    [TestMethod] // issue 572
+    public async Task AWrongRuleAboutTheEntriesOfAForeachIsRefutedAtItsLine()
+    {
+        var (run, results, fixture, _) = await VerifyAsync(
+            OverAll("Loose", Variant(Each, "Loose", "if (x > most)", "if (x > most + 1L)"))
+            + OverAll("Last", Variant(Some, "Last", "if (x == wanted) found = true", "found = x == wanted"))
+            + OverAll("Equal", Variant(Above, "Equal", "if (x > least)", "if (x >= least)"))
+            + OverAll("Later", Variant(Where, "Later", "if (x == k) return at", "if (x == k && at != 1) return at"))
+            + OverAll("Least", Variant(Most, "Least", "if (x > best)", "if (x < best)"))
+            + OverAll("Once", Variant(Count, "Once", "n++", "n += 2")));
+
+        Assert.AreEqual(ExitCodes.Refuted, run.ExitCode, run.ToString());
+        var code = File.ReadAllLines(Path.Combine(fixture.Directory, "Code.cs"));
+        foreach (var (name, clauses) in new[]
+        {
+            ("Loose", new[] { "r == xs.All(x => x <= most)" }), ("Last", ["r == xs.Any(x => x == wanted)"]), ("Equal", ["r == other || (r > least && xs.Any(x => x == r))", "r != other || xs.All(x => x <= least)"]),
+            ("Later", ["r == -1 || xs[r] == k", "xs.Take(r).All(x => x != k)", "r != -1 || xs.All(x => x != k)"]), ("Least", ["xs.All(x => x <= r) && xs.Any(x => x == r)"]), ("Once", ["r >= 0 && r <= xs."]),
+        })
+        {
+            foreach (var wrong in OfAll(name))
+            {
+                Assert.AreEqual(Codes.Refuted, results[wrong].Code, wrong + run);
+                StringAssert.Contains(results[wrong].Reason, "xs = new");
+                var head = Array.FindIndex(code, l => l.Contains($" {wrong}(", StringComparison.Ordinal));
+                var lines = clauses.Select(c => Array.FindIndex(code, head, l => l.Contains("=> " + c, StringComparison.Ordinal)) + 1);
+                var said = run.Out.Split('\n').Single(l => l.Contains($"Method {wrong} ", StringComparison.Ordinal));
+                Assert.IsTrue(lines.Any(l => said.Contains(string.Create(CultureInfo.InvariantCulture, $"Code.cs({l},"), StringComparison.Ordinal)), said);
+            }
+        }
+    }
+
+    [TestMethod] // issue 572
+    public async Task AWrongInvariantAboutTheEntriesOfAForeachStaysOpen()
+    {
+        var (run, results, _, _) = await VerifyAsync(
+            OverAll("SaysLess", Variant(Each, "SaysLess", "All(y => y <= most)", "All(y => y < most)"))
+            + OverAll("SaysAll", Variant(Each, "SaysAll", "xs.Take(passed).All", "xs.All"))
+            + OverAll("SaysNothing", Variant(Each, "SaysNothing", "xs.Take(passed).All(y => y <= most)", "passed >= 0"))
+            + OverAll("SaysOther", Variant(Where, "SaysOther", "All(y => y != k)", "All(y => y == k)"))
+            + OverAll("SaysNoPosition", Variant(Where, "SaysNoPosition", "at == passed", "at >= 0 && at <= passed")));
+
+        foreach (var (name, said) in new[] { ("SaysLess", "keeps"), ("SaysAll", "before the first pass"), ("SaysNothing", "where the loop ends"), ("SaysOther", "xs.Take(passed).All(y => y == k)"), ("SaysNoPosition", "where the loop ends") })
+        {
+            foreach (var open in OfAll(name))
+            {
+                Assert.AreEqual(Codes.ProofOpen, results[open].Code, open + run);
+                StringAssert.Contains(results[open].Reason, said, open);
+            }
+        }
+    }
+
+    /// <summary>Entries that are objects and can be null, a list in a field, a condition that holds for every entry before the call, and a rule that follows an exception.</summary>
+    [TestMethod] // issue 572
+    public async Task AForeachSaysWhatHoldsForObjectsGoneThrough()
+    {
+        const string heavy = """
+                [Verify] public static bool Heavy(TYPE lines, Limits limits)
+                {
+                    Spec.Requires(lines != null && limits != null);
+                    Spec.Ensures((bool r) => r == lines.Any(x => x != null && x.Units > limits.Max));
+                    foreach (var line in lines)
+                    {
+                        Spec.Invariant((int passed) => !lines.Take(passed).Any(x => x != null && x.Units > limits.Max));
+                        if (line != null && line.Units > limits.Max) return true;
+                    }
+
+                    return false;
+                }
+
+            """;
+        string Lines(string name, string type) => heavy.Replace(" Heavy(", $" {name}(", StringComparison.Ordinal).Replace("TYPE", type, StringComparison.Ordinal);
+        var (run, results, _, _) = await VerifyAsync(Lines("Heavy", "Line[]") + Lines("HeavyOfList", "List<Line>") + Lines("HeavyOfInterface", "IReadOnlyList<Line>") + """
+                public sealed class Line { public int Units; }
+                public sealed class Limits { public int Max; }
+
+                [Verify] public static int Last(IReadOnlyList<int> xs)
+                {
+                    Spec.Requires(xs != null && xs.All(x => x >= 0));
+                    Spec.Ensures((int r) => r >= 0);
+                    var last = 0;
+                    foreach (var x in xs)
+                    {
+                        Spec.Invariant((int passed) => last >= 0);
+                        last = x;
+                    }
+
+                    return last;
+                }
+
+                [Verify] public static void Check(List<int> xs)
+                {
+                    Spec.Throws<ArgumentException>(xs.Any(x => x < 0));
+                    Spec.Requires(xs != null);
+                    foreach (var x in xs)
+                    {
+                        Spec.Invariant((int passed) => xs.Take(passed).All(y => y >= 0));
+                        if (x < 0) throw new ArgumentException();
+                    }
+                }
+            """);
+
+        Assert.HasCount(5, results, run.ToString());
+        foreach (var (name, result) in results)
+        {
+            Assert.AreEqual(ResultStatus.Proven, result.Status, name + run);
+        }
+    }
+
+    // issue 572
+    [TestMethod]
+    public async Task ForeachGoesOverStringsAndObjectsAndAListInAField()
+    {
+        static string Loop(string name, string parameters, string list, string test, string bound = "passed") => $$"""
+                [Verify] public static int {{name}}({{parameters}})
+                {
+                    Spec.Requires({{list}} != null);
+                    Spec.Ensures((int r) => r >= 0 && r <= {{list}}.Count);
+                    var n = 0;
+                    foreach (var x in {{list}})
+                    {
+                        Spec.Invariant((int passed) => n >= 0 && n <= {{bound}});
+                        if ({{test}}) n++;
+                    }
+
+                    return n;
+                }
+
+            """;
+        var (run, results, _, _) = await VerifyAsync("public sealed class Item { public int V; }\n public sealed class Basket { public System.Collections.Generic.List<Item> Items; }\n"
+            + Loop("Named", "System.Collections.Generic.List<string> xs, string wanted", "xs", "x == wanted")
+            + Loop("NamedBehind", "System.Collections.Generic.IReadOnlyList<string> xs, string wanted", "xs", "x == wanted")
+            + Loop("Heavy", "System.Collections.Generic.List<Item> xs", "xs", "x != null && x.V > 10")
+            + Loop("Field", "Basket basket", "basket.Items", "x != null && x.V > 10").Replace("Spec.Requires(basket.Items", "Spec.Requires(basket != null && basket.Items", StringComparison.Ordinal)
+            + Loop("Missing", "System.Collections.Generic.List<Item> xs", "xs", "x.V > 10")
+            + """
+                [Verify] public static int Pairs(System.Collections.Generic.List<int> xs, System.Collections.Generic.List<int> ys)
+                {
+                    Spec.Requires(xs != null && ys != null);
+                    Spec.Ensures((int r) => r == xs.Count + ys.Count);
+                    var n = 0;
+                    foreach (var x in xs)
+                    {
+                        Spec.Invariant((int passed) => n == passed);
+                        n++;
+                    }
+
+                    foreach (var y in ys)
+                    {
+                        Spec.Invariant((int passed) => n == xs.Count + passed);
+                        n++;
+                    }
+
+                    return n;
+                }
+
+            """);
+        foreach (var name in new[] { "Named", "NamedBehind", "Heavy", "Field", "Pairs" })
+        {
+            Assert.AreEqual(ResultStatus.Proven, results[name].Status, name + run);
+        }
+
+        Assert.AreNotEqual(ResultStatus.Proven, results["Missing"].Status, "An entry can be null." + run);
+    }
+
+    /// <summary>The first method shows that it is the change that is refused and not every foreach. No method may be proven to return: .NET throws.</summary>
+    // issue 572
+    [TestMethod]
+    public async Task AListThatIsChangedInsideOfForeachIsNeverProvenToReturn()
+    {
+        static string Changing(string name, string change, string parameters = "System.Collections.Generic.List<int> xs", string requires = "xs != null && xs.Count >= 1") => $$"""
+                [Verify] public static int {{name}}({{parameters}})
+                {
+                    Spec.Requires({{requires}});
+                    Spec.Ensures((int r) => r == 0);
+                    foreach (var x in xs)
+                    {
+                        Spec.Invariant((int passed) => passed >= 0);
+                        {{change}}
+                    }
+
+                    return 0;
+                }
+
+            """;
+        var (run, results, _, _) = await VerifyAsync(Changing("Kept", "")
+            + Changing("Adds", "xs.Add(x);")
+            + Changing("Sets", "xs[0] = x;")
+            + Changing("Clears", "xs.Clear();")
+            + Changing("AddsAndRemoves", "xs.Add(x); xs.RemoveAt(xs.Count - 1);")
+            + Changing("Calls", "Put(xs);")
+            + Changing("UnderAnotherName", "ys.Add(x);", "System.Collections.Generic.List<int> xs, System.Collections.Generic.List<int> ys", "xs != null && xs.Count >= 1 && xs == ys")
+            + "    private static void Put(System.Collections.Generic.List<int> list) => list.Add(1);\n");
+
+        Assert.AreEqual(ResultStatus.Proven, results["Kept"].Status, run.ToString());
+        foreach (var (name, result) in results.Where(r => r.Key != "Kept"))
+        {
+            Assert.IsTrue(result.Code is Codes.UnsupportedExtraction or Codes.Refuted, name + run);
+        }
     }
 }

@@ -10,6 +10,7 @@ Every new machine compiles the proof library once, and the collections of [1.7.0
 | #574 | `02c0e45` | – | – | 31,278 | 278.2 MB | 103 | – | 84 rules, 795,303 bytes | – | 10 rules, 34,437 bytes |
 | #567 | `e8a8569` | – | – | 32,006 | 284.0 MB | 103 | – | 86 rules, 814,206 bytes | – | 10 rules, 34,437 bytes |
 | #580 | `221893db` | – | – | 34,213 | 308.0 MB | 107 | – | 89 rules, 851,397 bytes | – | 10 rules, 34,437 bytes |
+| #572 | `d2dec7b7` | – | – | 34,446 | 309.8 MB | 107 | – | 92 rules, 895,580 bytes | – | 10 rules, 34,437 bytes |
 
 - *Library* is `lake build Selvage` from nothing, every run in its order; *processor time* is the time in user mode of the same runs. *Compiled* is the sum of all files in `.lake/build`, in millions of bytes.
 - *Programs* and *Examples* are these samples built by `samples/Refuted/Acceptance/run.sh`, with the library compiled before and every proof made anew. *Its proofs* counts the generated proof files.

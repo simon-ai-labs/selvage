@@ -123,7 +123,7 @@ return true;
 `Occurrences` is an ordinary method with one loop that takes the list and the entry, in this order, and returns an `int`. It needs no contract. If the code only asks whether
 every line is there at all, it is refuted with lists that contain a line unequally often. The run time grows with the square of the length.
 
-A `foreach` over a list, LINQ with a condition other than `Any` and `All` ([ADR-63](adr/ADR-63-any-and-all.md)), sorting, and a comparer from a field or a parameter leave the rule open or are refused. The full list is in
+A comparison written with `foreach`, LINQ with a condition other than `Any` and `All` ([ADR-63](adr/ADR-63-any-and-all.md)), sorting, and a comparer from a field or a parameter leave the rule open or are refused. The full list is in
 [ADR-14](adr/ADR-14-lists-comparers-any-order.md).
 
 ## Run the application
@@ -269,5 +269,5 @@ collections or their elements during comparison. The LINQ path assumes no derive
 ## What remains
 
 Arrays and `List<T>` parameters are proven, see above. An arbitrary `IEnumerable<T>` needs a model of `MoveNext`, `Current`, exceptions and disposal, and
-`foreach` over a list needs structs, `try`/`finally` and the version counter. Sorting before a comparison needs a proof that the result is a permutation.
+`foreach` with an invariant is covered by [ADR-80](adr/ADR-80-foreach.md), but not as a loop that compares. Sorting before a comparison needs a proof that the result is a permutation.
 How the methods of .NET behave was read in their sources and is an assumption (A20 in [assumptions](assumptions.md)); it does not follow from the name of a method.

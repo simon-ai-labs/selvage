@@ -313,7 +313,7 @@ public static class ProgramPaths
                 throw Invalid("no instruction starts here");
             }
 
-            if (at.Stack.Length > method.Code.MaxStack)
+            if (at.Stack.Length > method.Code.MaxStack + (method.Code.Between.Contains(at.Offset) ? 2 : 0))
             {
                 throw Invalid("the stack is deeper than the method header allows");
             }

@@ -97,6 +97,19 @@ def Loc.put : Loc → Loc → Loc → Loc
   | .cut a k, of, p => .cut (a.put of p) k
   | l, _, _ => l
 
+/-- The same place with the entry at `q` of a list for the one at `p`. -/
+def Loc.moved : Loc → Loc → Loc → Loc
+  | .entry l r, p, q => .entry (l.moved p q) (if r = p then q else r.moved p q)
+  | .item l, p, q => .item (l.moved p q)
+  | .field l f, p, q => .field (l.moved p q) f
+  | .len l, p, q => .len (l.moved p q)
+  | .plus a b, p, q => .plus (a.moved p q) (b.moved p q)
+  | .minus a b, p, q => .minus (a.moved p q) (b.moved p q)
+  | .over a k, p, q => .over (a.moved p q) k
+  | .rest a k, p, q => .rest (a.moved p q) k
+  | .cut a k, p, q => .cut (a.moved p q) k
+  | l, _, _ => l
+
 /-- Only the arguments before the `n`-th are named. -/
 def Loc.under (n : Nat) : Loc → Bool
   | .arg i => Nat.blt i n
@@ -131,7 +144,7 @@ def VC.named (n : Nat) (qs : List Every) : VC → VC
 
 def Loc.within (l : Loc) (n : Term) (p : Loc) : Term := .and (.le (.lit 0) p.number) (.and (.lt p.number (.len l)) (.lt p.number n))
 
-/-- Something that is known of the `j`-th condition. -/
+/-- Something that is known: of the `j`-th condition, or of two positions. -/
 inductive Fact where
   /-- It holds, or its position refutes it. -/
   | refuted (j : Nat)
@@ -139,6 +152,9 @@ inductive Fact where
   | held (j : Nat) (p : Loc)
   /-- It holds, or the position that refutes it is another one than `p`, or the entry at `p` does not meet it. -/
   | apart (j : Nat) (p : Loc)
+  /-- Two positions are different, or what stands at the one stands at the other: the object `a` is a reference to (`addr`), or its number. It is for a search that returns a
+      variable of its own, which the invariant says to be the number of entries gone through (issue 572). -/
+  | moved (p q a : Loc) (addr : Bool)
   deriving Repr, DecidableEq, Lean.ToExpr
 
 /-- The list, the bound and the condition for the entry at `p`. -/
@@ -151,6 +167,7 @@ def Fact.term (n : Nat) (qs : List Every) : Fact → Option Term
   | .refuted j => (qs[j]?.bind (·.at n (.arg (n + j)))).map fun (l, b, t) => .or (sameTrue j) (.and (l.within b (.arg (n + j))) (.not t))
   | .held j p => (qs[j]?.bind (·.at n p)).map fun (l, b, t) => .or (.not (sameTrue j)) (.or (.not (l.within b p)) t)
   | .apart j p => (qs[j]?.bind (·.at n p)).map fun (_, _, t) => .or (sameTrue j) (.or (.not (.eq (.arg (n + j)) p.number)) (.not t))
+  | .moved p q a addr => some (.or (.not (.eq p.number q.number)) (if addr then .eq (.addr a) (.addr (a.moved p q)) else .eq a.number (a.moved p q).number))
 
 /-- The condition without `every`. `n`: more than every argument it names. `qs`: what stands below each `every`. -/
 def VC.instances (n : Nat) (qs : List Every) (facts : List Fact) (v : VC) : VC := assumeAll (facts.filterMap (·.term n qs)) (v.named n qs)
@@ -294,6 +311,19 @@ theorem put_sound {of p : Loc} {k : Nat} (hp : (F.position p).toNat = k) (hof : 
   | over a k ih | rest a k ih | cut a k ih => simp only [Loc.put, Env.loc, Env.position, ih.2, and_self]
   | _ => simp only [Loc.put, Env.loc, Env.position, and_self]
 
+theorem moved_sound {p q : Loc} (h : E.position p = E.position q) (l : Loc) : E.loc (l.moved p q) = E.loc l ∧ E.position (l.moved p q) = E.position l := by
+  induction l with
+  | entry l r ihl ihr =>
+    have hr : E.position (if r = p then q else r.moved p q) = E.position r := by
+      split
+      · rename_i e; rw [e, h]
+      · exact ihr.2
+    simp only [Loc.moved, Env.loc, Env.position, ihl.1, hr, and_self]
+  | item l ih | field l f ih | len l ih => simp only [Loc.moved, Env.loc, Env.position, ih.1, and_self]
+  | plus a b iha ihb | minus a b iha ihb => simp only [Loc.moved, Env.loc, Env.position, iha.2, ihb.2, and_self]
+  | over a k ih | rest a k ih | cut a k ih => simp only [Loc.moved, Env.loc, Env.position, ih.2, and_self]
+  | _ => simp only [Loc.moved, and_self]
+
 /-- What belongs to the names of a condition. -/
 structure Named (n : Nat) (qs : List Every) (E F : Env) : Prop where
   like : E.Like F
@@ -427,6 +457,16 @@ theorem fact_sound {n : Nat} {qs : List Every} (h : Named n qs E F) {f : Fact} {
     by_cases hk : (i : Int) = F.position p
     · exact .inr (.inr (by rw [(at_sound h ha).2 fun n hn _ => by rw [hn] at hk; simp only [Env.position] at hk; omega, ← hk]; exact hp))
     · exact .inr (.inl hk)
+  | moved p q a addr =>
+    cases ht
+    simp only [Env.prop, number_sound]
+    by_cases hk : F.position p = F.position q
+    · refine .inr ?_
+      obtain ⟨h1, h2⟩ := moved_sound hk a
+      cases addr
+      · simp only [Bool.false_eq_true, ite_false, Env.prop, number_sound, h2]
+      · simp only [ite_true, Env.prop, Env.int, h1]
+    · exact .inl hk
 
 open Classical in
 /-- The names exist. -/

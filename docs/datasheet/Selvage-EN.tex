@@ -10,7 +10,7 @@
 \doceyebrow{C\# contracts proved with Lean 4}
 \docshort{Selvage}
 \docversion{0.1}
-\docdate{2\,Jan\,2027, revision 82}
+\docdate{2\,Jan\,2027, revision 83}
 \docclassification{Public}
 
 % The documents under docs/ are only in the repository; a reader of this PDF gets there by the link.
@@ -390,7 +390,8 @@ Where a condition of \code{Spec.Throws} holds before the call, the method has to
 it has to return. The clauses in the loop only help the proof and are no part of the contract: a wrong one leaves the rule open.
 A loop can read the entries of an array or a list with an index, keep references in local variables and change an object that the method itself made
 before the loop. That everything else in memory stays as it was is proven, not assumed. Its clauses can say what holds for the
-entries passed so far: \code{xs.Take(i).All(x => x != k)}. An object made in a pass, and a change to an object of the caller in the loop or before it, are not covered.
+entries passed so far: \code{xs.Take(i).All(x => x != k)}, and in a \code{foreach} \code{xs.Take(passed).All(x => x != k)}.
+An object made in a pass, and a change to an object of the caller in the loop or before it, are not covered.
 Limits are in \repodoc{adr/ADR-12-exceptions-and-loops.md}.
 
 \subsection{Not part of the shipped assembly}
@@ -452,7 +453,7 @@ Selvage chooses a strategy by signature and body. The names are the identifiers 
   \code{bool-cases} & \code{bool} parameters only, \code{bool} return & Evaluates the compiled method for every assignment. Any body within the CIL model.\\
   \code{transition-cases} & \code{[Transition]} & One lemma per pair of state and action, at most 64 times 64. Any body within the CIL model.\\
   \code{small-range} & Static methods on numbers and \code{bool} whose types and precondition leave at most 256 inputs, without objects, arrays and \code{Nullable} & Runs the compiled method in the kernel for every input, also through loops and products.\\
-  \code{program} & Everything else: numbers, enums and classes as parameters or result, instance methods, branches, local variables, \code{switch}, calls within the assembly, \code{new}, lambdas made in the method, new arrays of a constant length up to 256 (added since \code{1.1.0}), two arrays or lists compared with \code{Spec.SameValues} or \code{Spec.SameValuesInAnyOrder}, exceptions named with \code{Spec.Throws}, loops with \code{Spec.Invariant}, also over the entries of an array or a list, with clauses about those passed so far & Runs the method with every method it reaches symbolically, over all heaps and at most 512 paths; a branch whose sides only compute numbers counts once (versions after 1.1.1). What is left is linear arithmetic.\\
+  \code{program} & Everything else: numbers, enums and classes as parameters or result, instance methods, branches, local variables, \code{switch}, calls within the assembly, \code{new}, lambdas made in the method, new arrays of a constant length up to 256 (added since \code{1.1.0}), two arrays or lists compared with \code{Spec.SameValues} or \code{Spec.SameValuesInAnyOrder}, exceptions named with \code{Spec.Throws}, loops with \code{Spec.Invariant}, also over the entries of an array or a list with an index or with \code{foreach} (\repodoc{adr/ADR-80-foreach.md}), with clauses about those passed so far & Runs the method with every method it reaches symbolically, over all heaps and at most 512 paths; a branch whose sides only compute numbers counts once (versions after 1.1.1). What is left is linear arithmetic.\\
 \end{labstable}
 
 \subsection{Outside the automation}
@@ -494,7 +495,7 @@ The nearest \code{selvage.config} beside the project or above it sets \code{debu
 
 The sample projects are subjects for demonstration. All of them are proven without a Lean file
 in the project: \code{samples/Discounts} (one method), \code{samples/Examples} (ten methods), \code{samples/Objects} (thirty), \code{samples/Enums}
-(six), \code{samples/Programs} (89), \code{samples/Native} (five), \code{samples/Payments} (three), \code{samples/Reconciliation} (eight),
+(six), \code{samples/Programs} (92), \code{samples/Native} (five), \code{samples/Payments} (three), \code{samples/Reconciliation} (eight),
 \code{samples/Invoice}, \code{samples/Filing} and \code{samples/Starter}.
 
 % =============================================================================
@@ -870,7 +871,7 @@ public static long ApplyDiscount(long amount, long discount)
 \subsection{Practical notes}
 
 \begin{itemize}
-  \item Keep verified methods small, and give every loop \code{Spec.Invariant} and \code{Spec.Decreases} unless it compares two arrays or lists, or the precondition leaves only a small range. A branch multiplies the paths of the proof, also in a called
+  \item Keep verified methods small, and give every loop \code{Spec.Invariant} and, unless it is a \code{foreach}, \code{Spec.Decreases}, unless it compares two arrays or lists, or the precondition leaves only a small range. A branch multiplies the paths of the proof, also in a called
         method. Two kinds do not: those in a method that returns \code{bool} and only reads (versions after 1.1.0), and those whose two sides only move, add, subtract or multiply numbers without a check (versions after 1.1.1).
   \item Say with \code{Spec.Old} which fields stay as they are. A field that no clause mentions may change.
   \item Use \code{checked} arithmetic. The range proof is part of the strategy, and overflow is
@@ -890,7 +891,7 @@ public static long ApplyDiscount(long amount, long discount)
   \item Whatever lies outside the four strategies stays open and blocks the build.
   \item Only \code{net11.0} is verified, and only optimised code. The proof of a Debug build is about its optimised form and not about the DLL in \code{bin/Debug}; code below \code{\#if DEBUG} is not part of it.
   \item A rule is released only with a proof that its precondition can be met. The input for it comes from a search; \code{SEL1003} is therefore no proof that the precondition is contradictory.
-  \item Loops over more than a small range, other than the comparison of two arrays or lists and loops of the marked method with \code{Spec.Decreases}, structs in fields or changed in place, work on strings other than comparisons, \code{Length}, characters at constant indices, a constant start or end (\repodoc{adr/ADR-60-starts-and-ends-of-strings.md}), an \code{int} or a \code{long} as text with the invariant culture and an enum as its name (\repodoc{adr/ADR-64-numbers-and-enums-as-text.md}, \repodoc{adr/ADR-71-text-of-a-long.md}) and joining them as in \repodoc{adr/ADR-31-joined-texts.md} and \repodoc{adr/ADR-40-built-texts.md}, arrays beyond \repodoc{adr/ADR-29-new-arrays.md}, other collections, other calls into .NET and floating-point operations beyond ADR-45 are not covered.
+  \item Loops over more than a small range, other than the comparison of two arrays or lists and loops of the marked method with \code{Spec.Invariant}, structs in fields or changed in place, work on strings other than comparisons, \code{Length}, characters at constant indices, a constant start or end (\repodoc{adr/ADR-60-starts-and-ends-of-strings.md}), an \code{int} or a \code{long} as text with the invariant culture and an enum as its name (\repodoc{adr/ADR-64-numbers-and-enums-as-text.md}, \repodoc{adr/ADR-71-text-of-a-long.md}) and joining them as in \repodoc{adr/ADR-31-joined-texts.md} and \repodoc{adr/ADR-40-built-texts.md}, arrays beyond \repodoc{adr/ADR-29-new-arrays.md}, other collections, other calls into .NET and floating-point operations beyond ADR-45 are not covered.
   \item A rule at a virtual method is about its own body, not about an override in a subclass.
   \item The author has not signed the packages; they carry the repository signature of nuget.org.
   \item A required rule is protected by a file in the project; there is no approval authority

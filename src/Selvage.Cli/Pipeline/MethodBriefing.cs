@@ -72,8 +72,10 @@ public static class MethodBriefing
         var code = MethodSignalsReader.Within(model.GetOperation(syntax)!, [.. AttributeContracts.SpecCalls(model, syntax)]).ToList();
         var written = code.Select(MethodSignalsReader.Target).OfType<ISymbol>().Distinct(SymbolEqualityComparer.Default).Select(s => s!.Name).ToList();
         var thrown = code.OfType<IThrowOperation>().Select(t => Unconverted(t.Exception)?.Type).OfType<ITypeSymbol>().Distinct(SymbolEqualityComparer.Default).Select(t => t!.ToMinimalDisplayString(model, syntax.SpanStart)).ToList();
-        var loops = code.OfType<ILoopOperation>().Where(l => l.Syntax is ForStatementSyntax or WhileStatementSyntax or DoStatementSyntax)
-            .Select(l => new LoopFrame(ForecastPlace.Of(l.Syntax.GetLocation().GetLineSpan(), directory), ["Spec.Invariant(() => <<condition: what holds each time the loop decides whether to go on>>);", "Spec.Decreases(() => <<number: never negative and smaller after each pass>>);"])).ToList();
+        var loops = code.OfType<ILoopOperation>().Where(l => l.Syntax is ForStatementSyntax or WhileStatementSyntax or DoStatementSyntax || GoesThrough(l))
+            .Select(l => new LoopFrame(ForecastPlace.Of(l.Syntax.GetLocation().GetLineSpan(), directory), l is IForEachLoopOperation
+                ? ["Spec.Invariant((int passed) => <<condition: what holds each time the loop decides whether to go on, when it has gone through this number of entries>>);"]
+                : ["Spec.Invariant(() => <<condition: what holds each time the loop decides whether to go on>>);", "Spec.Decreases(() => <<number: never negative and smaller after each pass>>);"])).ToList();
         var names = ClauseNames.Of(compilation, method);
         return answer with
         {
@@ -84,6 +86,10 @@ public static class MethodBriefing
             AskUser = Questions(method, forecast.Signals, written, thrown),
         };
     }
+
+    /// <summary>A <c>foreach</c> that is described (ADR-80). It needs no <c>Spec.Decreases</c>: it ends with the last entry.</summary>
+    private static bool GoesThrough(ILoopOperation loop) => loop is IForEachLoopOperation each && Unconverted(each.Collection)?.Type is IArrayTypeSymbol { IsSZArray: true }
+        or INamedTypeSymbol { MetadataName: "List`1" or "IReadOnlyList`1", ContainingNamespace.Name: "Generic", DeclaringSyntaxReferences.IsEmpty: true };
 
     private static IOperation? Unconverted(IOperation? operation) => operation is IConversionOperation { IsImplicit: true } conversion ? conversion.Operand : operation;
 
@@ -135,7 +141,7 @@ public static class MethodBriefing
             return new LikelyStrategy("cases", $"The type of {method.Parameters[0].Name} has at most {SmallRanges.MaxCases} values, and each can be run.");
         }
 
-        return loops > 0 ? new LikelyStrategy("loop", "The method has a loop, so every loop needs an invariant and a number that gets smaller.")
+        return loops > 0 ? new LikelyStrategy("loop", "The method has a loop, so every loop needs an invariant and, unless it is a foreach, a number that gets smaller.")
             : new LikelyStrategy("paths", "Every way through the method is followed, with the inputs left open.");
     }
 
