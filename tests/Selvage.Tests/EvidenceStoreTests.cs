@@ -73,6 +73,18 @@ public sealed class EvidenceStoreTests
         StringAssert.StartsWith(read.Problems[0], $"{Codes.ReportInvalid}: {Gone}/{JobFile.Evidence} is invalid: ");
     }
 
+    /// <summary>It is a problem of its rule like evidence that is no JSON. The times and the reason for a new proof are left out.</summary>
+    [TestMethod] // issue 490
+    public async Task EvidenceThatCannotBeOpenedIsAProblemOfItsRule()
+    {
+        using var evidence = new UnusableFile(Path.Combine(Rule(Gone), JobFile.Evidence));
+        var read = await EvidenceStore.ReadAsync(_directory.Path, _directory.Path, CancellationToken.None);
+        Assert.AreEqual((0, 1), Counts(read));
+        StringAssert.StartsWith(read.Problems[0], $"{Codes.ReportInvalid}: {Gone}/{JobFile.Evidence} or what it names cannot be read: ");
+        Assert.IsEmpty(await EvidenceStore.DurationsAsync(_directory.Path, [Gone], CancellationToken.None));
+        Assert.AreEqual(new EarlierRun(true, null, null), await EarlierRun.ReadAsync(Rule(Gone), CancellationToken.None));
+    }
+
     /// <summary>The answer of the second kernel lies in a file named after the digest in the evidence. Whether it is the right one is a matter of the decision; here it is only found, or not.</summary>
     // issue 460
     [TestMethod]

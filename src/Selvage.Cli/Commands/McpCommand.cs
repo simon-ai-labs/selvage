@@ -113,17 +113,17 @@ public static class McpCommand
         var file = Path.Combine(directory, McpConfiguration.FileName);
         try
         {
-            var text = McpConfiguration.Complete(File.Exists(file) ? File.ReadAllText(file) : null);
+            var text = McpConfiguration.Complete(Path.Exists(file) ? RunFiles.Use(file, File.ReadAllText) : null);
             if (text is null)
             {
                 Console.Out.WriteLine($"{McpConfiguration.FileName} has an entry selvage already. It was not changed.");
                 return ExitCodes.Fulfilled;
             }
 
-            File.WriteAllText(file, text);
+            RunFiles.Use(file, target => AtomicFile.Write(target, text));
             Console.Out.Write($"Written to {McpConfiguration.FileName}:\n\n{text}\n");
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
+        catch (JsonException e)
         {
             throw new UsageException($"{McpConfiguration.FileName} was not changed: {e.Message.TrimEnd('.')}.");
         }

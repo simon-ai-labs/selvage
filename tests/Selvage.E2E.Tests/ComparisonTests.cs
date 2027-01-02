@@ -39,17 +39,10 @@ public sealed class ComparisonTests
         var run = await fixture.RunAsync("verify", output);
         Assert.AreEqual(0, run.ExitCode, run.ToString());
         var rule = E2E.ReadResult(output).Results.Single();
-        var job = Path.Combine(E2E.ProfileDirectory(output), rule.Rule);
-        var hull = File.ReadAllText(Path.Combine(job, "hull.lean"));
-        StringAssert.Contains(hull, "System.Linq, Version=");
-        var stale = hull.Replace(" SHA-256 ", " stale ", StringComparison.Ordinal);
-        var evidence = E2E.ReadJson(Path.Combine(job, "evidence.json"));
-        evidence["hullSha256"] = Hashing.Sha256Hex(stale);
-        File.WriteAllText(Path.Combine(job, "hull.lean"), stale);
-        File.WriteAllText(Path.Combine(job, "evidence.json"), evidence.ToJsonString());
-        var check = await fixture.RunAsync("check", output);
-        Assert.AreEqual(ExitCodes.TechnicalError, check.ExitCode, check.ToString());
-        Assert.AreEqual(Codes.StatementMismatch, E2E.ReadResult(output).Results.Single().Code);
+        var evidence = new RuleEvidence(output, rule.Rule);
+        StringAssert.Contains(File.ReadAllText(Path.Combine(evidence.Job, JobFile.Hull)), "System.Linq, Version=");
+        evidence.ReplaceInProof(" SHA-256 ", " stale ");
+        evidence.IsRejected(await fixture.RunAsync("check", output), Codes.StatementMismatch);
 
         var again = await fixture.RunAsync("verify", output, "--reuse");
         Assert.AreEqual(0, again.ExitCode, again.ToString());

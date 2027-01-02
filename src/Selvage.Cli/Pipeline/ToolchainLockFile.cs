@@ -40,7 +40,7 @@ public sealed record ToolchainLockFile(string Path, ToolchainLock? Lock, string 
             var text = await File.ReadAllTextAsync(path, ct).ConfigureAwait(false);
             return new(path, EvidenceJson.Read<ToolchainLock>(text), "") { Digest = DigestOf(text) };
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
+        catch (Exception e) when (e.IsFileFailure || e is JsonException)
         {
             return new(path, null, e.Message);
         }

@@ -144,12 +144,5 @@ public sealed partial class ReferencedAssembliesTests
         StringAssert.Contains(Reason(image, Renamed(library, [0xFF, 0xFE, 0xFF, 0xFE])) ?? "accepted", "has a name that is no valid text");
     }
 
-    private static byte[] Renamed(byte[] image, byte[] name)
-    {
-        var at = image.AsSpan().IndexOf<byte>([0xC3, 0xA4, 0xC3, 0xA4]);
-        Assert.IsGreaterThan(0, at);
-        var changed = (byte[])image.Clone();
-        name.CopyTo(changed, at);
-        return changed;
-    }
+    private static byte[] Renamed(byte[] image, byte[] name) => ImageChanges.WithBytes(image, "C3A4C3A4", Convert.ToHexString(name));
 }

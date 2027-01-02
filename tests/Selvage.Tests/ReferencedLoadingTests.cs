@@ -549,7 +549,7 @@ public sealed partial class ReferencedAssembliesTests
     {
         var image = Loading("public class K : " + type);
         var token = TestImage.Method(image, method, "K");
-        var changed = TestAssemblies.WithMethodFlags(image, token, 0, removed: removed);
+        var changed = ImageChanges.WithMethodFlags(image, token, 0, removed: removed);
 
         IsAnswered(reason, reason is null ? "True" : "TypeLoadException", changed, Changed());
     }

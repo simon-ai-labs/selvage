@@ -98,8 +98,7 @@ public sealed class AssemblyInspectorShapeTests
     {
         var image = TestAssemblies.Compile("Small", "public static class T { public static int M(int[,] a) => 1; }");
         // One parameter, int, then ELEMENT_TYPE_ARRAY of int with two dimensions, no sizes and two lower bounds of 0 (ECMA-335 II.23.2.13).
-        var at = image.AsSpan().IndexOf<byte>([0x00, 0x01, 0x08, 0x14, 0x08, 0x02, 0x00, 0x02]) + 5;
-        image[at] = (byte)rank;
+        image.AsSpan(ImageChanges.Only(image, [0x00, 0x01, 0x08, 0x14, 0x08, 0x02, 0x00, 0x02]))[5] = (byte)rank;
         return image;
     }
 
@@ -111,7 +110,7 @@ public sealed class AssemblyInspectorShapeTests
     [DataRow((CorFlags)0, 0, true, DisplayName = "mixed mode")]
     public void NativeCodeBesidesTheIlIsReadFromTheHeader(CorFlags flags, int nativeHeaderSize, bool native)
     {
-        var image = TestAssemblies.WithCliHeader(File.ReadAllBytes(ShapesPath), flags, nativeHeaderSize);
+        var image = ImageChanges.WithCliHeader(File.ReadAllBytes(ShapesPath), flags, nativeHeaderSize);
 
         Assert.AreEqual(native, AssemblyInspector.HasNativeCode(image));
         Assert.AreEqual(native, InspectBytes(image).HasNativeCode);
@@ -1151,7 +1150,7 @@ public sealed class CommandLineTests
         File.WriteAllBytes(file, image);
         Assert.AreEqual(0, ProcessState.Run("inspect", file).Exit, "Neighbouring case, the same DLL without damage.");
 
-        File.WriteAllBytes(file, TestAssemblies.WithDamagedMetadata(image));
+        File.WriteAllBytes(file, ImageChanges.WithDamagedMetadata(image));
         var run = ProcessState.Run("inspect", file);
         Assert.AreEqual(ExitCodes.TechnicalError, run.Exit);
         StringAssert.StartsWith(run.Error, "SEL4005: The file is damaged. ");
@@ -1251,7 +1250,7 @@ public sealed class CommandLineTests
     public async Task OnlyAnUnusableArgumentIsAUsageError()
     {
         using var state = new ProcessState();
-        foreach (var mistake in new Exception[] { new ArgumentException("An item with the same key has already been added."), new ArgumentNullException("key"), new ArgumentOutOfRangeException("index"), new InvalidOperationException("no") })
+        foreach (var mistake in new Exception[] { new ArgumentException("An item with the same key has already been added."), new ArgumentNullException("key"), new ArgumentOutOfRangeException("index"), new InvalidOperationException("no"), new IOException("no"), new UnauthorizedAccessException("no") }) // issue 490: what does not come from RunFiles
         {
             Assert.AreSame(mistake, await Assert.ThrowsAsync<Exception>(() => CommandLine.RunAsync(["verify"], (_, _, _) => Task.FromException<int>(mistake), CancellationToken.None)));
         }
@@ -1265,6 +1264,23 @@ public sealed class CommandLineTests
         }, CancellationToken.None));
         CollectionAssert.AreEqual(new[] { "verify", "--reuse" }, given);
         Assert.AreEqual($"Error: {Codes.InvalidArguments}: The option --out is missing.\n", state.Error);
+    }
+
+    /// <summary>A place that cannot be used is a mistake of the user or of the machine, and the message names it.</summary>
+    [TestMethod] // issue 490
+    public void AnOutputBelowAFileIsNamed()
+    {
+        using var directory = new TempDirectory();
+        var file = Path.Combine(directory.Path, "afile");
+        File.WriteAllText(file, "");
+        var output = Path.Combine(file, "x");
+
+        var (exit, _, error) = ProcessState.Run("accept", "--lock", Path.Combine(Repo.Root, "eng", "toolchain.lock.json"), "--project", Path.Combine(directory.Path, "App.csproj"), "--proofs", directory.Path, "--out", output);
+
+        Assert.AreEqual(ExitCodes.TechnicalError, exit);
+        StringAssert.StartsWith(error, $"Error: {Codes.ToolFailure}: '{output}' cannot be used: ");
+        Assert.HasCount(2, error.Split('\n'), error);
+        Assert.AreEqual("", File.ReadAllText(file));
     }
 
     /// <summary>The runtime refuses an empty path with a message about a parameter of its own. For Windows spaces alone are empty as well.</summary>

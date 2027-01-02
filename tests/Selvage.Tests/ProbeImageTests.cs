@@ -57,10 +57,10 @@ public sealed class ProbeImageTests
         var image = TestAssemblies.Compile("S", Source, Platform.Arm64);
         Assert.IsNotNull(ProbeImage.Adapted(image, Architecture.X64), "Neighbouring case, the DLL of the compiler.");
 
-        Assert.IsNull(ProbeImage.Adapted(TestAssemblies.WithCliHeader(image, CorFlags.ILOnly, 148), Architecture.X64), "It names a native header.");
-        Assert.IsNull(ProbeImage.Adapted(TestAssemblies.WithCliHeader(image, CorFlags.ILLibrary, 0), Architecture.X64), "It does not claim to be pure IL.");
-        Assert.IsNull(ProbeImage.Adapted(TestAssemblies.WithMachine(TestAssemblies.NativeImage(), (int)Machine.Arm64), Architecture.X64), "It has no IL at all.");
-        Assert.IsNull(ProbeImage.Adapted(TestAssemblies.WithMachine(TestAssemblies.Compile("S", Source), (int)Machine.Arm64), Architecture.X64), "Its header has the form for 32 bits.");
+        Assert.IsNull(ProbeImage.Adapted(ImageChanges.WithCliHeader(image, CorFlags.ILOnly, 148), Architecture.X64), "It names a native header.");
+        Assert.IsNull(ProbeImage.Adapted(ImageChanges.WithCliHeader(image, CorFlags.ILLibrary, 0), Architecture.X64), "It does not claim to be pure IL.");
+        Assert.IsNull(ProbeImage.Adapted(ImageChanges.WithMachine(TestAssemblies.NativeImage(), (int)Machine.Arm64), Architecture.X64), "It has no IL at all.");
+        Assert.IsNull(ProbeImage.Adapted(ImageChanges.WithMachine(TestAssemblies.Compile("S", Source), (int)Machine.Arm64), Architecture.X64), "Its header has the form for 32 bits.");
         Assert.ThrowsExactly<BadImageFormatException>(() => ProbeImage.Adapted([1, 2, 3], Architecture.X64), "No image at all.");
     }
 
@@ -74,7 +74,7 @@ public sealed class ProbeImageTests
         foreach (var (platform, name) in new[] { (Platform.X86, "x86"), (Platform.Arm, "arm"), (Platform.Itanium, "another platform") })
         {
             Assert.AreEqual(Refusal("S.dll", name, "x64"), ProbeImage.Refusal("S.dll", Built(platform), Architecture.X64));
-            foreach (var native in new[] { TestAssemblies.WithCliHeader(Built(platform), CorFlags.ILOnly, 148), TestAssemblies.WithCliHeader(Built(platform), CorFlags.ILLibrary, 0) })
+            foreach (var native in new[] { ImageChanges.WithCliHeader(Built(platform), CorFlags.ILOnly, 148), ImageChanges.WithCliHeader(Built(platform), CorFlags.ILLibrary, 0) })
             {
                 Assert.AreEqual(Refusal("S.dll", name, "x64", native: true), ProbeImage.Refusal("S.dll", native, Architecture.X64), "PlatformTarget does not remove native code.");
             }
@@ -185,11 +185,11 @@ public sealed class ProbeImageTests
         AssertFails(Refusal("Dep.dll", "x86"), Child("Same", "Dep.Light", "4", SubjectFor(Platform.AnyCpu), Dep(Platform.X86)));
 
         // A ReadyToRun image for Linux on arm64 or x64 has the system in the field of the architecture. It is not adapted.
-        var native = TestAssemblies.WithMachine(TestAssemblies.WithCliHeader(Dep(Other), CorFlags.ILLibrary, 148), (Own == Architecture.X64 ? 0xAA64 : 0x8664) ^ 0x7B79);
+        var native = ImageChanges.WithMachine(ImageChanges.WithCliHeader(Dep(Other), CorFlags.ILLibrary, 148), (Own == Architecture.X64 ? 0xAA64 : 0x8664) ^ 0x7B79);
         AssertFails(Refusal("Dep.dll", "another platform", native: true), Child("Next", "Int32", "5", SubjectFor(Platform.AnyCpu), native));
 
         // A file that is no assembly is one on no machine.
-        foreach (var image in new[] { [1, 2, 3], TestAssemblies.WithMachine(TestAssemblies.NativeImage(), (int)Machine.Arm) })
+        foreach (var image in new[] { [1, 2, 3], ImageChanges.WithMachine(TestAssemblies.NativeImage(), (int)Machine.Arm) })
         {
             Assert.AreEqual((0, "throw System.BadImageFormatException\n", ""), Child("Next", "Int32", "5", SubjectFor(Platform.AnyCpu), image));
         }

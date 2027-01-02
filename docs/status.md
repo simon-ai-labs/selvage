@@ -1,6 +1,6 @@
 # State of the pilot against the implementation plan
 
-As of 2027-01-01, the published version is [1.1.2](release-notes-1.1.2.md). The previous release was `1.1.1`. `1.0.1` is `1.0.0` with the rules about objects of [ADR-05](adr/ADR-05-objects-enums-lambdas.md). The runs below were made on the branches `release/candidate-2` and `test/cil-model`, before the version number was raised, unless a row says otherwise. This page names what is built and verified and
+As of 2027-01-01, the published version is [1.5.0](release-notes-1.5.0.md). The previous release was `1.1.2`. `1.0.1` is `1.0.0` with the rules about objects of [ADR-05](adr/ADR-05-objects-enums-lambdas.md). The runs below were made on the branches `release/candidate-2` and `test/cil-model`, before the version number was raised, unless a row says otherwise. This page names what is built and verified and
 what is missing.
 
 ## In development for 1.7.0
@@ -43,9 +43,15 @@ Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: the Release build, the p
 ended without a diagnostic. Lean ended from outside (code 137) is `SEL4010` instead of `SEL3002`. The proof library, the axioms and the generated proofs are unchanged. What each issue of this version costs stands in [library-size.md](library-size.md); the issue stays open until the last row.
 Run on Linux x64 with the SDK 11.0.100 and Lean 4.37.1: the Release build, the unit tests, the end-to-end tests `OracleTests`, `ToolTests` and `SkillTests`, and `eng/acceptance/run.sh`. A rule with 300 multiplications in a row was `SEL4010` before and is `SEL3002` now. **Not run:** the other end-to-end tests and the coverage.
 
-## Version 1.5.0
+## Release candidate 1.5.1
 
-Version `1.5.0` was published on 2027-01-01. It contains `1.1.3`, `1.2.0` and `1.3.0`, which were never published on their own. Run on 2027-01-01 on Linux x64 with the SDK 11.0.100 and Lean 4.37.1, with this version number and without kept proofs:
+Version `1.5.1` is prepared and not published. It gives the extension for VS Code the name `selvage-live-verification`, because the Marketplace refused `selvage`, which belongs to another product. Nothing else changes. Run on 2027-01-01 on Linux x64 with the SDK 11.0.100 and Lean 4.37.1, with this version number and without kept proofs:
+the extension was built with the new name; with the package `Selvage.Sdk` of this checkout 150 of 150 methods of the samples were proven and 150 of 150 of `samples/Refuted` refuted, in Release and in Debug; the eleven runs of `Invoice` and `Filing` ended as expected;
+and the unit tests (4356 of 4356 in `Selvage.Tests`, 1558 of 1558 in `Selvage.Frontend.Tests`). The end-to-end tests, Windows, the Mac, the tests of the extensions in the editors and the coverage were left to the CI. See the [release notes](release-notes-1.5.1.md).
+
+## Changes in 1.5.0
+
+Version `1.5.0` was published on 2027-01-01, on GitHub and to nuget.org. The Marketplace refused the extension for VS Code ([run](https://github.com/simon-ai-labs/selvage/actions/runs/53177891988/job/164674628969)). It contains `1.1.3`, `1.2.0` and `1.3.0`, which were never published on their own. Run on 2027-01-01 on Linux x64 with the SDK 11.0.100 and Lean 4.37.1, with this version number and without kept proofs:
 the four packages were built; the library with its conformance runs; with the package `Selvage.Sdk` of this checkout 150 of 150 methods of the samples were proven and 150 of 150 of `samples/Refuted` refuted, in Release and in Debug; the eleven runs of `Invoice` and `Filing` ended as expected;
 and the unit tests (4317 of 4317 in `Selvage.Tests`, 1558 of 1558 in `Selvage.Frontend.Tests`). These runs were made at `cb00dd7`, before the [security fixes](#security-fixes) were merged. That merged state, the end-to-end tests, Windows, the Mac, the extensions and the coverage were left to the CI. See the [release notes](release-notes-1.5.0.md).
 
@@ -553,7 +559,7 @@ not know is refused with a text of its own. No false proof was involved. The pro
 `Selvage.Tests`, 1037 of 1037 in `Selvage.Frontend.Tests`). The other end-to-end tests, the acceptance of the samples and the coverage were left to the CI.
 
 **`verify`, `check`, `accept` and `doctor` crashed if the directory named with `--proofs` does not exist ([issue 242](https://github.com/simon-ai-labs/selvage/issues/242), 2026-12-25).** They end in `SEL4010` now, with the command that creates the directory; `init` does so if it cannot
-create it. `--out` and `--required` with an unusable path still crash. The proof library, the axioms and the lock are unchanged. Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: the Release build of the command-line tool and what it needs, the unit tests (1802 of 1802 in `Selvage.Tests`,
+create it. The same for `--out` and `--required` with an unusable path came with [issue 490](https://github.com/simon-ai-labs/selvage/issues/490). The proof library, the axioms and the lock are unchanged. Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: the Release build of the command-line tool and what it needs, the unit tests (1802 of 1802 in `Selvage.Tests`,
 1037 of 1037 in `Selvage.Frontend.Tests`). The other end-to-end tests, the acceptance of the samples and the coverage were left to the CI.
 
 **The tool crashed on some refuted rules with a `Nullable` ([issue 251](https://github.com/simon-ai-labs/selvage/issues/251), 2026-12-25).** If a method has `-a` or `!b` on a `Nullable` without a value, the search for the reached line ended in an exception instead of the counterexample.

@@ -111,20 +111,10 @@ public sealed class ProgramRuleTests
         // The called constructor is another one; the method itself has the same bytes. The proof file belongs to the program, so it does not fit.
         var sample = await Proven.Value;
         var outDir = sample.CopyEvidence("tables");
-        var job = Path.Combine(E2E.ProfileDirectory(outDir), Result(outDir, "Add").Rule);
-        var hull = File.ReadAllText(Path.Combine(job, "hull.lean"));
-        var altered = hull.Replace("(some 0x71000003", "(some 0x71000002", StringComparison.Ordinal);
-        Assert.AreNotEqual(hull, altered);
-        var evidence = E2E.ReadJson(Path.Combine(job, "evidence.json"));
-        evidence["hullSha256"] = Hashing.Sha256Hex(altered);
-        File.WriteAllText(Path.Combine(job, "hull.lean"), altered);
-        File.WriteAllText(Path.Combine(job, "evidence.json"), evidence.ToJsonString());
+        var evidence = new RuleEvidence(outDir, Result(outDir, "Add").Rule);
+        evidence.ReplaceInProof("(some 0x71000003", "(some 0x71000002");
 
-        var run = await sample.Fixture.RunAsync("check", outDir);
-
-        Assert.AreEqual(ExitCodes.TechnicalError, run.ExitCode, run.ToString());
-        Assert.AreEqual(ResultStatus.Error, Result(outDir, "Add").Status);
-        Assert.AreEqual(Codes.StatementMismatch, Result(outDir, "Add").Code, Result(outDir, "Add").Reason);
+        evidence.IsRejected(await sample.Fixture.RunAsync("check", outDir), Codes.StatementMismatch);
         Assert.AreEqual(ResultStatus.Proven, Result(outDir, "Of").Status, "The neighbouring rule keeps its evidence.");
     }
 

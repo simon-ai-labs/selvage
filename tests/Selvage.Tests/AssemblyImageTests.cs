@@ -74,7 +74,7 @@ public sealed class AssemblyImageTests
     private const string Alike = "The assembly has two types whose namespace and name read Cell. No compiler writes that, and one could be taken for the other; that is outside the profile.";
 
     /// <summary>The DLL of the source with the nested type in front of the one around it.</summary>
-    private static byte[] Disordered(byte[] bytes) => TestAssemblies.WithRow(bytes, TableIndex.NestedClass, 1, 2, _ => 0x3FF);
+    private static byte[] Disordered(byte[] bytes) => ImageChanges.WithRow(bytes, TableIndex.NestedClass, 1, 2, _ => 0x3FF);
 
     private static byte[] WithTwoCells(byte[] bytes) => TypeNames.RenameDefinition(bytes, "Shelf", "", "Cell");
 

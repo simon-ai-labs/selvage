@@ -321,7 +321,7 @@ public static class Prober
     {
         var inputFile = Path.Combine(workDirectory, JobFile.ProbeInput);
         // nosemgrep: csharp.lang.security.filesystem.unsafe-path-combine.unsafe-path-combine - fixed name in the work directory of the tool
-        await File.WriteAllLinesAsync(inputFile, input, ct).ConfigureAwait(false);
+        await RunFiles.WriteLinesAsync(inputFile, input, ct).ConfigureAwait(false);
         // Both JIT modes and both kinds of input use the same child-only 256 MiB managed heap limit.
         var settings = new Dictionary<string, string?>(environment ?? Standard)
         {

@@ -191,6 +191,14 @@ exit code and the line of Lean that failed, always with \code{SEL4010}, as \code
 {If a directory could not be written to and had the lock file of an earlier run, Selvage took every error for a lock that somebody holds. \code{selvage setup} and \code{selvage verify --out} then waited without end, and a build proved one rule at a time without a word. Now only a file that another process has open counts as
 held, and everything else is said at once with its reason.}
 
+\change{489}{\code{.mcp.json} and \code{selvage.required.json} stay whole if writing them fails}
+{\code{selvage mcp --configure} and \code{selvage approve} emptied the file before they filled it, so a full disk or the end of the process cost its old content, in \code{.mcp.json} also the entries of other servers. Now the new text is written beside the file, which is then replaced in one step. Links, access rights and
+the refusal of a read-only file stay. The command needs the right to write in the directory.}
+
+\change{490}{A place that cannot be used is a message and no crash}
+{If Selvage could not write where \code{--out} or \code{--required} pointed, for example below a file or on a full disk, the command ended with a stack trace, and \code{selvage bind --format json} gave no document. Now it ends with \code{SEL4010}, the path and the reason. Evidence that cannot be opened is a problem of its rule,
+\code{SEL4007}, and \code{selvage mcp --configure} no longer blames an argument when the file is the problem.}
+
 \subsection{Documentation}
 
 \change{524}{A private way to report a false proof or a weakness}
@@ -219,6 +227,9 @@ held, and everything else is said at once with its reason.}
 \change{538}{A failed test says which value was wrong}
 {The tests use MSTest 4.5.3, because only the latest version is supported, and its rules are on. At about 200 places a test only said that something was not true; now it names the value or the list it looked at.}
 
+\change{529}{End-to-end tests of a refusal name the status and the code}
+{Some tests with the real prover only asked that a rule is not proven or that the exit code is not 0. An error of a tool fits that as well, so such a test could be green and have checked nothing. They now name the status, the code and a part of the reason.}
+
 \change{536}{No test passes on Windows with half of its checks left out}
 {Two tests ended early on Windows and were reported as passed, one of them before it had tried that a wrong proof library is refused. One now runs there as a whole, the part of the other about links is reported as skipped, and a check finds the next test of this kind.}
 
@@ -233,6 +244,25 @@ held, and everything else is said at once with its reason.}
 
 \change{530}{The tests find, load and run a method in one way}
 {Nearly every test class had its own copy of the code that finds the method under test, asks the extractor about it and runs it. They now share one, which also keeps a loaded DLL for the whole run, as the measurement of the coverage needs it. A test that changes a source now fails if the text to replace is not there; before, it went on with the unchanged source.}
+
+\change{531}{A test that changes a DLL fails at once if it does not change the place it means}
+{Many tests show that Selvage refuses a DLL that no compiler writes. They now name the instruction or the row they change, and a change that finds its place not at all or more than once ends the test with that reason; before, it could land somewhere else in the file without a word.}
+
+% =============================================================================
+\section{Version 1.5.2 (in development)}
+
+Not published yet.
+
+\subsection{Safety of the verification}
+
+\change{614}{No rule is lost next to a clause at a loop}
+{A method with a parameter type that Selvage does not support, and with \code{Spec.Invariant} or \code{Spec.Decreases} at a loop, is refused with \code{SEL1009}. Before, its rule disappeared without a message and the build passed with the other rules; version 1.5.0 does this, so look for such methods if you use it.}
+
+% =============================================================================
+\section{Version 1.5.1 (release candidate)}
+
+Not published yet. The extension for VS Code is named \code{selvage-live-verification}, after what it does. The Marketplace had refused
+\code{selvage}, because another product has this name. Nothing else changes, and no issue belongs to it.
 
 % =============================================================================
 \section{Version 1.5.0 (1 January 2027)}

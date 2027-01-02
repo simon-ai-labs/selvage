@@ -47,7 +47,7 @@ public sealed class KernelRun(SecondKernel kernel, string proofRoot, string dire
         {
             foreach (var question in questions)
             {
-                File.Delete(Path.Combine(directory, question.Proof.Rule, SecondKernel.ProofModule));
+                RunFiles.Delete(Path.Combine(directory, question.Proof.Rule, SecondKernel.ProofModule));
             }
         }
     }
