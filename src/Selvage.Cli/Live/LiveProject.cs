@@ -31,8 +31,8 @@ public sealed record LiveProject
 
     public static string FileOf(string project) => System.IO.Path.Combine(System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(project))!, "obj", System.IO.Path.GetFileNameWithoutExtension(project) + ".selvage.live.txt");
 
-    /// <summary>Reads the file for a project.</summary>
-    public static (LiveProject? Project, string? Problem) Read(string project)
+    /// <summary>The lines <c>key=value</c> of the file, whatever the project is: where the last build left its result stands there for every one. Each key of <c>once</c> is there.</summary>
+    internal static (ILookup<string, string>? Lines, string? Problem) Lines(string project)
     {
         string[] lines;
         try
@@ -56,6 +56,18 @@ public sealed record LiveProject
             || !string.Equals(System.IO.Path.GetFullPath(values["project"].First()), System.IO.Path.GetFullPath(project), StringComparison.OrdinalIgnoreCase))
         {
             return (null, "What the last build left for the editor comes from another version of Selvage or from another project. Build the project again.");
+        }
+
+        return (values, null);
+    }
+
+    /// <summary>Reads the file for a project.</summary>
+    public static (LiveProject? Project, string? Problem) Read(string project)
+    {
+        var (values, problem) = Lines(project);
+        if (values is null)
+        {
+            return (null, problem);
         }
 
         if (values["contracts"].Any())

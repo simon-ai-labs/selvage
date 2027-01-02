@@ -106,6 +106,21 @@ stack trace, a wrong line or silence came before, a diagnostic says what is wron
 \change{467}{A rule about a set or dictionary that may be null is checked}
 {A rule that only asks whether a field with a set or dictionary is there ended in \code{SEL4010} if the keys were texts, a \code{Guid} or another type without a number. It is now proven or refuted like one about any other field.}
 
+\change{465}{A short method with an empty Nullable or an array is proven}
+{For a method with at most 256 inputs Selvage runs every case. It chose that also where the method uses an empty \code{Nullable} or reads an array, which the proof library refuses, and a true rule stayed open. Such a method now gets the ordinary proof, or a message that says what is missing.}
+
+\change{466}{The search of a method on long texts fits into its memory}
+{Every input of the search carried all texts of all inputs. For a limit such as 255 characters the process ran out of memory, and the rule ended in \code{SEL4010}. An input now has only the texts it uses, and none is tried twice.}
+
+\change{469}{An int? beside a double or a decimal gets a message}
+{A clause such as \code{q > 0.5} for an \code{int?} ended the tool with a stack trace, and in the editor all messages of the project were missing. It now gets \code{SEL1006} or \code{SEL1001} at its place, as the same comparison with an \code{int} does.}
+
+\change{476}{The last result is that of the project you ask for, also after a build that changed nothing}
+{\code{selvage result} kept calling a result outdated after a checkout, and could say that everything is proven about another project in the same directory or about a file saved while the verifier ran. The next build now settles the first, the others get no verdict, and \code{selvage status} follows \code{SelvageOutput} and \code{SelvageRequired} as the build does.}
+
+\change{468}{A violation stays known if a later input ends the process}
+{If a method overflowed the stack or ended the process at one input, the search forgot what it had found before, and the message was only that a tool failed. The inputs before that one now run again: a violation is \code{SEL2001} with its input, and otherwise \code{SEL4010} names the input at which the process ended.}
+
 \subsection{Damaged and unusual input}
 
 \change{479}{Damaged code in a class no longer ends the run}

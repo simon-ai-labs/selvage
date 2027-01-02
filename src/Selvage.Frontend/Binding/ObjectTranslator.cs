@@ -501,7 +501,22 @@ namespace Selvage.Frontend.Binding
 
         private OptionalExpr? Optional(IOperation op)
         {
-            var value = ContractBinder.OptionalValue(op.Type)!;
+            if (ContractBinder.OptionalValue(op.Type) is not { } value)
+            {
+                // Beside a double or a decimal C# converts both sides to a Nullable of it, and the contract language has none.
+                // From double? to double? there is a conversion too, which nobody has written.
+                if (op is IConversionOperation widening && !SymbolEqualityComparer.Default.Equals(widening.Operand.Type, widening.Type))
+                {
+                    RefuseConversion(widening, widening.Conversion.IsImplicit ? "implicit" : "explicit");
+                }
+                else
+                {
+                    Unsupported(op.Syntax, Describe(op) + " of type " + op.Type?.ToDisplayString());
+                }
+
+                return null;
+            }
+
             switch (op)
             {
                 case IParenthesizedOperation parenthesized:

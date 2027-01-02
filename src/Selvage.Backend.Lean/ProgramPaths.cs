@@ -218,7 +218,8 @@ public static class ProgramPaths
             }
             while (open.Count > known);
 
-            return Count(image, flows, image.Entry, [], [], loops, counts) is var (paths, apart) && paths + apart > MaxPaths
+            var (paths, apart) = Count(image, flows, image.Entry, [], [], loops, counts);
+            return paths + apart > MaxPaths
                 ? new ProgramAnalysis(null, $"the method has more than {Text(MaxPaths)} paths", 0) { Method = image.Entry }
                 : new ProgramAnalysis(null, null, image.Methods.Sum(m => m.Code.Instructions.Count));
         }
