@@ -1,6 +1,6 @@
 # Time and size of the proof library
 
-Every new machine compiles the proof library once, and the collections of [1.7.0](https://github.com/simon-ai-labs/selvage/issues/576) add to it. This table shows what each issue of that version cost
+Every new machine compiles the proof library once, and the collections of [1.7.0](https://github.com/simon-ai-labs/selvage/issues/576) add to it. This table shows what each issue of that version and of 1.8.0 cost
 ([issue 575](https://github.com/simon-ai-labs/selvage/issues/575)). The row above an issue is the state before it.
 
 | After | Commit | Library | Processor time | Lines of Lean | Compiled | Jobs | Programs | Its proofs | Examples | Its proofs |
@@ -9,6 +9,7 @@ Every new machine compiles the proof library once, and the collections of [1.7.0
 | #575 | `72f3e02` | – | – | 30,299 | 275.0 MB | 101 | – | 83 rules, 779,306 bytes | – | 10 rules, 34,437 bytes |
 | #574 | `02c0e45` | – | – | 31,278 | 278.2 MB | 103 | – | 84 rules, 795,303 bytes | – | 10 rules, 34,437 bytes |
 | #567 | `e8a8569` | – | – | 32,006 | 284.0 MB | 103 | – | 86 rules, 814,206 bytes | – | 10 rules, 34,437 bytes |
+| #580 | `221893db` | – | – | 34,213 | 308.0 MB | 107 | – | 89 rules, 851,397 bytes | – | 10 rules, 34,437 bytes |
 
 - *Library* is `lake build Selvage` from nothing, every run in its order; *processor time* is the time in user mode of the same runs. *Compiled* is the sum of all files in `.lake/build`, in millions of bytes.
 - *Programs* and *Examples* are these samples built by `samples/Refuted/Acceptance/run.sh`, with the library compiled before and every proof made anew. *Its proofs* counts the generated proof files.
