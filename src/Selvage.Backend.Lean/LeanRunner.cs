@@ -245,18 +245,19 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
 
         var raw = report.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n";
         string[] generated = module is null ? [full, file] : [full, file, Path.GetFullPath(module)];
+        var rest = p.WroteTooMuch ? " ..." : RestOfErrors;
         try
         {
             var check = new LeanCheck(raw, Decode(raw));
             // What Lean wrote to standard error is the only explanation then, and it is not part of the report.
             return check.Report.FailureKind == ToolError
-                ? new ToolCall<LeanCheck>(ToolOutcome.Failed, check, ToolText.Ended(p.ExitCode, p.StandardError, generated, RestOfErrors), p)
+                ? new ToolCall<LeanCheck>(ToolOutcome.Failed, check, ToolText.Ended(p.ExitCode, p.StandardError, generated, rest), p)
                 : new ToolCall<LeanCheck>(ToolOutcome.Ok, check, "", p);
         }
         catch (FormatException e)
         {
             return new ToolCall<LeanCheck>(ToolOutcome.InvalidReport, null,
-                $"Lean's output cannot be read (code {p.ExitCode}): {e.Message} {ToolText.Quote(p.StandardError, generated, RestOfErrors)}", p);
+                $"Lean's output cannot be read (code {p.ExitCode}): {e.Message} {ToolText.Quote(p.StandardError, generated, rest)}", p);
         }
     }
 

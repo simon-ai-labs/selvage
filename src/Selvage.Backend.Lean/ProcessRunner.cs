@@ -4,7 +4,7 @@ public sealed record ProcessResult(int ExitCode, string StandardOutput, string S
 {
     public bool Started { get; init; } = true;
 
-    /// <summary>The tool was ended because it wrote more than is kept. Nothing of its output is here.</summary>
+    /// <summary>The tool was ended because it wrote more than is kept. Only the beginning of its error output is here, after a sentence that says so.</summary>
     public bool WroteTooMuch { get; init; }
 
     /// <summary>How the run ended: <c>Ok</c> only if the tool was found, ran to its end and reported success.</summary>
@@ -76,6 +76,15 @@ public static class ProcessRunner
             }
 
             return true;
+        }
+
+        /// <summary>The first lines. A tool that writes without end, such as Lean with every call on its stack, has said why before.</summary>
+        public string Beginning()
+        {
+            lock (_lock)
+            {
+                return string.Join('\n', _text.ToString(0, Math.Min(_text.Length, 1000)).ReplaceLineEndings("\n").Split('\n').Take(4)).TrimEnd();
+            }
         }
 
         /// <summary>What has been read so far. Every line ends with a line feed, also the last one.</summary>
@@ -181,7 +190,7 @@ public static class ProcessRunner
 
         if (streams.Exists(s => s is { IsCompletedSuccessfully: true, Result: false }))
         {
-            return new ProcessResult(-1, "", $"'{fileName}' wrote more than {MostCharacters / 1_000_000} million characters and was ended.", false, watch.Elapsed, commandLine) { WroteTooMuch = true };
+            return new ProcessResult(-1, "", $"'{fileName}' wrote more than {MostCharacters / 1_000_000} million characters and was ended.\n{error.Beginning()}".TrimEnd(), false, watch.Elapsed, commandLine) { WroteTooMuch = true };
         }
 
         return new ProcessResult(timedOut ? -1 : process.ExitCode, output.Text(), error.Text(), timedOut, watch.Elapsed, commandLine);
