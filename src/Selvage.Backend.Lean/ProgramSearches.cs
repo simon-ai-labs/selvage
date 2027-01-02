@@ -21,8 +21,8 @@ public static partial class ProgramExtractor
             var name = md.GetString(c.Member.Name);
             byte[] returned = name switch { "Any" => [0x02], "Count" => [0x08], "First" or "FirstOrDefault" => [0x1e, 0], _ => [] };
             var parameters = signature.ReadCompressedInteger();
-            if (returned.Length == 0 || parameters is not (1 or 2) || name == "Any" && parameters == 2 || name.StartsWith("First", StringComparison.Ordinal) && parameters == 1 || !Bytes(ref signature, returned)
-                || !GenericClass(ref signature, "System.Collections.Generic.IEnumerable`1", 1, 0x1e, 0) || parameters == 2 && !GenericClass(ref signature, "System.Func`2", 2, 0x1e, 0, 0x02) || signature.RemainingBytes != 0)
+            if (returned.Length == 0 || parameters is not (1 or 2) || name == "Any" && parameters == 2 || name.StartsWith("First", StringComparison.Ordinal) && parameters == 1 || !ProgramKinds.Bytes(ref signature, returned)
+                || !kinds.GenericClass(ref signature, "System.Collections.Generic.IEnumerable`1", 1, 0x1e, 0) || parameters == 2 && !kinds.GenericClass(ref signature, "System.Func`2", 2, 0x1e, 0, 0x02) || signature.RemainingBytes != 0)
             {
                 return false;
             }
@@ -30,7 +30,7 @@ public static partial class ProgramExtractor
             var sequence = ProgramKind.Object with { Type = Types.Of(ProgramTypes.Sequence, entry.Type) };
             var own = SyntheticTokens.Searches + entry.Type * SearchMembers;
             var (length, item, invoke) = (own, own + 1, own + 2);
-            externals[length] = new ProgramExternal(length, ExternalKind.SequenceLength, [sequence], ProgramKind.Int32, "System.Linq.Enumerable::the length of the sequence");
+            tables.Set(new ProgramExternal(length, ExternalKind.SequenceLength, [sequence], ProgramKind.Int32, "System.Linq.Enumerable::the length of the sequence"));
             byte[] refuse = [0x2D, 6, .. Raise(DescribedExceptions.NullArgument)];
             // ldarg.0, callvirt: how many entries there are
             byte[] count = [0x02, 0x6F, .. BitConverter.GetBytes(length)];
@@ -42,8 +42,8 @@ public static partial class ProgramExtractor
             }
 
             var condition = ProgramKind.Object with { Delegate = kinds.Function([entry], ProgramKind.Bool), Type = Types.Of(ProgramTypes.Function + "2", entry.Type, Types.Of("System.Boolean", false)) };
-            externals[item] = new ProgramExternal(item, ExternalKind.SequenceItem, [sequence, ProgramKind.Int32], entry, "System.Linq.Enumerable::an entry of the sequence");
-            externals[invoke] = new ProgramExternal(invoke, ExternalKind.DelegateInvoke, [entry], ProgramKind.Bool, "delegate Invoke") { Delegate = condition.Delegate, Type = condition.Type };
+            tables.Set(new ProgramExternal(item, ExternalKind.SequenceItem, [sequence, ProgramKind.Int32], entry, "System.Linq.Enumerable::an entry of the sequence"));
+            tables.Set(new ProgramExternal(invoke, ExternalKind.DelegateInvoke, [entry], ProgramKind.Bool, "delegate Invoke") { Delegate = condition.Delegate, Type = condition.Type });
             byte[] begin =
             [
                 // Neither the sequence nor the condition is null. Local variable 0 is the length, 1 the position.
@@ -80,7 +80,7 @@ public static partial class ProgramExtractor
             {
                 var title = "System.Linq.Enumerable::" + name;
                 var (body, code) = DescribedCode.Of(title, il, localsToken);
-                methods[c.Token] = new ProgramMethod(c.Token, 0, true, false, parameters, returns, localsToken, locals, body, code, title) { IsSearch = locals.Count > 0 };
+                tables.Set(new ProgramMethod(c.Token, 0, true, false, parameters, returns, localsToken, locals, body, code, title) { IsSearch = locals.Count > 0 });
             }
         }
     }

@@ -84,6 +84,9 @@ every \code{long}. Approved rules stay approved; proofs are made anew once.}
 \change{496}{Each described member of .NET stands in one table}
 {What the model knows about a member such as \code{Math.Clamp} or \code{Enumerable.Any} is now a method of its own, and two tables name these methods in the order in which they are asked. Bodies written for such members share one header, which also fits long ones, and their exceptions one list of numbers. The proof files are the same as before.}
 
+\change{497}{Reading the metadata of a DLL has parts of its own}
+{The class that read a program from a DLL answered many questions at once. What a type is, who may use a member, what the runtime may not load, which override a virtual call reaches and what a static field holds are classes of their own now. Only one class adds rows to the tables of methods, fields and classes that Lean believes. The proof files are the same as before.}
+
 % =============================================================================
 \section{Version 1.6.0 (in development)}
 
