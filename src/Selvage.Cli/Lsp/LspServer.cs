@@ -128,7 +128,10 @@ public sealed class LspServer(ILiveLink link, Action<JsonObject> send, Func<Time
     private static JsonObject Refused(int code, string why) => new() { ["error"] = new JsonObject { ["code"] = code, ["message"] = why } };
 
     private static JsonObject Answer<T>(JsonNode? parameters, Func<T, JsonNode?> answer) where T : class
-        => LspMessages.Read<T>(parameters) is var (about, problem) && about is not null ? Result(answer(about)) : Refused(-32602, problem!);
+    {
+        var (about, problem) = LspMessages.Read<T>(parameters);
+        return about is not null ? Result(answer(about)) : Refused(-32602, problem!);
+    }
 
     /// <summary>The answer to a request, without its name.</summary>
     private JsonObject Asked(string method, JsonNode? parameters)
