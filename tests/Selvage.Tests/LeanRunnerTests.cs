@@ -296,6 +296,20 @@ public sealed class LeanRunnerTests
         Assert.AreEqual(expected, result.Value!.Report.FailureKind);
     }
 
+    /// <summary>Lean names the reason first, and then writes a line for every call on its stack. The reason has to be in the message, and the message promises no file with all of it.</summary>
+    [TestMethod] // issue 575
+    public async Task TheReasonBeforeTooMuchOutputIsInTheMessage()
+    {
+        const string Reason = "libc++abi: terminating due to uncaught exception of type lean::throwable: deep recursion was detected at 'interpreter'";
+        var calls = string.Concat(Enumerable.Repeat("#1 deep\n", ProcessRunner.MostCharacters / 8));
+        using var tool = new FakeTool();
+
+        var result = await tool.Complains(Reason + "\ninterpreter stacktrace:\n" + calls).Runner(exitCode: 134).CheckAsync(tool.Home, Package(tool), Theorem);
+
+        Assert.AreEqual(ToolOutcome.Failed, result.Outcome);
+        Assert.AreEqual($"Lean exited with code -1: '{tool.Executable}' wrote more than 16 million characters and was ended. | {Reason} | interpreter stacktrace: | #1 deep ...", result.Diagnostic);
+    }
+
     /// <summary>What Lean 4.37.1 writes when a tactic passes the limit of --memory; it ends with code 134 and without a message in its output.</summary>
     internal const string PassedMemory = "libc++abi: terminating due to uncaught exception of type lean::memory_exception: excessive memory consumption detected at 'interpreter' (potential solution: increase memory consumption threshold)";
 
@@ -518,7 +532,7 @@ public sealed class ProcessRunnerTests
         Assert.AreEqual(more > 0, run.WroteTooMuch);
         Assert.AreEqual(more > 0 ? ToolOutcome.Failed : ToolOutcome.Ok, run.Outcome);
         Assert.AreEqual(more > 0 ? "" : text, run.StandardOutput);
-        Assert.AreEqual(more > 0 ? $"'{tool.Executable}' wrote more than 16 million characters and was ended." : "", run.StandardError);
+        Assert.AreEqual(more > 0 ? $"'{tool.Executable}' wrote more than 16 million characters and was ended." + (complains ? "\n" + new string('x', 1000) : "") : "", run.StandardError);
     }
 
     /// <summary>A line feed, a carriage return and both are one end of a line, and the last line gets one. Other characters that Unicode calls an end stay.</summary>
