@@ -307,7 +307,7 @@ public static class StartCommand
         var here = System.IO.Directory.GetFiles(host.Directory, "*.csproj");
         if (here.Length == 0)
         {
-            here = [.. Below(host.Directory, "*.csproj")];
+            here = [.. ProjectTree.Projects(host.Directory)];
         }
 
         Array.Sort(here, StringComparer.Ordinal);
@@ -319,17 +319,10 @@ public static class StartCommand
         };
     }
 
-    private static IEnumerable<string> Below(string directory, string pattern)
-    {
-        string[] skipped = ["bin", "obj", "node_modules"];
-        return System.IO.Directory.EnumerateFiles(directory, pattern, new EnumerationOptions { RecurseSubdirectories = true, MaxRecursionDepth = 12 })
-            .Where(f => !Path.GetRelativePath(directory, f).Split(Path.DirectorySeparatorChar).Any(skipped.Contains));
-    }
-
     /// <summary>Whether a source file names the attribute. This only decides about the first build; what a rule is, the build decides.</summary>
     private static async Task<bool> HasRuleAsync(string directory, CancellationToken ct)
     {
-        foreach (var file in Below(directory, "*.cs"))
+        foreach (var file in ProjectTree.Sources(directory, CancellationToken.None))
         {
             if ((await File.ReadAllTextAsync(file, ct).ConfigureAwait(false)).Contains("[Verify", StringComparison.Ordinal))
             {
