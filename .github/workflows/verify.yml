@@ -142,7 +142,7 @@ jobs:
           name: acceptance-logs-${{ matrix.part }}
           path: artifacts/acceptance/
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: always() && matrix.part != 'models'
+        if: always()
         with:
           name: acceptance-proof-indices-${{ matrix.part }}
           path: samples/**/selvage.proofs.json
