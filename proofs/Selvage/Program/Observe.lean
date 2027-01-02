@@ -1069,9 +1069,6 @@ theorem loc_placed_none {l : Loc} (h : l.simple = true) : l.placed none = l := b
 theorem term_placed_none {t : Term} (h : t.simple = true) : t.placed none = t := by
   induction t <;> simp_all [Term.simple, Term.placed, loc_placed_none]
 
-/-- The entry at this position meets the condition of the scan. -/
-noncomputable def Env.meets (E : Env) (s : Scan) (i : Nat) : Bool := @decide ((E.at i fun _ => .code 0).prop s.holds) (Classical.propDecidable _)
-
 /-- The number and the place are those of the scan. -/
 def Env.Scanned (E : Env) (n : Nat) (s : Scan) : Prop :=
   E.hits n = (List.range (E.items (E.loc s.of)).length).countP (E.meets s) ∧
@@ -1089,6 +1086,10 @@ theorem sval_steady {v : SVal} (h : v.steady = true) (i : Nat) (junk : Nat → V
   | new m => exact ⟨rfl, id⟩
   | code m => exact ⟨rfl, id⟩
   | _ => exact sval_fixed E i junk (by simpa only [SVal.steady] using h) n n
+
+theorem gathered_at {s : Scan} {gives : SVal} (hf : s.of.fixed = true) (i : Nat) (junk : Nat → Value) : (E.at i junk).gathered s gives = E.gathered s gives := by
+  unfold Env.gathered
+  rw [loc_fixed E i junk hf]; rfl
 
 theorem rep_at {w : SWorld} {W : World} (hs : w.steady = true) (hr : Rep E w W) (i : Nat) (junk : Nat → Value) :
     Rep (E.at i junk) w.anywhere W := by
@@ -1111,18 +1112,23 @@ theorem rep_at {w : SWorld} {W : World} (hs : w.steady = true) (hr : Rep E w W) 
       cases o with
       | inst c fields =>
         obtain ⟨values, rfl, hv⟩ := ho
-        refine ⟨values, rfl, fun f fd hf => ?_⟩
-        rw [hv f fd hf]
+        refine ⟨values, rfl, fun f fd hf hj => ?_⟩
+        rw [hv f fd hf hj]
         cases ha : assoc fields f with
         | none => simp only [Option.getD_none, den_szero]
         | some u =>
-          simp only [SObj.steady, List.all_eq_true] at hst
-          exact (sval_steady (hst _ (assoc_mem ha)) i junk 0).1.symm
+          rw [ha, Option.getD_some] at hj
+          simp only [SObj.steady, List.all_eq_true, Bool.or_eq_true] at hst
+          exact (sval_steady ((hst _ (assoc_mem ha)).resolve_left (by simp [hj])) i junk 0).1.symm
       | delegate t m | comparer t m => simp only [SObj.Rep] at ho ⊢; rw [ho, (sval_steady hst i junk 0).1]
       | items elem vs =>
         simp only [SObj.Rep] at ho ⊢; rw [ho]
         simp only [SObj.steady, List.all_eq_true] at hst
         exact congrArg _ (List.map_congr_left fun v hv => (sval_steady (hst v hv) i junk 0).1.symm)
+      | growing => cases hst
+      | gathered l elem s gives size =>
+        simp only [SObj.steady, Bool.and_eq_true] at hst
+        simp only [SObj.Rep] at ho ⊢; rw [ho, gathered_at hst.1]
     statics := fun t => by
       rw [hr.statics t]
       cases ha : assoc w.statics t with
@@ -1133,14 +1139,27 @@ theorem rep_at {w : SWorld} {W : World} (hs : w.steady = true) (hr : Rep E w W) 
       have hok := hr.newsOk o ho
       cases o with
       | inst c fields =>
-        simp only [SObj.steady, List.all_eq_true] at hst
-        exact fun e he => (sval_steady (hst e he) i junk _).2 (hok e he)
+        simp only [SObj.steady, List.all_eq_true, Bool.or_eq_true] at hst
+        intro e he
+        rcases hst e he with hj | hst
+        · have := hok e he
+          cases hv : e.2 <;> rw [hv] at hj <;> first | trivial | cases hj
+        · exact (sval_steady hst i junk _).2 (hok e he)
       | delegate t m | comparer t m =>
         refine ⟨(sval_steady hst i junk _).2 hok.1, fun l hl => ?_⟩
         subst hl; rw [loc_fixed E i junk hst]; exact hok.2 l rfl
       | items elem vs =>
         simp only [SObj.steady, List.all_eq_true] at hst
         exact ⟨hok.1, fun v hv => (sval_steady (hst v hv) i junk _).2 (hok.2 v hv)⟩
+      | growing => trivial
+      | gathered l elem s gives size =>
+        simp only [SObj.steady, Bool.and_eq_true] at hst
+        obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8⟩ := hok
+        have hl := loc_fixed E i junk hst.1
+        have ht := (term_fixed E i junk size hst.2).1
+        refine ⟨by rw [ht, gathered_at hst.1]; exact h1, by rw [ht]; exact h2, h3, h4, h5, ?_, h7, ?_⟩
+        · unfold Env.Knows at h6 ⊢; rw [hl]; exact h6
+        · rw [hl]; exact h8
     writesOk := by simp only [h1]; intro e he; cases he
     staticsOk := fun e he => (sval_steady (h3 e he) i junk _).2 (hr.staticsOk e he)
     path := fun e he => by

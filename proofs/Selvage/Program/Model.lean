@@ -317,6 +317,10 @@ inductive External where
   An index outside has no meaning; the loops that call it stay below the length. -/
   | sequenceLength
   | sequenceItem (elem : Kind)
+  /-- A new array, or with `list` a new list, that has no entries yet, and an entry put behind the last one of it (ADR-75). Neither is in the assembly: only what stands for `ToArray` and `ToList` calls them,
+  and nobody else has the array before it is complete. -/
+  | sequenceNew (list : Bool) (elem : Kind)
+  | sequenceAdd (elem : Kind)
   /-- `EqualityComparer<T>.Create(equals, getHashCode)`. -/
   | comparerNew
   /-- `Enumerable.SequenceEqual(first, second, comparer)`, for arrays and lists and a comparer of `comparerNew`. -/
@@ -1160,6 +1164,8 @@ def exec (p : Program) (f : Frame) (w : World) (next : Nat) (instr : Instr) : St
     | some _, .ref none :: s => go next (.ref none :: s)
     | some _, .ref (some a) :: s => match w.heap[a]? with
       | some (.inst _ types _) => go next (.ref (if types.contains t then some a else none) :: s)
+      -- No class of the image is an array or a list.
+      | some (.items _ _ _) => go next (.ref none :: s)
       | _ => stuck
     | _, _ => stuck
   -- A cast that fails throws `InvalidCastException`, which no rule can name; here it has no answer, so nothing is proven about it.
@@ -1300,6 +1306,13 @@ def exec (p : Program) (f : Frame) (w : World) (next : Nat) (instr : Instr) : St
         | some (some (locals, s, made)) => .next { f with pc := next, stack := s, locals := locals } { w with heap := w.heap ++ made.toList }
         | some none => .done (.threw .nullReference w)
         | none => stuck
+      | some (.sequenceNew list elem), s => .next { f with pc := next, stack := .ref (some w.heap.length) :: s } { w with heap := w.heap ++ [.items list elem []] }
+      -- More entries than `Array.MaxLength` end in an exception that the model does not follow.
+      | some (.sequenceAdd _), v :: .ref (some a) :: s => match w.heap[a]? with
+        | some (.items list elem items) => if elem.accepts v = true ∧ items.length < 0x7FFFFFC7 then
+            .next { f with pc := next, stack := s } { w with heap := w.heap.set a (.items list elem (items ++ [v])) }
+          else stuck
+        | _ => stuck
       | _, _ => stuck
   | .callvirt t => match p.image.method t with
     | some m => match popArgs m.params.length f.stack with

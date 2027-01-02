@@ -200,7 +200,7 @@ theorem textVC_sound {v : SVal} {old : Bool} {w : SWorld} {W : World} {k : Term 
           have ol := ok length lf.kind; rw [hl'] at ol
           have el : E.int tl = (BitVec.ofInt 32 (E.int tl)).toInt := (toInt_ofInt32 ol).symm
           refine ⟨_, w, (E.int tn, BitVec.ofInt 32 (E.int tl) &&& 0x7FFFFFFF), .refl w, hr, h, ?_, rfl, int_masked el, (mask_toInt _).2⟩
-          simp only [Image.textOf, SVal.den, htf, Image.load, hnf, hlf, Bool.false_eq_true, ite_false, hO, hc1, hc2, ite_true, hval number nf hnf, hval length lf hlf, hn', hl']
+          simp only [Image.textOf, SVal.den, htf, Image.load, hnf, hlf, Bool.false_eq_true, ite_false, hO, hc1, hc2, ite_true, hval number nf hnf (by rw [hn']; rfl), hval length lf hlf (by rw [hl']; rfl), hn', hl']
         · exact h.elim
       · exact h.elim
     · exact h.elim
@@ -242,7 +242,7 @@ end
 theorem textObj_sound {i : Image} (hi : i = E.image) {c : Class} {number length : Nat} (hf : i.textFields = some (number, length)) {t : Term × Term} {x : Int × BitVec 32}
     (h : TextRep E t x) : ∃ o, i.textObj c x = some o ∧ SObj.Rep E E.image (.inst c [(length, .i32 t.2), (number, .big t.1)]) o := by
   subst hi
-  refine ⟨_, by simp only [Image.textObj, hf]; rfl, _, by simp only [Image.blank, setField]; rfl, fun f fd hfd => ?_⟩
+  refine ⟨_, by simp only [Image.textObj, hf]; rfl, _, by simp only [Image.blank, setField]; rfl, fun f fd hfd _ => ?_⟩
   simp only [assoc]
   by_cases e : f = length
   · subst e; simp only [ite_true, Option.getD_some, den_i32 h.2.1]
