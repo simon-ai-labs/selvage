@@ -64,9 +64,10 @@ public sealed class EvaluatorTests
 
         // Where the proof file also speaks of other threads (issue 352), that statement was compared as well.
         var check = Answer(same).Check;
-        Assert.IsNull(check.Problem(same, "SelvageGenerated.I01.required"));
-        StringAssert.EndsWith(check.Problem(same, "SelvageGenerated.I01.required", independent: true), "does not name independent.");
-        Assert.IsNull(check.Problem(same + "con-leche: theorem SelvageGenerated.I01.independent justified by the solution\n", "SelvageGenerated.I01.required", independent: true));
+        var expected = Expectations().ExpectedProofs["I01"];
+        Assert.IsNull(check.Problem(same, expected));
+        StringAssert.EndsWith(check.Problem(same, expected with { Independent = true }), "does not name independent.");
+        Assert.IsNull(check.Problem(same + "con-leche: theorem SelvageGenerated.I01.independent justified by the solution\n", expected with { Independent = true }));
     }
 
     // issue 352
