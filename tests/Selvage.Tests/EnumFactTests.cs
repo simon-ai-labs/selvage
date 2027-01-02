@@ -160,9 +160,9 @@ public sealed class EnumFactTests
         var image = File.ReadAllBytes(dll);
         var token = Convert.ToInt32(AssemblyInspector.Inspect(dll).Methods.Single(m => m.Signature.Contains("::Next(", StringComparison.Ordinal)).Token[2..], 16);
 
-        Assert.IsNotNull(ProgramExtractor.Extract(image, token, [], beside: Path.GetDirectoryName(dll)).Unsupported);
+        Expect.Refused("finds other values than it needs, or one of a type outside the profile (IL offset 0)", ProgramExtractor.Extract(image, token, [], beside: Path.GetDirectoryName(dll)).Unsupported);
         var known = ProgramExtractor.Extract(image, token, [], new Dictionary<string, ProgramKind> { ["D.Outcome"] = ProgramKind.Int32, ["D.Order/Kind"] = ProgramKind.Int64, ["D.Unused"] = ProgramKind.Int32 }, beside: Path.GetDirectoryName(dll));
-        Assert.IsNull(known.Unsupported);
+        Expect.Accepted(known.Unsupported);
         CollectionAssert.AreEqual(new[] { "D.Order/Kind", "D.Outcome" }, known.ForeignEnums.ToArray(), "Only the enums the tables use.");
     }
 }
