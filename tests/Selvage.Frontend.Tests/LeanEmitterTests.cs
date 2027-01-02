@@ -212,6 +212,23 @@ public sealed class LeanEmitterTests
         StringAssert.EndsWith(different, Section + Part(1, "def contract := 0\n") + Part(2, "def contract := 1\n", other + "\n") + "\nend SelvageGenerated.R01\n\n" + Check(1) + Check(2, "R01.part2"));
     }
 
+    /// <summary>Only the tactic for outcomes counts the entries before a position. The statement stays that of every rule without an exception.</summary>
+    [TestMethod] // issue 580
+    public void ARuleAboutTheFirstEntriesIsProvenByTheTacticForOutcomes()
+    {
+        static string Hull(IrPlace? upTo, params IrObservation[] beside)
+        {
+            var place = new IrPlace(0, [], true);
+            var rule = new IrRule("R01", Sample.Target, null, Ir.True, [IrObservation.Items(place, place, [], Ir.True, upTo: upTo), .. beside]);
+            return LeanEmitter.ProgramHull(rule, Section, "def contract := 0\n", 9);
+        }
+
+        StringAssert.Contains(Hull(new IrPlace(1, [], true)), "theorem required : contract.Obligation Extracted.body := by\n  sel_outcomes 9 []");
+        StringAssert.Contains(Hull(null), "theorem required : contract.Obligation Extracted.body := by\n  sel_program 9");
+        // The search over whole arrays knows no single entry (issue 568).
+        StringAssert.Contains(Hull(null, IrObservation.Entry(new IrPlace(0, [], true), new IrPlace(1, [], true), [], IrType.Int32)), "  sel_outcomes 9 []");
+    }
+
     // issue 202
     [TestMethod]
     public void PartsKeepTheTacticAndTheStatementOfTheirProofFiles()

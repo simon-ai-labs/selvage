@@ -56,6 +56,7 @@ public sealed class SelfVerificationTests
         ["CatalogLoadResult.get_Ok/0"] = ReadsAList,
         ["Arguments.Positional/1"] = ReadsAList,
         ["ProgramAddresses.IsCall/2"] = AsksASet,
+        ["VirtualCalls.IsDispose/1"] = AsksASet, // issue 572
         ["IrTarget.get_IsScalar/0"] = AsksEveryEntry,
         ["IrTypeChecker.Floating/2"] = AsksEveryEntry,
         ["IrTypeChecker.Exact/2"] = AsksEveryEntry,
@@ -92,11 +93,13 @@ public sealed class SelfVerificationTests
         ["RunContext.get_Runner/0"] = "a rule would repeat the body",
         ["SharedProbes.get_Started/0"] = "a rule would repeat the body",
         ["Child.get_Process/0"] = "a rule would repeat the body",
-        ["ObjectTranslator.get_FirstRoot/0"] = "a rule would repeat the body", // issue 567
-        ["ObjectTranslator.get_IsCondition/0"] = "a rule would repeat the body", // issue 567
-        ["ObjectTranslator.get_KnowsEntries/0"] = "a rule would repeat the body", // issue 567
-        ["LoopTranslator.get_KnowsEntries/0"] = "a rule would repeat the body", // issue 567
-        ["IrObservation.Items/6"] = ReadsAList,
+        ["IrObservation.Items/7"] = ReadsAList,
+        ["IrObservation.Entry/4"] = ReadsAList, // issue 580
+        ["IrTypeChecker.IsListOf/2"] = "a rule would repeat the body",
+        ["ObjectTranslator.Found/2"] = ReadsAList,
+        ["ObjectTranslator.IsChosen/1"] = "a rule would repeat the body",
+        ["ObjectTranslator.get_FirstRoot/0"] = "a rule would repeat the body",
+        ["ObjectTranslator.get_IsCondition/0"] = "a rule would repeat the body",
         ["IrObservation.get_IsCount/0"] = "a rule would repeat the body", // issue 568
         ["IrTarget.get_Parameters/0"] = QueriesAList,
         ["IrRule.get_Inputs/0"] = QueriesAList,

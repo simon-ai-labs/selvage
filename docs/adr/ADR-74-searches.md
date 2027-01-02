@@ -12,7 +12,7 @@ After ADR-63 a method could ask whether all or some entries meet a condition. Ho
 1. **The five calls become methods of the program.** The extractor writes their bodies in IL (`ProgramSearches.cs`), as for the other described members. `Any()` and `Count()` read the length. `Count(p)`, `First(p)` and `FirstOrDefault(p)` are an ordinary loop from the front that calls the condition.
 2. **The loop needs no invariant.** `scanOf` in `Scans.lean` recognises exactly these instructions, and `scan_sound` proves for every length what the call returns. The proof search puts that in place of the call. Nobody trusts the recognition: a body that is not exactly this one is an ordinary method with a loop, and the rule stays open.
 3. **Null is refused as .NET does it,** with `ArgumentNullException`, first for the sequence and then for the condition. `First(p)` without a match ends in `InvalidOperationException`, `FirstOrDefault(p)` in the default value: 0, `false`, or null for a class or a string.
-4. **In a clause** `xs.Any()` and `xs.Count()` are questions about the length, and `xs.Count(p)` is a number, `Items.count` in `Rule.lean`, which came with [ADR-73](ADR-73-conditions-over-entries.md). The condition follows the rules of ADR-73. Null has no number, so the clause has no value, as C# throws. `First` and `FirstOrDefault` stay `SEL1002` in a clause: `r == xs.First(p)` would
+4. **In a clause** `xs.Any()` and `xs.Count()` are questions about the length, and `xs.Count(p)` is a number, `Items.count` in `Rule.lean`, which came with [ADR-73](ADR-73-conditions-over-entries.md). The condition follows the rules of ADR-73. Null has no number, so the clause has no value, as C# throws. `xs.Take(n).Count(p)` counts among the first `n` entries. `First` and `FirstOrDefault` stay `SEL1002` in a clause: `r == xs.First(p)` would
    need a position in the language of rules.
 5. **Refused in the method** (`SEL1101`): `First()` and `FirstOrDefault()` without a condition, `FirstOrDefault` with a default of its own, `Last`, `Single`, `LongCount`, and entries that are structs, tuples or `Nullable`, for which the model has no default value.
 
@@ -47,7 +47,8 @@ These rules stay open; none is ever reported as proven or refuted for that reaso
 - A condition that changes an object, makes one, or reads the result of an earlier search.
 - `Spec.Throws` next to a search, as next to `All` and `Any` (ADR-10), so `Spec.Throws<InvalidOperationException>(!xs.Any(p))` is not proven. And a search in a method that also calls a method with `Spec.Requires`.
 - A search through an array that the method itself makes, as with `SequenceEqual`.
-- A loop written by hand that counts, against `xs.Count(p)` in the rule.
+- A loop written by hand that counts, against `xs.Count(p)` in the rule, if it has no `Spec.Invariant`. With `n == xs.Take(i).Count(p)` there it is proven since 1.8.0 ([ADR-12](ADR-12-exceptions-and-loops.md), point 15).
+- A search in a method that has a clause at a loop (`Spec.Invariant`), inside of that loop or beside it, also with `foreach`; and a search beside a clause with `xs[r]` or `xs.Take(n)`. The theorem about the scan is for a rule without them.
 
 ## How it is checked
 

@@ -36,7 +36,7 @@ public sealed class ProgramArraysTests
     {
         var starts = SyntheticTokens.Ranges.Select(r => r.Start).ToList();
         CollectionAssert.AllItemsAreUnique(starts.Select(s => s >> 24).ToList());
-        Assert.IsTrue(starts.All(s => (s & 0xFFFFFF) == 0 && s >> 24 > 0x2C), "The tables of an assembly end at 0x2C (ECMA-335 II.22).");
+        Assert.IsTrue(starts.All(s => (s & 0xFFFFFF) == 0 && unchecked((uint)s) >> 24 > 0x2C), "The tables of an assembly end at 0x2C (ECMA-335 II.22).");
         int Range(int token) => token >> 24 << 24;
 
         Assert.AreEqual(SyntheticTokens.Zeros, Range(ProgramStruct.Zero(0x02000001)));
@@ -54,6 +54,10 @@ public sealed class ProgramArraysTests
         Assert.AreEqual(SyntheticTokens.OptionalFields, Range(ProgramOptional.Field(ProgramOptional.Class(ProgramShape.UInt64)).Token));
         Assert.AreEqual(SyntheticTokens.Steps, Range(ProgramArrays.Length));
         Assert.AreEqual(SyntheticTokens.Steps, Range(ProgramArrays.Entry(ProgramArrays.MaxIndex)));
+        Assert.AreEqual(SyntheticTokens.Each, Range(ProgramEach.Count.Token));
+        Assert.AreEqual(SyntheticTokens.Each, Range(ProgramEach.Item(ProgramKind.Int32 with { Type = 0xFFFFFE }).Token));
+        Assert.AreNotEqual(ProgramImmutable.Class, ProgramEach.Count.Token);
+        Assert.AreNotEqual(SyntheticTokens.Queries, ProgramEach.Item(ProgramKind.Int32 with { Type = 1 }).Token);
         var fixedOnes = Enumerable.Range(0, ProgramArrays.MaxIndex + 1).Select(ProgramArrays.Entry).Append(ProgramArrays.Length)
             .Concat(Enumerable.Range(1, ProgramStrings.MaxIndex).Select(i => ProgramStrings.Character(i).Token))
             .Concat([ProgramStrings.Class, ProgramStrings.Field, ProgramStrings.Made.Token, ProgramStrings.Measure.Token])

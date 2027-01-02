@@ -67,6 +67,11 @@ namespace Selvage.Frontend.Ir
                     Asked(rule, observation, "observe/" + i, errors);
                 }
 
+                if (observation is { Kind: IrObservationKind.Entry, Place: { Fields: { Count: 0 }, Root: var list } })
+                {
+                    Require((list == IrPlace.ResultRoot ? rule.Target.Result : list >= 0 && list < rule.Target.Arguments.Count ? rule.Target.Arguments[list] : null)?.Element != null, "observe/" + i, "only an array or a list has an entry at a position.", errors);
+                }
+
                 if (observation.Kind == IrObservationKind.Items)
                 {
                     Entries(rule, observation, "observe/" + i, used.Contains(i), errors);
@@ -77,10 +82,10 @@ namespace Selvage.Frontend.Ir
                     var root = place.Root == IrPlace.ResultRoot ? rule.Target.Result
                         : place.Root >= 0 && place.Root < rule.Target.Arguments.Count ? rule.Target.Arguments[place.Root] : null;
                     var path = "observe/" + i;
-                    Require(root != null && (place.Fields.Count == 0 && observation.Kind == IrObservationKind.Value ? root.Scalar == observation.Type : place.Fields.Count == 0 && IsWritten(observation, place) ? root.Scalar is IrType.Int32 or IrType.Int64 : place.Fields.Count == 0 && ReferenceEquals(place, observation.Key?.Place) || root.IsReference && (place.Fields.Count == 0 || (root.Element != null) == IrArray.IsStep(place.Fields[0]))),
+                    Require(root != null && (place.Fields.Count == 0 && observation.Kind == IrObservationKind.Value ? root.Scalar == observation.Type : place.Fields.Count == 0 && IsWritten(observation, place) ? root.Scalar is IrType.Int32 or IrType.Int64 : place.Fields.Count == 0 && (ReferenceEquals(place, observation.UpTo) || (observation.Kind == IrObservationKind.Entry && ReferenceEquals(place, observation.Other))) ? root.Scalar == IrType.Int32 : place.Fields.Count == 0 && ReferenceEquals(place, observation.Key?.Place) || root.IsReference && (place.Fields.Count == 0 || (root.Element != null) == IrArray.IsStep(place.Fields[0]))),
                         path, "the place does not fit the signature.", errors);
                     Require(place.Root != IrPlace.ResultRoot || (!place.Old && !used.Contains(i)), path, "the result does not exist before the call.", errors);
-                    Require(place.Old || (place.Fields.Count == 0 && observation.Kind != IrObservationKind.Items) || !used.Contains(i), path, "the precondition reads fields as they are before the call.", errors);
+                    Require(place.Old || (place.Fields.Count == 0 && observation.Kind != IrObservationKind.Items && !IsListOf(observation, place)) || !used.Contains(i), path, "the precondition reads fields as they are before the call.", errors);
                 }
             }
 
@@ -88,6 +93,9 @@ namespace Selvage.Frontend.Ir
             Require(rule.Observations.Count(o => o.AnyOrder) <= 1, "observe", "a rule compares at most one pair of arrays or lists in any order.", errors);
             return errors.Count == before;
         }
+
+        /// <summary>The array or the list whose entry is read: also without a field on the way its content is that before or after the call.</summary>
+        private static bool IsListOf(IrObservation observation, IrPlace place) => observation.Kind == IrObservationKind.Entry && ReferenceEquals(place, observation.Place);
 
         private static bool IsWritten(IrObservation observation, IrPlace place) => observation.Text != null && observation.Text.All.Any(t => t.IsNumber && ReferenceEquals(t.Place, place));
 

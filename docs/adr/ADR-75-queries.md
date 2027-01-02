@@ -61,3 +61,5 @@ The source can also be an `IEnumerable<T>` that the caller passes, and its entri
 - `QueryRuleTests` proves and refutes rules with the real prover, the refuted ones with an input at the line of the rule, and shows what stays open and what is refused.
 - `ProgramExtractorTests` has which calls are read and where a query that leaves the method is refused.
 - `samples/Programs/Checkout.cs`: one method with `Where`, `Select` and `ToList` and one with `Select` and `ToArray`, each with a wrong variant.
+
+A program that also goes through a list with `foreach` is refused: the generated append is conservatively treated as a list change ([ADR-80](ADR-80-foreach.md)).

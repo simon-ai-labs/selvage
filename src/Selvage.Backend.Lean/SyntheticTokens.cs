@@ -13,6 +13,7 @@ namespace Selvage.Backend.Lean;
 /// 0x79: the length and the entries of an array as steps of a place (ADR-29).
 /// 0x7A: <c>initobj</c> of a struct, by the row of its type (ADR-23). 0x7B: <c>string</c>, its fields and its constructor (ADR-21), and its
 /// characters (ADR-28). 0x7C: constructors of exceptions that described methods call (<see cref="DescribedExceptions"/>). 0x7D and 0x7E: the field and the class of a <c>Nullable</c> (ADR-20).
+/// 0x80: the length and entries used by <c>foreach</c> (ADR-80).
 /// </remarks>
 public static class SyntheticTokens
 {
@@ -32,6 +33,7 @@ public static class SyntheticTokens
     public const int Exceptions = 0x7C000000;
     public const int OptionalFields = 0x7D000000;
     public const int OptionalClasses = 0x7E000000;
+    public const int Each = unchecked((int)0x80000000);
 
     /// <summary>Whether the token is that of a class, a field or a method of a query (ADR-75).</summary>
     public static bool IsOfQuery(int token) => token is >= Queries and < Searches;
@@ -54,6 +56,7 @@ public static class SyntheticTokens
         (Exceptions, "exceptions of described methods"),
         (OptionalFields, "fields of Nullable"),
         (OptionalClasses, "classes of Nullable"),
+        (Each, "foreach over a list"),
     ];
 }
 

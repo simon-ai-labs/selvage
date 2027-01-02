@@ -103,6 +103,6 @@ namespace Selvage.Frontend.Binding
             => Variable(op) is { } variable && _values.TryGetValue(variable, out var value) ? IsCondition ? null : value : base.TranslateOne(op);
 
         protected override IrPlace? PlaceOf(IOperation op)
-            => (op is IMemberReferenceOperation && _changed) || (Variable(op) is { } variable && _values.ContainsKey(variable)) ? null : base.PlaceOf(op);
+            => (op is IMemberReferenceOperation or IArrayElementReferenceOperation && _changed) || (Variable(op) is { } variable && _values.ContainsKey(variable)) ? null : base.PlaceOf(op);
     }
 }

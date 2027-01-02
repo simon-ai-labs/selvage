@@ -554,11 +554,12 @@ public static class ObjectProber
             var entry = kind.Shape == ProgramShape.Array && rule.Target.Arguments[root].Element?.Number is { } number ? ProgramKind.Integer(number.ClrName())!.Value : kind.Element;
             var below = rule.Observed.Where(o => o.Kind == IrObservationKind.Items)
                 .SelectMany(o => o.Entries.SelectMany(e => e.Places).Where(p => p.Root is >= 0 and < IrObservation.CallRoot && o.Places.ElementAt(p.Root).Root == root)).ToList();
+            var chosen = rule.Observed.Where(o => o.Kind == IrObservationKind.Entry && o.Place.Root == root && o.Place.Fields.Count == 0).Select(o => new IrPlace(root, o.Below, o.Place.Old)).ToList();
             for (var i = 0; i < MaxLength; i++)
             {
                 // What a clause reads from the entry itself starts behind the step to it.
                 var own = Under(read.Where(p => p.Root == root).ToList(), IrArray.Entry(i), 0).Select(p => new IrPlace(root, p.Fields.Skip(1).ToList(), p.Old));
-                slot.Fields.Add(Add($"{path}[{Index(i)}]", entry, null, 0, 0, [.. below, .. own]));
+                slot.Fields.Add(Add($"{path}[{Index(i)}]", entry, null, 0, 0, [.. below, .. chosen, .. own]));
             }
 
             return slot;
@@ -640,7 +641,7 @@ public static class ObjectProber
         var searches = image.Methods.Where(m => m.Name is ProgramStrings.StartName or ProgramStrings.EndName).ToList();
         var ofCharacters = searches.Any(m => m.Parameters.Count == 2);
         var characters = ofCharacters || image.Methods.Any(m => m.Name == ProgramStrings.CharacterName) ? constants.Where(c => c > 0 && c <= char.MaxValue).Select(c => (char)(ushort)c).ToList() : [];
-        var lengths = characters.Count > 0 || image.Methods.Any(m => m.Name == ProgramStrings.LengthName) || rule.Observed.SelectMany(o => o.Places).Any(p => p.Fields.Contains(IrText.Length)) || rule.Observed.Any(o => o.Text is not null)
+        var lengths = characters.Count > 0 || image.Methods.Any(m => m.Name == ProgramStrings.LengthName) || rule.Observed.SelectMany(o => o.Fields).Contains(IrText.Length) || rule.Observed.Any(o => o.Text is not null)
             ? constants.Where(c => c >= 0 && c <= MaxText).SelectMany(c => new[] { (int)c - 1, (int)c, (int)c + 1 }).Where(n => n > 0).Distinct().Order().ToList() : [];
         // At most eight, because each is also put together with each other one.
         var sought = (searches.Any(m => m.Parameters.Count == 3) ? image.Texts.Values.Order(StringComparer.Ordinal) : Enumerable.Empty<string>()).Concat(ofCharacters ? characters.Select(c => c.ToString()) : []).Take(8).ToList();

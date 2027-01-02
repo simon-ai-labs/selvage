@@ -234,6 +234,29 @@ public sealed class ContractComparisonTests
     }
 
     [TestMethod]
+    public async Task RecordOfAnEntryAtAComputedPositionIsReadBackAndComparedByLean() // issue 580
+    {
+        IrPlace Argument(int index, bool old = true) => new(index, [], old);
+        IrSlot[] slots = [IrSlot.Array(IrSlot.Class("N.Line")), IrSlot.Of(IrType.Int32)];
+        IrRule Reads(params IrObservation[] observed) => new("R", new IrTarget("A", "N.T", "M", false, slots, IrSlot.Of(IrType.Int32)), null,
+            IrExpr.Binary(IrOp.Eq, IrType.Bool, false, IrExpr.Param(0, observed[0].Type), IrExpr.Param(0, observed[0].Type)), observed);
+        var (units, result) = (new IrField("N.Line", "Units"), new IrPlace(IrPlace.ResultRoot, [], false));
+        var rule = Reads(IrObservation.Entry(Argument(0, false), result, [units], IrType.Int32), IrObservation.Entry(Argument(0), Argument(1), [], null));
+        var read = ContractComparison.Recorded(JsonElement.Parse(ApprovedContracts.Text(rule)), ApprovedContracts.Digest(rule))!;
+        Assert.AreEqual(ApprovedContracts.Text(rule), ApprovedContracts.Text(read));
+        CollectionAssert.AreEqual(rule.Observed.ToList(), read.Observed.ToList());
+        var theorem = ContractComparison.Theorem(rule, rule);
+        StringAssert.Contains(theorem, ".entry ⟨.arg 0, [], false⟩ ⟨.result, [], false⟩ [2] (some Selvage.Ty.int32)");
+        StringAssert.Contains(theorem, ".entry ⟨.arg 0, [], true⟩ ⟨.arg 1, [], true⟩ [] none");
+
+        // The position can be the same as another one, so an input with independent values shows nothing.
+        var there = Reads(IrObservation.Entry(Argument(0), Argument(1), [], null));
+        var never = new IrRule("R", there.Target, null, IrExpr.Bool(true), there.Observed);
+        var always = new IrRule("R", there.Target, null, IrExpr.Param(0, IrType.Bool), there.Observed);
+        Assert.AreEqual(ContractComparison.Undecided + ": Lean is not available.", await Verdict(always, never));
+    }
+
+    [TestMethod]
     public async Task RecordOfJoinedTextsIsReadBackAndAnotherWayToJoinThemIsNotCalledWeaker()
     {
         IrPlace Argument(int index) => new(index, [], true);
@@ -403,6 +426,7 @@ public sealed class ContractComparisonTests
             IrObservationKind.IsNull => IrObservation.IsNull(place),
             IrObservationKind.Same => IrObservation.Same(place, place),
             IrObservationKind.Items => IrObservation.Items(place, place, [IrObservation.Value(place, IrType.Int32)], IrExpr.Bool(true)),
+            IrObservationKind.Entry => IrObservation.Entry(place, new IrPlace(1, [], true), [], IrType.Int32),
             IrObservationKind.Joined => IrObservation.Joined(IrJoined.At(place), true),
             IrObservationKind.Asked => IrObservation.Asked(place, IrKey.Of(1), IrType.Bool),
             _ => throw new AssertFailedException($"{kind} has no example."),
@@ -424,12 +448,12 @@ public sealed class ContractComparisonTests
     public void ANumberOfEntriesIsReadAgain()
     {
         var at = new IrPlace(0, [], true);
-        IrRule Counts(bool counts) => new("R", new IrTarget("A", "N.T", "Same", false, [IrSlot.Array(IrSlot.Of(IrType.Int32))], IrSlot.Of(IrType.Bool)), null, IrExpr.Bool(true),
-            [IrObservation.Items(at, at, [IrObservation.Value(at, IrType.Int32)], IrExpr.Binary(IrOp.Gt, IrType.Bool, false, IrExpr.Param(0, IrType.Int32), IrExpr.Int32(0)), counts: counts)]);
+        IrRule Counts(bool counts, IrPlace? upTo = null) => new("R", new IrTarget("A", "N.T", "Same", false, [IrSlot.Array(IrSlot.Of(IrType.Int32)), IrSlot.Of(IrType.Int32)], IrSlot.Of(IrType.Bool)), null, IrExpr.Bool(true),
+            [IrObservation.Items(at, at, [IrObservation.Value(at, IrType.Int32)], IrExpr.Binary(IrOp.Gt, IrType.Bool, false, IrExpr.Param(0, IrType.Int32), IrExpr.Int32(0)), upTo: upTo, counts: counts)]);
 
-        foreach (var counts in new[] { true, false })
+        var bound = new IrPlace(1, [], true); // issue 580
+        foreach (var rule in new[] { Counts(true), Counts(false), Counts(true, bound), Counts(false, bound) })
         {
-            var rule = Counts(counts);
             Assert.AreEqual(rule.Observed[0], ContractComparison.Recorded(JsonElement.Parse(ApprovedContracts.Text(rule)), ApprovedContracts.Digest(rule))!.Observed[0]);
         }
 

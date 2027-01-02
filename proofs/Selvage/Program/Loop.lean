@@ -930,7 +930,7 @@ theorem gatheredVC_sound (hA : ArgsOk E.image E.world.heap E.params E.args) {ps 
     intro i hib hmeets
     let E' := E.at i fun _ => .code 0
     have hl' : E'.loc s.of = E.loc s.of := loc_fixed E i _ hfixed
-    have hin : E'.position none < (E'.items (E'.loc s.of)).length := by rw [hl']; exact hib
+    have hin : E'.spot none < (E'.items (E'.loc s.of)).length := by rw [hl']; exact hib
     have hbody := hall i (fun _ => .code 0) (by
       show E'.int .index < E'.int (.len s.of)
       have h1 : E'.int .index = i := by simp only [Env.int]; rfl
@@ -1085,9 +1085,9 @@ include hi hE in
 theorem entry_prop (hA : ArgsOk E.image E.world.heap E.params E.args) {args : List SVal} (hok : ∀ n, AllOk E n args) (hden : args.map (SVal.den E) = E.args) {r : Option SVal} {ps : List Pair}
     (hps : PairsOk E args (r.map (SVal.den E)) ps) {q : Pair} (hq : q ∈ ps) {w : SWorld} {W : World} {k : SVal → SVal → Term → SWorld → VC} {at_ : Option Nat} (hr : Rep E w W) (hw : w.writes = [])
     (hro : OptOk E w.news.length r)
-    (ha : E.position at_ < (E.items (E.loc (.arg q.left))).length) (hb : E.position at_ < (E.items (E.loc (.arg q.right))).length)
+    (ha : E.spot at_ < (E.items (E.loc (.arg q.left))).length) (hb : E.spot at_ < (E.items (E.loc (.arg q.right))).length)
     (h : (entriesVC E.params p args r q.items (.arg q.left) (.arg q.right) w k at_).holds E) :
-    ∃ x y t w', (E.items (E.loc (.arg q.left)))[E.position at_]? = some (x.den E) ∧ (E.items (E.loc (.arg q.right)))[E.position at_]? = some (y.den E) ∧
+    ∃ x y t w', (E.items (E.loc (.arg q.left)))[E.spot at_]? = some (x.den E) ∧ (E.items (E.loc (.arg q.right)))[E.spot at_]? = some (y.den E) ∧
       (E.prop t ↔ E.entries q.items (x.den E) (y.den E) = true) ∧ w.Same w' ∧ Rep E w' W ∧ (k x y t w').holds E := by
   obtain ⟨hka, hkb, ⟨_, _, hta, hoa⟩, ⟨_, _, htb, hob⟩⟩ := pair_knows hps (hok 0) hq
   obtain ⟨x, y, t, w', gx, gy, _, _, ht, h1, h2, h3⟩ := entriesVC_sound hi hE hok hr hro hka hkb ha hb h
@@ -1096,7 +1096,7 @@ theorem entry_prop (hA : ArgsOk E.image E.world.heap E.params E.args) {args : Li
 
 include hi hE in
 theorem instancesVC_sound (hA : ArgsOk E.image E.world.heap E.params E.args) {args : List SVal} (hok : ∀ n, AllOk E n args) (hden : args.map (SVal.den E) = E.args) {r : Option SVal} {W : World}
-    {a b wit : Nat} {at_ : Option Nat} (ha : E.position at_ < (E.items (E.loc (.arg a))).length) (hb : E.position at_ < (E.items (E.loc (.arg b))).length) :
+    {a b wit : Nat} {at_ : Option Nat} (ha : E.spot at_ < (E.items (E.loc (.arg a))).length) (hb : E.spot at_ < (E.items (E.loc (.arg b))).length) :
     ∀ {ps : List Pair} {n : Nat} {w : SWorld} {k : SWorld → VC}, PairsOk E args (r.map (SVal.den E)) ps → E.Sames n ps → (∀ m q, ps[m]? = some q → n + m = wit → q.items.anyOrder = false → at_ = none ∧ E.Refuted q) →
       Rep E w W → w.writes = [] → OptOk E w.news.length r → (instancesVC E.params p args r a b wit at_ n ps w k).holds E → ∃ w', w.Same w' ∧ Rep E w' W ∧ (k w').holds E
   | [], _, w, _, _, _, _, hr, _, _, h => ⟨w, .refl w, hr, h⟩
@@ -1131,7 +1131,7 @@ theorem instancesVC_sound (hA : ArgsOk E.image E.world.heap E.params E.args) {ar
             obtain ⟨hnone, hrefuted⟩ := hwit 0 q rfl (by omega) ho
             subst hnone
             obtain ⟨x', y', gx', gy', he'⟩ := hrefuted hcmp hla hlb hl
-            simp only [Env.position, Option.elim_none] at gx gy
+            simp only [Env.spot, Option.elim_none] at gx gy
             rw [gx] at gx'; rw [gy] at gy'; cases gx'; cases gy'
             rw [he] at he'; cases he'
         · exact .inr fun h => he (ht.mp h)

@@ -1276,6 +1276,7 @@ def observation : Observation → Observation
   | .same p q => .same (r.place p) (r.place q)
   | .joined t l => .joined (r.joined t) l
   | .asked p k t => .asked (r.place p) (r.key k) t
+  | .entry p q fs t => .entry (r.place p) (r.place q) (fs.map r.to) t
 
 def items (c : Items) : Items := { c with left := r.place c.left, right := r.place c.right, observe := c.observe.map r.observation, upTo := c.upTo.map r.observation }
 
@@ -1350,6 +1351,30 @@ theorem key_read (i : Image) (v : View) (k : Key) : (r.key k).read (r.image i) (
   cases p.at i v <;> try rfl
   exact r.keyOf _ _ _
 
+theorem entryAt (i : Image) (v : View) (p q : Place) (fs : List Nat) :
+    (r.place p).entryAt (r.image i) (r.view v) (r.place q) (fs.map r.to) = (p.entryAt i v q fs).map r.value := by
+  simp only [Place.entryAt, place_at]
+  have heap : (if (r.place p).old then (r.view v).before else (r.view v).after) = (if p.old then v.before else v.after).map r.obj := by
+    show (if p.old then _ else _) = _; split <;> rfl
+  rw [heap]
+  cases p.at i v <;> try rfl
+  rename_i x; cases x <;> try rfl
+  rename_i a; cases a <;> try rfl
+  rename_i a
+  cases q.at i v <;> try rfl
+  rename_i y; cases y <;> try rfl
+  rename_i n; cases n <;> try rfl
+  rename_i n
+  simp only [Option.map_some, value, List.getElem?_map]
+  cases (if p.old then v.before else v.after)[a]? <;> try rfl
+  rename_i o; cases o <;> try rfl
+  rename_i xs
+  simp only [Option.map_some, obj, List.getElem?_map]
+  split
+  · rfl
+  · cases xs[n.toInt.toNat]? <;> try rfl
+    exact r.deref _ _ _ _
+
 theorem observation_read (i : Image) (v : View) (o : Observation) : (r.observation o).read (r.image i) (r.view v) = o.read i v := by
   cases o with
   | value p t =>
@@ -1366,6 +1391,16 @@ theorem observation_read (i : Image) (v : View) (o : Observation) : (r.observati
     · rename_i x; cases x <;> rfl
     · rename_i x y; cases x <;> cases y <;> rfl
   | joined t l => simp only [observation, Observation.read, joined_read]
+  | entry p q fs t =>
+    cases t with
+    | some t =>
+      simp only [observation, Observation.read, entryAt]
+      cases p.entryAt i v q fs <;> try rfl
+      simp only [Option.map_some, Option.bind_some, toVal]
+    | none =>
+      simp only [observation, Observation.read, entryAt]
+      cases p.entryAt i v q fs <;> try rfl
+      rename_i x; cases x <;> rfl
   | asked p k t =>
     simp only [observation, Observation.read, place_at, key_read]
     generalize k.read i v = b

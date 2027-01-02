@@ -147,6 +147,12 @@ Programs	System.Boolean Programs.Wallet::Pay(System.Int64)	proven	-	-
 Programs	System.Int64 Programs.Wallet::Available(System.Int64)	proven	-	-
 Programs	System.Int64 Programs.Loops::Points(System.Int32)	proven	-	-
 Programs	System.Int32 Programs.Loops::Packets(System.Int32)	proven	-	-
+Programs	System.Int32 Programs.Loops::FirstAbove(System.Int32[],System.Int32)	proven	-	-
+Programs	Programs.Survey Programs.Loops::Collect(System.Collections.Generic.IReadOnlyList`1<Programs.Ware>)	proven	-	-
+Programs	System.Int32 Programs.Loops::FirstWithin(System.Collections.Generic.IReadOnlyList`1<Programs.Ware>,System.Int32)	proven	-	-
+Programs	System.Boolean Programs.Readings::AllWithin(System.Collections.Generic.IReadOnlyList`1<System.Int32>,System.Int32)	proven	-	-
+Programs	System.Int32 Programs.Readings::FirstFailed(System.Collections.Generic.List`1<Programs.Reading>)	proven	-	-
+Programs	System.Int32 Programs.Readings::Highest(System.Int32[])	proven	-	-
 Programs	System.Byte Programs.Numbers::LowNibble(System.Byte)	proven	-	-
 Programs	System.UInt64 Programs.Numbers::Combine(System.UInt32,System.UInt32)	proven	-	-
 Programs	System.Int32 Programs.Numbers::Pages(System.Int32,System.Int32)	proven	-	-
@@ -160,7 +166,7 @@ Programs	System.ValueTuple`2<System.Int32,System.String> Programs.Shares::Checke
 Programs	System.ValueTuple`2<System.Int64,System.Int64> Programs.Shares::Split(System.Int64,System.Int64)	proven	-	-
 Programs	System.Boolean Programs.Intake::Contains(System.Collections.Generic.IReadOnlyList`1<System.String>,System.String)	proven	-	-
 Programs	System.Boolean Programs.Intake::IsPositive(System.Collections.Immutable.ImmutableArray`1<System.Int32>)	proven	-	-
-Programs	System.Boolean Programs.Intake::IsUsable(System.Collections.Generic.IEnumerable`1<Programs.Reading>,System.Int32)	proven	-	-
+Programs	System.Boolean Programs.Intake::IsUsable(System.Collections.Generic.IEnumerable`1<Programs.IntakeReading>,System.Int32)	proven	-	-
 Programs	System.Int32 Programs.Intake::Missing(System.Collections.Immutable.ImmutableArray`1<System.Int32>,System.Int32)	proven	-	-
 Reconciliation	System.Boolean Reconciliation.Comparison::SameAmounts(System.Int64[],System.Int64[])	proven	-	-
 Reconciliation	System.Boolean Reconciliation.Comparison::SameLine(Reconciliation.Line,Reconciliation.Line)	proven	-	-
@@ -319,8 +325,14 @@ Refuted	System.String Programs.Orders::Key(System.Int64)	refuted	Orders.cs:56	id
 Refuted	System.Void Programs.Wallet::.ctor(System.Int64)	refuted	Wallets.cs:20	this = new, this._cents = 0, this._payments = 0, cents = -1
 Refuted	System.Boolean Programs.Wallet::Pay(System.Int64)	refuted	Wallets.cs:40	this = new, this._cents = 0, this._payments = 2147483647, price = 0
 Refuted	System.Int64 Programs.Wallet::Available(System.Int64)	refuted	Wallets.cs:68	this = new, this._cents = 0, this._payments = 0, limit = 0
-Refuted	System.Int64 Programs.Loops::Points(System.Int32)	refuted	Loops.cs:32	visits = 1
-Refuted	System.Int32 Programs.Loops::Packets(System.Int32)	refuted	Loops.cs:55	items = 0
+Refuted	System.Int64 Programs.Loops::Points(System.Int32)	refuted	Loops.cs:34	visits = 1
+Refuted	System.Int32 Programs.Loops::Packets(System.Int32)	refuted	Loops.cs:57	items = 0
+Refuted	System.Int32 Programs.Loops::FirstAbove(System.Int32[],System.Int32)	refuted	Loops.cs:65	prices = new[3], prices[0] = 0, prices[1] = 0, prices[2] = 0, limit = 0
+Refuted	Programs.Survey Programs.Loops::Collect(System.Collections.Generic.IReadOnlyList`1<Programs.Ware>)	refuted	Loops.cs:116	wares = new[3], wares[0] = new, wares[0].Price = 1001, wares[1] = new, wares[1].Price = 1001, wares[2] = new, wares[2].Price = 1001
+Refuted	System.Int32 Programs.Loops::FirstWithin(System.Collections.Generic.IReadOnlyList`1<Programs.Ware>,System.Int32)	refuted	Loops.cs:121	wares = new[3], wares[0] = new, wares[0].Price = 0, wares[1] = new, wares[1].Price = 0, wares[2] = new, wares[2].Price = 0, limit = 0
+Refuted	System.Boolean Programs.Readings::AllWithin(System.Collections.Generic.IReadOnlyList`1<System.Int32>,System.Int32)	refuted	Readings.cs:12	readings = new[3], readings[0] = 0, readings[1] = 0, readings[2] = 0, limit = 0
+Refuted	System.Int32 Programs.Readings::FirstFailed(System.Collections.Generic.List`1<Programs.Reading>)	refuted	Readings.cs:34	readings = new[3], readings[0] = null, readings[1] = null, readings[2] = new, readings[2].Value = -1
+Refuted	System.Int32 Programs.Readings::Highest(System.Int32[])	refuted	Readings.cs:80	readings = new[3], readings[0] = -1, readings[1] = -1, readings[2] = -1
 Refuted	System.Byte Programs.Numbers::LowNibble(System.Byte)	refuted	Numbers.cs:17	value = 16
 Refuted	System.UInt64 Programs.Numbers::Combine(System.UInt32,System.UInt32)	refuted	Numbers.cs:31	high = 0, low = 1
 Refuted	System.Int32 Programs.Numbers::Pages(System.Int32,System.Int32)	refuted	Numbers.cs:46	items = 1, size = 2
@@ -334,5 +346,5 @@ Refuted	System.ValueTuple`2<System.Int32,System.String> Programs.Shares::Checked
 Refuted	System.ValueTuple`2<System.Int64,System.Int64> Programs.Shares::Split(System.Int64,System.Int64)	refuted	Shares.cs:18	cents = 1, fee = 0
 Refuted	System.Boolean Programs.Intake::Contains(System.Collections.Generic.IReadOnlyList`1<System.String>,System.String)	refuted	Intake.cs:77	names = new[3], names[0] = null, names[1] = "", names[2] = "", name = ""
 Refuted	System.Boolean Programs.Intake::IsPositive(System.Collections.Immutable.ImmutableArray`1<System.Int32>)	refuted	Intake.cs:54	amounts = new[1], amounts[0] = 0
-Refuted	System.Boolean Programs.Intake::IsUsable(System.Collections.Generic.IEnumerable`1<Programs.Reading>,System.Int32)	refuted	Intake.cs:28	readings = new[3], readings[0] = new, readings[0].Grams = 0, readings[0].Calibrated = true, readings[1] = new, readings[1].Grams = 0, readings[1].Calibrated = true, readings[2] = new, readings[2].Grams = 0, readings[2].Calibrated = true, least = 0
+Refuted	System.Boolean Programs.Intake::IsUsable(System.Collections.Generic.IEnumerable`1<Programs.IntakeReading>,System.Int32)	refuted	Intake.cs:28	readings = new[3], readings[0] = new, readings[0].Grams = 0, readings[0].Calibrated = true, readings[1] = new, readings[1].Grams = 0, readings[1].Calibrated = true, readings[2] = new, readings[2].Grams = 0, readings[2].Calibrated = true, least = 0
 Refuted	System.Int32 Programs.Intake::Missing(System.Collections.Immutable.ImmutableArray`1<System.Int32>,System.Int32)	refuted	Intake.cs:36	delivered = default, ordered = 0

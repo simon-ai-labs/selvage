@@ -317,6 +317,40 @@ theorem entryVC_sound {p : Program} (hi : p.image = E.image) (hE : E.world.Ok E.
     exact found (by simp [SVal.den, ha]) (hr.arrays a _ _ _ hvs) h3 (hs.trans h1) ((hr.same hs hp).same h1 (h2 hp)) (h4 _) h5
   · exact h.elim
 
+/-- An entry of an array or a list from before the call, at a position that is no constant. -/
+theorem atVC_sound {p : Program} (hi : p.image = E.image) (hE : E.world.Ok E.image) {b : Bool} {k : Kind} {t : Term} {l : Loc} {w : SWorld}
+    {W : World} {goOn : SVal → SWorld → VC} (hr : Rep E w W) (ht : In32 (E.int t)) (hv : E.Knows l)
+    (h : (atVC E.params p b k t l w goOn).holds E) :
+    ∃ a u w', E.loc l = some a ∧ element W.heap b k a (BitVec.ofInt 32 (E.int t)) = some (some (u.den E)) ∧
+      w.Same w' ∧ Rep E w' W ∧ (∀ n, u.Ok E n) ∧ (goOn u w').holds E := by
+  unfold atVC at h
+  split at h
+  case h_2 => exact h.elim
+  rename_i l' elem at_ hl hpos
+  split at h
+  case h_2 => exact h.elim
+  rename_i u known hu
+  split at h
+  case h_2 => exact h.elim
+  rename_i ok hok
+  split at hok
+  case isFalse => cases hok
+  rename_i hsame; obtain ⟨rfl, hsize⟩ := hsame
+  rw [hi] at hl
+  obtain ⟨a, w1, ha, hs, hp, h⟩ := nonNull_loc hr.path h
+  obtain ⟨hlt, h⟩ := need_sound (h (lengthTerm_holds hE))
+  obtain ⟨vs, hvs⟩ := hv.2 _ _ hl a ha
+  have hlen : E.int (.len l) = vs.length := by simp only [Env.int, items_eq ha hvs]
+  have h0 : E.int (.lit 0) = 0 := by simp only [Env.int]
+  rw [prop_mkAnd, prop_mkLe, prop_mkLt, h0, hlen] at hlt
+  have hat := position_sound (E := E) hpos
+  have hidx : (BitVec.ofInt 32 (E.int t)).toNat = (E.position at_).toNat := by
+    have := toNat_ofInt32 (E.int t); unfold In32 at ht; omega
+  obtain ⟨hget, hok', hknown⟩ := entryValue_sound (p := at_) hE ha hl hvs (by omega) hu
+  obtain ⟨hp', h⟩ := need_sound (h hknown)
+  refine ⟨a, u, { w1 with path := learn w1.path known true }, ha, ?_, hs.trans ⟨rfl, rfl, rfl, rfl⟩, (hr.same hs hp).same ⟨rfl, rfl, rfl, rfl⟩ (learn_sound hp (by simpa using hknown)), hok', h⟩
+  simp only [element, hr.arrays a _ _ _ hvs, hsize, and_self, ite_true, hidx, hget, accept_sound hok hp']
+
 theorem elementVC_sound {p : Program} (hi : p.image = E.image) (hE : E.world.Ok E.image) {b' : Bool} {k : Kind} {stack : List SVal} {w : SWorld}
     {W : World} {goOn : SVal → List SVal → SWorld → VC} (hr : Rep E w W) (hs : AllOk E w.news.length stack)
     (h : (elementVC E.params p b' k stack w goOn).holds E) :
@@ -356,6 +390,11 @@ theorem elementVC_sound {p : Program} (hi : p.image = E.image) (hE : E.world.Ok 
     case isTrue => exact h.elim
     obtain ⟨a, u, w', ha, hget, hsame, hr', hu, h⟩ := entryVC_sound hi hE hr hs.tail.head h
     exact ⟨BitVec.ofInt 32 n, a, u, s, w', by simp only [List.map_cons, ha]; simp only [SVal.den, Env.int], hget, hsame, hr', AllOk.cons hu hs.tail.tail, h⟩
+  · rename_i t l s _ _
+    split at h
+    · exact h.elim
+    obtain ⟨a, u, w', ha, hget, hsame, hr', hu, h⟩ := atVC_sound hi hE hr hs.head hs.tail.head h
+    exact ⟨_, a, u, s, w', by simp only [List.map_cons, SVal.den, ha], hget, hsame, hr', AllOk.cons (hu _) hs.tail.tail, h⟩
   · exact h.elim
 
 theorem switchVC_sound {t : Term} {v : Nat} (ht : E.int t = v) {n next : Nat} {ts : List Nat} {w : SWorld} {W : World}
@@ -671,7 +710,7 @@ include hi hE in
 /-- The facts about the entry at the current position are true. -/
 theorem givenVC_sound {args : List SVal} (hargs : ∀ n, AllOk E n args) (hargs' : args.map (SVal.den E) = E.args) (hA : ArgsOk E.image E.world.heap E.params E.args)
     {a b : Nat} {at_ : Option Nat} {la lb : Bool} {ka kb : Kind} (hta : locItems E.image E.params (.arg a) = some (la, ka)) (htb : locItems E.image E.params (.arg b) = some (lb, kb))
-    (hko : ka ≠ .other ∧ kb ≠ .other) (ha : E.position at_ < (E.items (E.loc (.arg a))).length) (hb : E.position at_ < (E.items (E.loc (.arg b))).length) :
+    (hko : ka ≠ .other ∧ kb ≠ .other) (ha : E.spot at_ < (E.items (E.loc (.arg a))).length) (hb : E.spot at_ < (E.items (E.loc (.arg b))).length) :
     ∀ (qs : List Pair) (n : Nat) {w : SWorld} {k : SWorld → VC}, (∀ (m : Nat) (q : Pair), qs[m]? = some q → E.same (n + m) = E.compares q.items q.left q.right ∧ E.Knows (.arg q.left) ∧ E.Knows (.arg q.right)) →
       Rep E w W → w.writes = [] → (givenVC E.params p args a b at_ n qs w k).holds E → ∃ w', w.Same w' ∧ Rep E w' W ∧ (k w').holds E
   | [], _, w, _, _, hr, _, h => ⟨w, .refl w, hr, h⟩
@@ -703,7 +742,7 @@ theorem givenVC_sound {args : List SVal} (hargs : ∀ n, AllOk E n args) (hargs'
           | none => rw [hlb] at hb; simp [Env.items] at hb
           | some r' =>
             simp only [hla, hlb, Bool.and_eq_true, List.all_eq_true] at htrue gx gy
-            have := htrue.2 (x.den E, y.den E) (List.mem_iff_getElem?.mpr ⟨E.position at_, List.getElem?_zip_eq_some.mpr ⟨gx, gy⟩⟩)
+            have := htrue.2 (x.den E, y.den E) (List.mem_iff_getElem?.mpr ⟨E.spot at_, List.getElem?_zip_eq_some.mpr ⟨gx, gy⟩⟩)
             simpa only [Env.matched, horder, Bool.false_eq_true, ite_false] using this
       have hs2 : w1.Same { w1 with path := learn w1.path t true } := ⟨rfl, rfl, rfl, rfl⟩
       obtain ⟨w', h1, h2, h3⟩ := givenVC_sound hargs hargs' hA hta htb hko ha hb qs (n + 1) rest (hr1.same hs2 (learn_sound hr1.path (by simpa using hprop)))
@@ -887,7 +926,7 @@ include hi hE in
 /-- What the rule says about all entries is true of this one. -/
 theorem knownVC_sound {args : List SVal} (hargs : ∀ n, AllOk E n args) (hargs' : args.map (SVal.den E) = E.args) (hA : ArgsOk E.image E.world.heap E.params E.args) {r : Compared}
     (hpairs : ∀ (m : Nat) (q : Pair), r.pairs[m]? = some q → E.same m = E.compares q.items q.left q.right ∧ E.Knows (.arg q.left) ∧ E.Knows (.arg q.right)) {l : Loc} {at_ : Option Nat}
-    (hin : E.position at_ < (E.items (E.loc l)).length) {k : SWorld → VC} (hr : Rep E w W) (hw : w.writes = []) (h : (knownVC E.params p args r l at_ w k).holds E) :
+    (hin : E.spot at_ < (E.items (E.loc l)).length) {k : SWorld → VC} (hr : Rep E w W) (hw : w.writes = []) (h : (knownVC E.params p args r l at_ w k).holds E) :
     ∃ w', w.Same w' ∧ Rep E w' W ∧ (k w').holds E := by
   unfold knownVC at h
   split at h
@@ -1020,7 +1059,7 @@ theorem scanVC_sound {t : Nat} {m : Method} {stack : List SVal} {each : SFrame �
     have hli : E'.loc l = some a := by rw [loc_fixed E i _ hfixed]; exact hla
     have hib : i < ys.length := (List.getElem?_eq_some_iff.mp hy).1
     obtain ⟨gx, okx, knx⟩ := itemValue_sound (E := E') (q := none) hE hli hlk hys hib hitem
-    have hin : E'.position none < (E'.items (E'.loc l)).length := by rw [items_eq (E := E') hli hys]; exact hib
+    have hin : E'.spot none < (E'.items (E'.loc l)).length := by rw [items_eq (E := E') hli hys]; exact hib
     have hbody := hall i (fun _ => .code 0) (by
       have h1 : E'.int .index = i := by simp only [Env.int]; rfl
       have h2 : E'.int (.len l) = ys.length := by simp only [Env.int, items_eq (E := E') hli hys]
@@ -1408,7 +1447,7 @@ theorem gatherVC_sound {t : Nat} {m : Method} {stack : List SVal} {each : SFrame
     have hrep' : Rep E' (SWorld.anywhere { w0 with news := w0.news ++ [.growing g.list g.elem] }) { W0 with heap := W0.heap ++ [.items g.list g.elem vs] } :=
       (hrep0.new (o := .growing g.list g.elem) (O := .items g.list g.elem vs) (by simp only [SObj.Rep]; rw [show E'.grown = vs from grown_junkOf i vs]) trivial).again rfl rfl rfl hrep0.path hrep0.rule
     have hl' : E'.loc l = E.loc l := loc_fixed E i _ hfixed
-    have hin : E'.position none < (E'.items (E'.loc l)).length := by rw [hl']; exact hib
+    have hin : E'.spot none < (E'.items (E'.loc l)).length := by rw [hl']; exact hib
     have hbody := hall i (junkOf vs) (by
       show E'.int .index < E'.int (.len l)
       have h1 : E'.int .index = i := by simp only [Env.int]; rfl
@@ -1443,7 +1482,7 @@ theorem gatherVC_sound {t : Nat} {m : Method} {stack : List SVal} {each : SFrame
       exact ⟨by rw [hi]; exact h1, h2, fun j => (e j).2 h3⟩
   have hrest : AllOk E w.news.length s := hs.tail
   -- The loop, and what it leaves.
-  have result (size : Term) (hall : Answers) (hsize : E.int size = (List.range N).countP (E.meets ⟨l, holds⟩)) 
+  have result (size : Term) (hall : Answers) (hsize : E.int size = (List.range N).countP (E.meets ⟨l, holds⟩))
       (h : (goOn (.new w0.news.length :: s) { w0 with news := w0.news ++ [.gathered g.list g.elem ⟨l, holds⟩ gives size] }).holds E) :
       ∃ args rest v callee w' W', popArgs m.params.length ((.new q :: s).map (SVal.den E)) = some (args, rest.map (SVal.den E)) ∧
         enter p t args = some callee ∧ (∃ n, run p n callee W = .returned (some (v.den E)) W') ∧ w.news.length ≤ w'.news.length ∧ Rep E w' W' ∧

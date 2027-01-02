@@ -134,6 +134,12 @@ public static partial class ProgramExtractor
             {
                 return Refuse("SequenceEqual without an explicit comparer requires two finite Reverse<int> calls on int arrays.");
             }
+
+            if (ProgramEach.Changed(program) is { } changed)
+            {
+                return Refuse(changed);
+            }
+
             return analysis.Invalid is { } invalid
                 ? empty with { Refusal = new Refusal(reader.OfString.GetValueOrDefault((analysis.Method, analysis.Offset), invalid), analysis.Method, analysis.Offset), Rejected = program }
                 : empty with
@@ -611,6 +617,8 @@ public static partial class ProgramExtractor
                 throw new Refused(unloaded);
             }
 
+            // Before the passes: this one gives the method more variables, and what it leaves has to be read by them.
+            code = Each(method, code, out method);
             tables.Set(method with { Code = Passes.Aggregate(code, (read, pass) => pass(this, method, read)) });
         }
 
@@ -960,6 +968,7 @@ public static partial class ProgramExtractor
             (r, c) => r.BaseOfException(c),
             (r, c) => r.OfDelegate(c),
             (r, c) => r.Monitor(c),
+            (r, c) => r.Each(c),
             (r, c) => r.Dispose(c),
             (r, c) => r.OfListOrComparer(c),
             (r, c) => r.Asked(c),
@@ -1416,6 +1425,12 @@ public static partial class ProgramExtractor
         private void Names(ProgramInstruction i, TypeDefinitionHandle from, string name)
         {
             var handle = Type(i, name);
+            if (handle.Kind == HandleKind.TypeSpecification && kinds.Enumerators.ContainsKey(kinds.TypeOf(handle).Type))
+            {
+                // Only what foreach does with it is described; see Each.
+                return;
+            }
+
             if (handle.Kind != HandleKind.TypeDefinition || !kinds.IsEnum((TypeDefinitionHandle)handle))
             {
                 throw new Refused($"{name} calls a method of {kinds.Describe(handle)} through its type (constrained., IL offset {i.Offset}). Described is only ToString() of an enum of the assembly.");

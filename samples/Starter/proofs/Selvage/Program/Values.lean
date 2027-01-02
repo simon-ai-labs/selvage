@@ -593,7 +593,7 @@ theorem together_sound {a b : Option Nat} (h : together a b = true) : a = b := b
   cases a <;> cases b <;> simp_all [together]
 
 theorem loc_alike {a b : Loc} (h : a.alike b = true) : a = b := by
-  fun_induction Loc.alike a b <;> simp_all
+  fun_induction Loc.alike a b <;> simp_all [eqInt_iff]
   exact together_sound ‹_›
 
 theorem alike_sound {a b : Term} (h : a.alike b = true) : a = b := by

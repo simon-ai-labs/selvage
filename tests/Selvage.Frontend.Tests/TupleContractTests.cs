@@ -214,6 +214,35 @@ public sealed class TupleContractTests // issue 579
         Assert.IsFalse(Admits(null));
     }
 
+    /// <summary>For an entry at a position that the call says (ADR-79) the rule assumes that no entry is null, because the position can be each of them.</summary>
+    [TestMethod]
+    public void AnEntryAtAPositionHasItsParts() // issues 579 and 580
+    {
+        var rule = Bound("Spec.Requires(xs != null); Spec.Ensures((int r) => r < 0 || xs[r].N > 0);", "int M(List<(int N, string? S)> xs)");
+        Assert.ContainsSingle(o => o.Kind == IrObservationKind.Entry, rule.Observed);
+        bool Admits(IrObject? list) => IrEvaluator.Evaluate(rule.Requires!, IrCall.Entered([list]).Read(rule), null).IsTrue;
+        Assert.IsTrue(Admits(new IrObject(0, "") { Items = [] }));
+        Assert.IsTrue(Admits(new IrObject(0, "") { Items = [new IrObject(1, ""), new IrObject(2, "")] }));
+        Assert.IsFalse(Admits(new IrObject(0, "") { Items = [new IrObject(1, ""), null] }));
+
+        // The precondition knows no result.
+        Assert.IsNull(Bound("Spec.Ensures((List<(int N, string? S)> r) => r[i].N > 0);", "List<(int N, string? S)> M(int i)").Requires);
+    }
+
+    /// <summary>An entry that is an object can be null in .NET, and a number is never a reference. For them the rule assumes nothing, and the clause fails where the entry is null.</summary>
+    [TestMethod]
+    [DataRow("List<Box?>", "xs[r]!.N > 0")]
+    [DataRow("IReadOnlyList<Box?>", "xs[r]!.N > 0")]
+    [DataRow("Box?[]", "xs[r]!.N > 0")]
+    [DataRow("List<Box?>", "xs.All(x => x != null && x.N > 0) && xs[0]!.N > 0")]
+    [DataRow("List<int>", "xs[r] > 0")]
+    [DataRow("int[]", "xs[r] > 0")]
+    public void NothingIsAssumedOfAnEntryThatIsNoTuple(string type, string clause) // issues 579 and 580
+    {
+        var rule = Bound("Spec.Ensures((int r) => " + clause + ");", "int M(" + type + " xs)");
+        Assert.IsNull(rule.Requires);
+    }
+
     [TestMethod]
     public void NothingIsAssumedAboutAnEntryThatIsNotThere()
     {

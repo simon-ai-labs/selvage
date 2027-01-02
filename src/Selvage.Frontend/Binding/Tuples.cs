@@ -20,8 +20,24 @@ namespace Selvage.Frontend.Binding
         private readonly List<(IrPlace List, IrField Step, ITypeSymbol Type)> _entries = new List<(IrPlace List, IrField Step, ITypeSymbol Type)>();
 
         /// <summary>
+        /// Remembers that a clause names an entry of a list of structs or tuples. Without a step it is at a computed position (ADR-79), and the rule speaks of all entries then, which is
+        /// possible only for a list that is a parameter itself.
+        /// </summary>
+        private void Named(IrPlace list, IrField? step, ITypeSymbol type)
+        {
+            if (step is null && list.Fields.Count == 0)
+            {
+                _asked[list] = type;
+            }
+            else if (step is { } index && !index.Equals(IrArray.Length))
+            {
+                _entries.Add((list, index, type));
+            }
+        }
+
+        /// <summary>
         /// That the entries of lists of structs or tuples which the clauses name are not null, which the model does not know by itself; <c>null</c> without one. It is said only of an entry that
-        /// is there, and of all entries where a clause has a condition for them (ADR-77). Of another entry the code reads nothing is assumed, and the rule stays open.
+        /// is there, and of every entry where a clause has a condition for them. Of another entry that the code reads nothing is assumed, and the rule stays open.
         /// </summary>
         public IrExpr? Entries()
         {

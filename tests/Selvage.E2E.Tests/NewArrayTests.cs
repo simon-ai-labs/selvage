@@ -135,4 +135,27 @@ public sealed class NewArrayTests
         CollectionAssert.AreEquivalent(new[] { "Read", "Null" }, results.Where(r => r.Value.Status == ResultStatus.Proven).Select(r => r.Key).ToArray(), run.ToString());
         Assert.IsTrue(results.Where(r => r.Key is not ("Read" or "Null")).All(r => r.Value.Status == ResultStatus.Unknown), run.ToString());
     }
+    /// <summary>An entry at a position that is no constant, without a loop: it is there where the position is not negative and below the length, and an exception otherwise.</summary>
+    [TestMethod]
+    public async Task EntriesAtAPositionThatIsNoConstantAreRead() // issue 580
+    {
+        var (run, results) = await VerifyAsync("""
+            public sealed class Order { public int Price; }
+            [Verify] public static int At(int[] xs, int i) { Spec.Requires(xs != null && 0 <= i && i < xs.Length); Spec.Ensures((int r) => r >= 0); var x = xs[i]; return x < 0 ? 0 : x; }
+            [Verify] public static int Price(Order[] xs, int i) { Spec.Requires(xs != null && 0 <= i && i < xs.Length); Spec.Ensures((int r) => r <= 100); return xs[i] == null || xs[i].Price > 100 ? 0 : xs[i].Price; }
+            [Verify] public static int Middle(byte[] xs) { Spec.Requires(xs != null && xs.Length > 0); Spec.Ensures((int r) => 0 <= r && r <= 255); return xs[xs.Length / 2]; }
+            [Verify] public static bool Final(List<int> xs) { Spec.Requires(xs != null && xs.Count > 0); Spec.Ensures((bool r) => !r || xs.Count > 0); return xs[xs.Count - 1] > 0; }
+            [Verify] public static int Refuses(int[] xs, int i) { Spec.Requires(xs != null); Spec.Throws<IndexOutOfRangeException>(i < 0 || i >= xs.Length); Spec.Ensures((int r) => r <= 9); return Math.Min(xs[i], 9); }
+            [Verify] public static int Over(int[] xs, int i) { Spec.Requires(xs != null && 0 <= i && i <= xs.Length); Spec.Ensures((int r) => r <= 9); return Math.Min(xs[i], 9); }
+            [Verify] public static bool Apart(int[] xs, int i, int j) { Spec.Requires(xs != null && 0 <= i && i < xs.Length && j == i); Spec.Ensures((bool r) => r); return xs[i] == xs[j]; }
+            """);
+
+        Assert.AreEqual(ExitCodes.Refuted, run.ExitCode, run.ToString());
+        Assert.HasCount(7, results);
+        StringAssert.Contains(run.All, "Method Over is refuted.");
+        StringAssert.Contains(run.All, "the DLL throws System.IndexOutOfRangeException.");
+        // That two positions are the same number is not used to conclude that the entries are.
+        Assert.AreEqual(ResultStatus.Unknown, results["Apart"].Status, run.ToString());
+        Assert.IsTrue(results.Where(r => r.Key is not ("Over" or "Apart")).All(r => r.Value.Status == ResultStatus.Proven), run.ToString());
+    }
 }

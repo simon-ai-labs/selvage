@@ -1153,6 +1153,11 @@ public sealed class ProgramModelTests
             public static int Last(int[] a, int[] b, int i) { if (i < 0) return a[i]; while (i < a.Length) i++; return a[i - 1]; }
             public static bool Numbers(int[] a, int[] b, int i) { if (a.Length != b.Length) return false; for (var n = 0; n < a.Length; n++) if (a[n] != b[n]) return false; return true; }
             public static bool Items(Item[] a, Item[] b, int i) { if (a == null) return b == null; if (b == null || a.Length != b.Length) return false; for (var n = 0; n < a.Length; n++) if (!Alike(a[n], b[n])) return false; return true; }
+            // Loops that keep references in local variables, read one entry too many, or write to what the method has made (issue 580).
+            public static int Dearest(Item[] a, Item[] b, int i) { Item best = null; for (var n = 0; n < a.Length; n++) { var x = a[n]; if (x != null && (best == null || x.V > best.V)) best = x; } return best == null ? i : best.V; }
+            public static bool Held(long[] a, long[] b, int i) { var all = i > 0 ? a : b; var n = 0; while (n < all.Length) { if (all[n] > 0) return true; n++; } return false; }
+            public static long Beyond(long[] a, long[] b, int i) { var s = 0L; for (var n = 0; n <= a.Length; n++) s = unchecked(s + a[n]); return s; }
+            public static int Gathered(Item[] a, Item[] b, int i) { var sum = new Item(); var signs = new int[2]; for (var n = 0; n < a.Length; n++) { if (a[n] == null) signs[0] = signs[0] + 1; else { sum.V = unchecked(sum.V + a[n].V); signs[1] = n; } } return unchecked(sum.V * 100 + signs[0] * 10 + signs[1]); }
         }
         """;
 
@@ -1317,6 +1322,9 @@ public sealed class ProgramModelTests
             public static int AtItem(List<Item> a, List<Item> b, int i) => a[i] == null ? -7 : a[i].V;
             public static int Count(List<Item> a, List<Item> b, int i) => checked(a.Count + i);
             public static bool Identical(List<long> a, List<long> b, int i) => a == b;
+            public static int Mixed(List<int> a, List<int> b, int i) { var sum = i; for (var n = 0; n < a.Count; n++) sum = unchecked(sum * 31 + a[n]); return sum; }
+            public static int FirstAbove(List<long> a, List<long> b, int i) { for (var n = 0; n < a.Count; n++) if (a[n] > i) return n; return -1; }
+            public static int LastValue(List<Item> a, List<Item> b, int i) { var last = i; var n = a.Count; while (n > 0) { n--; last = a[n].V; } return last; }
             public static bool Positions(List<Item> a, List<Item> b, int i) { if (a == null) return b == null; if (b == null || a.Count != b.Count) return false; for (var n = 0; n < a.Count; n++) if (!Alike(a[n], b[n])) return false; return true; }
             public static bool Sequence(List<Item> a, List<Item> b, int i) => a.SequenceEqual(b, EqualityComparer<Item>.Create(Alike));
             public static bool SequenceNever(List<Item> a, List<Item> b, int i) => a.SequenceEqual(b, EqualityComparer<Item>.Create(Never));
@@ -1347,6 +1355,12 @@ public sealed class ProgramModelTests
         Assert.Contains("SequenceThrows: threw nullReference", expected);
         Assert.Contains("At: threw nullReference", expected);
         Assert.Contains("At: threw argumentOutOfRange", expected);
+
+        // issue 580: loops that read the entries, to the end, to the first that decides, and to one that is null.
+        Assert.Contains(e => e.StartsWith("Mixed: ", StringComparison.Ordinal) && !e.Contains("threw", StringComparison.Ordinal), expected);
+        Assert.Contains("FirstAbove: 1", expected);
+        Assert.Contains("FirstAbove: -1", expected);
+        Assert.Contains("LastValue: threw nullReference", expected);
     }
 
     /// <summary>The same behind <c>IReadOnlyList</c>, with a list and with an array there (issue 117, ADR-61). Which exception an index outside ends in the model does not say.</summary>
@@ -1362,6 +1376,59 @@ public sealed class ProgramModelTests
             Assert.Contains("At: threw nullReference", expected);
             Assert.Contains("At: threw other", expected);
             Assert.Contains("Positions: 1", expected);
+        }
+    }
+
+    private const string ForeachMethods = """
+        using System.Collections.Generic;
+        public enum Tone { Low, Mid = 5, High = -3 }
+        public sealed class Item { public int V; }
+        public static class T
+        {
+            static int Half(int x) { if (x < 0) throw new System.ArgumentException("x"); return x / 2; }
+            static int Within(List<int> a, int i) { foreach (var x in a) { if (x > i) return x; } return -9; }
+            public static long Sum(List<int> a, List<int> b, int i) { var sum = 0L; foreach (var x in a) sum += x; return sum; }
+            public static long SumLong(List<long> a, List<long> b, int i) { var sum = 0L; foreach (var x in a) sum = unchecked(sum * 3 + x); return sum; }
+            public static int SumChecked(List<int> a, List<int> b, int i) { var sum = 0; foreach (var x in a) sum = checked(sum + x); return sum; }
+            public static int Find(List<int> a, List<int> b, int i) { var at = 0; foreach (var x in a) { if (x == 5) return at; at++; } return -1; }
+            public static int Leave(List<int> a, List<int> b, int i) { var n = 0; foreach (var x in a) { if (x < 0) continue; n++; if (n > i) break; } return n; }
+            public static int Tones(List<Tone> a, List<Tone> b, int i) { var n = 0; foreach (var x in a) if (x == Tone.Mid) n++; return n; }
+            public static int Items(List<Item> a, List<Item> b, int i) { var n = 0; foreach (var x in a) n = unchecked(n * 2 + (x == null ? 1 : x.V)); return n; }
+            public static int ItemsRead(List<Item> a, List<Item> b, int i) { var n = 0; foreach (var x in a) n = unchecked(n + x.V); return n; }
+            public static int Throws(List<int> a, List<int> b, int i) { var n = 0; foreach (var x in a) n += Half(x); return n; }
+            public static int Called(List<int> a, List<int> b, int i) => unchecked(Within(a, i) + Within(b, 0));
+            public static int After(List<int> a, List<int> b, int i) { var n = 0; foreach (var x in a) n++; foreach (var x in b) n += 10; return n; }
+            public static int Each(List<int> a, List<int> b, int i) { var n = 0; foreach (var x in a) foreach (var y in b) if (x == y) n++; return n; }
+            public static int Kept(List<int> a, List<int> b, int i) { var n = 0; foreach (var x in a) { a = b; n++; } return n; }
+            public static int Caught(List<int> a, List<int> b, int i) { var n = 0; try { foreach (var x in a) n += Half(x); } catch (System.ArgumentException) { n = -n - 1; } return n; }
+        }
+        """;
+
+    private static void HasEveryEndOfForeach(List<string> expected)
+    {
+        foreach (var end in new[] { "Sum: threw nullReference", "Sum: 0", "SumChecked: threw overflow", "Find: 1", "Find: -1", "ItemsRead: threw nullReference", "Throws: threw argument", "After: 22", "Each: 2" })
+        {
+            Assert.Contains(end, expected);
+        }
+    }
+
+    // issue 572
+    [TestMethod]
+    [DataRow(OptimizationLevel.Release)]
+    [DataRow(OptimizationLevel.Debug)]
+    public async Task ForeachOverAnArrayBehavesInTheModelAsOnTheRuntime(OptimizationLevel optimization)
+        => HasEveryEndOfForeach(await ItemsAgreeAsync(Regex.Replace(ForeachMethods, @"List<(\w+)>", "$1[]"), optimization, ProgramShape.Array));
+
+    // issue 572
+    [TestMethod]
+    [DataRow(OptimizationLevel.Release)]
+    [DataRow(OptimizationLevel.Debug)]
+    public async Task ForeachOverAListBehavesInTheModelAsOnTheRuntime(OptimizationLevel optimization)
+    {
+        HasEveryEndOfForeach(await ItemsAgreeAsync(ForeachMethods, optimization, ProgramShape.List));
+        foreach (var arrays in new[] { false, true })
+        {
+            HasEveryEndOfForeach(await ItemsAgreeAsync(ForeachMethods.Replace("List<", "IReadOnlyList<", StringComparison.Ordinal), optimization, ProgramShape.List, arrays));
         }
     }
 
@@ -1782,17 +1849,21 @@ public sealed class ProgramModelTests
         ("Two", "xs.All(x => x > 0) && xs.Any(x => x == k)"),
         ("Either", "xs.All(x => x < k) || ys.Any(y => y != null && y.V > r)"),
         ("Objects", "ys.All(y => y != null && y.V <= unchecked(r + k))"),
+        ("Bounded", "xs.Take(k).All(x => x > 0)"), // issue 580
+        ("BoundedUnder", "!xs.Take(k).Any(x => x > limits.Max)"),
         ("Kept", "xs.All(x => x >= Spec.Old(limits.Max) && x <= limits.Max)"),
         // issue 568
         ("Number", "xs.Count(x => x > k) == 1"),
         ("NumberUnder", "!(xs.Count(x => x <= limits.Max) == 2)"),
         ("Lengths", "xs.Any() && ys.Count() > 1"),
+        ("NumberBefore", "xs.Take(k).Count(x => x > 0) == 1"), // issues 568 and 580
+        ("NumberBeforeUnder", "xs.Take(k).Count(x => x <= limits.Max) < 2"),
     ];
 
     /// <summary>
     /// What a clause over entries means in <c>Rule.lean</c> against what the same expression yields on the runtime, compiled with and without optimization (ADR-73): null, no entries, null entries, a
     /// condition that reads a parameter, a field before and after the call, or the result, and one that throws. Where C# throws, the clause has no value, whether it is negated or not. No clause can
-    /// have a bound yet; its meaning is compared with that of <c>Take</c>. A number of entries is compared with <c>Count</c>, in a clause and alone.
+    /// have a bound here; its meaning is compared with that of <c>Take</c>. A number of entries is compared with <c>Count</c>, in a clause and alone.
     /// </summary>
     [TestMethod]
     [DataRow(OptimizationLevel.Release, "List<int>", "List<Item>")]
@@ -1904,6 +1975,113 @@ public sealed class ProgramModelTests
         await AgreeAsync(lean.ToString(), expected);
 
         static IEnumerable<object?>? In<T>(T[]? values, Func<T, object?> entry) => values?.Select(entry).ToArray();
+    }
+
+    /// <summary>What a clause says about entries at a computed position, and the same with the objects before the call as parameters of their own (ADR-79).</summary>
+    private static readonly (string Name, string Clause, string Ran)[] PositionClauses =
+    [
+        ("Given", "xs[k] > 0", "xs[k] > 0"),
+        ("Negated", "!(xs[k] > 0)", "!(xs[k] > 0)"),
+        ("Guarded", "k < 0 || xs[k] > 0", "k < 0 || xs[k] > 0"),
+        ("Result", "xs[r] > 0", "xs[r] > 0"),
+        ("Field", "xs[at.V] > 0", "xs[at.V] > 0"),
+        ("OldPosition", "xs[Spec.Old(at.V)] > 0", "xs[at0.V] > 0"),
+        ("OldBoth", "Spec.Old(xs[at.V]) > 0", "xs0[at0.V] > 0"),
+        ("Kept", "Spec.Old(xs[at.V]) == xs[at.V]", "xs0[at0.V] == xs[at.V]"),
+        ("There", "ys[k] == null", "ys[k] == null"),
+        ("Behind", "ys[k].V > 0", "ys[k].V > 0"),
+        ("Asked", "ys[k] != null && ys[k].V > 0", "ys[k] != null && ys[k].V > 0"),
+    ];
+
+    /// <summary>
+    /// The entry at a position that a parameter, a field or the result says: in the array or the list before or after the call, at the position before or after it. Where C# throws, for null,
+    /// before the first and beyond the last entry, the clause has no value.
+    /// </summary>
+    [TestMethod]
+    [DataRow(OptimizationLevel.Release, "int[]", "Item[]")]
+    [DataRow(OptimizationLevel.Debug, "List<int>", "List<Item>")]
+    public async Task EntriesAtAPositionMeanWhatTheRuntimeSays(OptimizationLevel optimization, string numbers, string items) // issue 580
+    {
+        var parameters = $"{numbers} xs, {items} ys, int k, Item at";
+        var compilation = CompilationFor($$"""
+            using System.Collections.Generic; using Selvage;
+            public sealed class Item { public int V; }
+            public static class T
+            {
+                {{string.Join("\n", PositionClauses.Select(c => $"[Verify] public static int {c.Name}({parameters}) {{ Spec.Ensures((int r) => {c.Clause}); return 0; }}"))}}
+            }
+            public static class Ran
+            {
+                {{string.Join("\n", PositionClauses.Select(c => $"public static bool {c.Name}({parameters}, {numbers} xs0, Item at0, int r) => {c.Ran};"))}}
+            }
+            """, optimization).AddReferences(MetadataReference.CreateFromFile(E2E.ContractsDll));
+        var bound = ContractBinder.Bind(compilation);
+        Assert.IsEmpty(bound.Diagnostics, string.Join("\n", bound.Diagnostics));
+
+        var isList = numbers[^1] == '>';
+        var list = isList ? "list" : "array";
+        // The entries before and after the call. Only a list can have another number of them afterwards.
+        (int[]? Before, int[]? After)[] contents = [(null, null), ([], []), ([-1, 1], [1, -1]), ([4, -4, 4], [5, 4, -4]), .. isList ? [([-3], [3, -3]), ([3, 3], [])] : Array.Empty<(int[]?, int[]?)>()];
+        var rows = new List<(int[]? Xs, int?[]? Ys, int K, int? At, int[]? Xs0, int? At0, int R, string View)>();
+        foreach (var (before, after) in contents)
+        {
+            foreach (var ys in new int?[]?[] { null, [], [4, null], [-1, 9] })
+            {
+                foreach (var (k, r) in new[] { (-1, 0), (0, -1), (1, 2), (2, 1), (int.MinValue, int.MaxValue), (int.MaxValue, 0) })
+                {
+                    foreach (var (at0, at) in new (int?, int?)[] { (null, null), (0, 1), (1, -1), (2, 0) })
+                    {
+                        string Heap(int[]? entries, int? position) => $"[.{list} .int32 [{string.Join(", ", (entries ?? []).Select(x => Lean(x)))}], .{list} (.ref (some 1)) [{string.Join(", ", (ys ?? []).Select((y, n) => y is null ? ".ref none" : $".ref (some {3 + n})"))}], "
+                            + $".inst (some 1) [1] fun _ => {Lean(position ?? 0)}{string.Concat((ys ?? []).Select(y => $", .inst (some 1) [1] fun _ => {Lean(y ?? 0)}"))}]";
+                        string Ref(bool there, int address) => there ? $".ref (some {address})" : ".ref none";
+                        rows.Add((after, ys, k, at, before, at0, r,
+                            $"⟨[{Ref(after != null, 0)}, {Ref(ys != null, 1)}, {Lean(k)}, {Ref(at != null, 2)}], {Heap(before, at0)}, {Heap(after, at)}, some ({Lean(r)}), .base⟩"));
+                    }
+                }
+            }
+        }
+
+        var lean = new StringBuilder(Prelude).Append(CultureInfo.InvariantCulture, $$"""
+            def image : Image := { entry := 0, methods := [], externals := [], fields := [⟨10, 1, .int32⟩], classes := [⟨1, [1], true⟩], overrides := [], statics := [] }
+            def views : List View := [{{string.Join(",\n  ", rows.Select(r => r.View))}}]
+            def said (c : Program.Contract) (v : View) : String := match eval (c.read image v) (resultVal c.returns v.result) c.ensures with
+              | .ok (.bool b) => if b then "1" else "0"
+              | _ => "threw"
+
+            """);
+        var ran = Assembly.Load(Emit(compilation)).GetType("Ran")!;
+        var item = ran.Assembly.GetType("Item")!;
+        object? Made(int? value)
+        {
+            var made = value is null ? null : Activator.CreateInstance(item);
+            item.GetField("V")!.SetValue(made ?? Activator.CreateInstance(item), value ?? 0);
+            return made;
+        }
+
+        object? Sequence(Array? entries) => entries is null || !isList ? entries : Activator.CreateInstance(typeof(List<>).MakeGenericType(entries.GetType().GetElementType()!), entries);
+        Array? Items(int?[]? values)
+        {
+            var array = values is null ? null : Array.CreateInstance(item, values.Length);
+            values?.Select((v, n) => (v, n)).ToList().ForEach(v => array!.SetValue(Made(v.v), v.n));
+            return array;
+        }
+
+        var expected = new List<string>();
+        foreach (var (name, _, _) in PositionClauses)
+        {
+            var contract = Frontend.Emit.LeanEmitter.ProgramContract(bound.Rules.Single(b => b.TargetSymbol.Name == name).Rule, _ => "1", f => f.ToString() == "Item::V" ? "10" : throw new InvalidOperationException(f.ToString()));
+            StringAssert.Contains(contract, ".entry ", name);
+            lean.Append(CultureInfo.InvariantCulture, $"namespace {name}\n{contract}\nend {name}\n#eval views.forM fun v => IO.println s!\"{name}: {{said {name}.contract v}}\"\n");
+            foreach (var row in rows)
+            {
+                var answer = Run(ran.GetMethod(name)!, [Sequence(row.Xs)!, Sequence(Items(row.Ys))!, row.K, Made(row.At)!, Sequence(row.Xs0)!, Made(row.At0)!, row.R]);
+                expected.Add($"{name}: {(answer.StartsWith("threw", StringComparison.Ordinal) ? "threw" : answer)}");
+            }
+
+            Assert.IsTrue(new[] { "1", "0", "threw" }.All(a => expected.Contains($"{name}: {a}")), name);
+        }
+
+        await AgreeAsync(lean.ToString(), expected);
     }
 
     private const string ReturnedMethods = """

@@ -30,7 +30,7 @@ A method that returns two values without a type of its own returns a tuple, such
 5. **That a tuple is not null is a precondition nobody has to write.** For the model it is a reference and could be null. Each rule assumes for its parameters that it is not, as for a struct, and the same for every tuple and struct inside one. .NET has no such null,
    so nothing is lost by it.
 6. **An entry of a list that is a tuple** (`List<T>`, `IReadOnlyList<T>`) is not null by the same reason. The rule assumes it for the entries that a clause names with a constant index, if the list has one there
-   (`xs == null || xs.Count <= 0 || the entry is there`), and for all entries where a clause has a condition for them with `All` or `Any`, as a condition over entries of its own ([ADR-73](ADR-73-conditions-over-entries.md)). With that a loop over a list of tuples is proven.
+   (`xs == null || xs.Count <= 0 || the entry is there`), and for all entries where a clause has a condition for them with `All`, `Any` or `Count` or, for a list that is a parameter, names one at a position that is no constant ([ADR-79](ADR-79-entries-at-a-position.md)), as a condition over entries of its own ([ADR-73](ADR-73-conditions-over-entries.md)). With that a loop over a list of tuples is proven, also `foreach (var (n, open) in xs)` with `Spec.Invariant` ([ADR-80](ADR-80-foreach.md)).
    Of an entry that no clause names nothing is assumed, and a rule whose code reads one stays open (`SEL3001`). The condition is not added where no clause speaks of the entries.
 7. **Code that changes a tuple in place is refused** (`t.Item1 = 1`), as for every struct (ADR-23, decision 2). Assign a new tuple to the variable.
 8. **The search for counterexamples makes tuples of .NET** with the parts that the model names, never null, and shows a returned one as C# writes it: `the DLL returns (0, 1)`.
@@ -42,6 +42,7 @@ A method that returns two values without a type of its own returns a tuple, such
 - `Equals`, `GetHashCode`, `CompareTo`, `ToString`, `ValueTuple.Create` and boxing are outside. They ask `EqualityComparer<T>.Default` and `Comparer<T>.Default` for every part, which need not say what `==` says.
 - A property or a method of a struct in a tuple runs on the address of the part (`t.Price.Cents`) and is `SEL1101`. Take the part into a variable first: `var price = t.Price;`. A public field works, and so do `HasValue` and `Value` of a `Nullable<T>`.
 - A tuple that the compiler makes directly in a variable, with a `?:`, `??`, `&&`, `||` or `switch` in one of its parts, is `SEL1101`, and the message says so. Put the value of that part into a variable first.
+- `Spec.Invariant` and `Spec.Decreases` cannot name a local variable that holds a tuple (`SEL1001`). Take its parts into variables. Only the clauses of the rule say that the entries of a list are not null, not those at a loop.
 
 ## How it is checked
 

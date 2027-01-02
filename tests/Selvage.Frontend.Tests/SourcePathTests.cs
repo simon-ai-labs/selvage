@@ -186,6 +186,14 @@ public sealed class SourcePathTests
                 return 3;
             }
 
+            public int Chosen(int[] a, int k)
+            {
+                if (a[k] == 1) return 1;
+                System.Array.Clear(a, 0, 1);
+                if (a[k] == 1) return 2;
+                return 3;
+            }
+
             public int Written(Box other)
             {
                 if (_count == 1L) return 1;
@@ -333,6 +341,7 @@ public sealed class SourcePathTests
     [DataRow("Values", "Halves", "", DisplayName = "issue 469: an int? beside a decimal")]
     [DataRow("Values", "Unknown", "a > 0L is true|a > 0L is false; a > -5L is true|a > 0L is false; a > -5L is false; a > -10L is true|a > 0L is false; a > -5L is false; a > -10L is false; a > -20L is true|a > 0L is false; a > -5L is false; a > -10L is false; a > -20L is false -> 5L")]
     [DataRow("Values", "UnknownLabel", "a > 0L is true|a > 0L is false; a > -5L is true|a > 0L is false; a > -5L is false")]
+    [DataRow("Box", "Chosen", "a[k] == 1 is true -> 1|a[k] == 1 is false", DisplayName = "issue 580: an entry is not read after it changed")]
     [DataRow("Box", "Written", "_count == 1L is true -> 1|_count == 1L is false")]
     [DataRow("Box", "Called", "_count == 1L is true -> 1|_count == 1L is false")]
     [DataRow("Box", "Read", "_count == 1L is true -> 1|_count == 1L is false")]

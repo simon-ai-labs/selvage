@@ -77,9 +77,19 @@ namespace Selvage.Frontend.Ir
                     return IrValue.Of(first is null);
                 case IrObservationKind.Items:
                     return TryFind(observation.Other!, out var right) ? Compare(observation, first as IrObject, right as IrObject) : IrValue.Overflow;
+                case IrObservationKind.Entry:
+                    return !TryEntry(observation, first as IrObject, out var found) ? IrValue.Overflow : observation.AsksForNull ? IrValue.Of(found is null) : found as IrValue? ?? IrValue.Overflow;
                 default:
                     return TryFind(observation.Other!, out var second) ? IrValue.Of((first as IrObject)?.Id == (second as IrObject)?.Id) : IrValue.Overflow;
             }
+        }
+
+        /// <summary>What stands at the computed position. Null, a negative position and one beyond the end have no entry.</summary>
+        private bool TryEntry(IrObservation observation, IrObject? array, out object? value)
+        {
+            value = null;
+            return TryFind(observation.Other!, out var at) && at is IrValue position && array?.Items is { } items && position.Number >= 0 && position.Number < items.Count
+                && TryFollow(observation.Below, items[(int)position.Number], out value);
         }
 
         /// <summary>The object that <see cref="IrObservationKind.Asked"/> asks, and the number of the key; false if one of them does not exist.</summary>
@@ -143,6 +153,18 @@ namespace Selvage.Frontend.Ir
                 return IrValue.Overflow;
             }
 
+            var (these, those) = (left.Items, right.Items);
+            if (observation.UpTo is { } upTo)
+            {
+                if (!TryFind(upTo, out var found) || found is not IrValue bound)
+                {
+                    return IrValue.Overflow;
+                }
+
+                var count = (int)bound.Number;
+                (these, those) = (these.Take(count).ToList(), those.Take(count).ToList());
+            }
+
             // The entry is a reference, and its fields are read as they were or as they are.
             var moved = observation.Entries.Any(e => e.Places.Any(p => p.Root is 0 or 1 && p.Fields.Count > 0 && p.Old != observation.Place.Old));
             object? At(IReadOnlyList<object?> heap, object? entry) => moved && entry is IrObject { Id: var id } ? Reachable(heap).FirstOrDefault(o => o.Id == id) ?? entry : entry;
@@ -155,12 +177,12 @@ namespace Selvage.Frontend.Ir
 
             if (observation.IsCount)
             {
-                return IrValue.Of(IrType.Int32, left.Items.Zip(right.Items, Same).Count(same => same));
+                return IrValue.Of(IrType.Int32, these.Zip(those, Same).Count(same => same));
             }
 
-            return IrValue.Of(left.Items.Count == right.Items.Count && (observation.AnyOrder
-                ? left.Items.All(x => left.Items.Count(y => Same(y, x)) == right.Items.Count(y => Same(y, x)))
-                : left.Items.Zip(right.Items, Same).All(same => same)));
+            return IrValue.Of(these.Count == those.Count && (observation.AnyOrder
+                ? these.All(x => these.Count(y => Same(y, x)) == those.Count(y => Same(y, x)))
+                : these.Zip(those, Same).All(same => same)));
         }
 
         private static IEnumerable<IrObject> Reachable(IReadOnlyList<object?> heap)
@@ -188,7 +210,13 @@ namespace Selvage.Frontend.Ir
                 return false;
             }
 
-            foreach (var field in place.Fields)
+            return TryFollow(place.Fields, value, out value);
+        }
+
+        private static bool TryFollow(IReadOnlyList<IrField> fields, object? start, out object? value)
+        {
+            value = start;
+            foreach (var field in fields)
             {
                 if (IrArray.IsStep(field) && value is IrObject { Items: { } items })
                 {

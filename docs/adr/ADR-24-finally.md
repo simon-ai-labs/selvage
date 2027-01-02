@@ -24,7 +24,7 @@ speak about it.
 
 ## Limits
 
-- `catch`, exception filters, `using`, `lock` and `foreach` over a list stay outside (`SEL1101`). The first two need the state of the heap at the exception, the others call a method in the
+- `catch`, exception filters, `using`, `lock` and `foreach` over a list stay outside (`SEL1101`); the last one is covered since [ADR-80](ADR-80-foreach.md). The first two need the state of the heap at the exception, the others call a method in the
   `finally`.
 - A `finally` with `if`, a call (also the setter of a property), a checked operation, a division or a field of another object stays outside, and so does a `try` in a `try`.
 - A `return` in the `try` is covered if the code goes on at one place, as with a `return` as the only end of the `try`; with a second end it stays outside.

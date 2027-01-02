@@ -7,7 +7,7 @@ using Selvage;
 namespace Programs;
 
 /// <summary>A weight that was measured, and whether the scale was calibrated.</summary>
-public readonly struct Reading(int grams, bool calibrated)
+public readonly struct IntakeReading(int grams, bool calibrated)
 {
     public readonly int Grams = grams;
     public readonly bool Calibrated = calibrated;
@@ -18,7 +18,7 @@ public static class Intake
 {
     // 79 · IEnumerable as a parameter, with structs as entries.
     [Verify]
-    public static bool IsUsable(IEnumerable<Reading> readings, int least)
+    public static bool IsUsable(IEnumerable<IntakeReading> readings, int least)
     {
         Spec.Requires(readings != null);
         Spec.Ensures((bool r) => r == readings.All(x => x.Calibrated && x.Grams >= least));

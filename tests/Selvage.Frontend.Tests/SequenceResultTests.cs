@@ -130,7 +130,8 @@ public sealed class SequenceResultTests // issue 570
     [DataRow("Spec.Old(r.Count) > 0", "r", "Spec.Old of the result")]
     [DataRow("a.All(x => x != null && r.Count > 0)", "r", "names a result which is no value")]
     [DataRow("r.All(x => r.All(y => y != null))", "r.All(y => y != null)", "inside of another one")]
-    [DataRow("r[i] == null", "r[i]", "at an index that is no constant")]
+    [DataRow("r[i + 1] == null", "r[i + 1]", "at an index that is no constant")]
+    [DataRow("Spec.Old(r[i]) == null", "r", "Spec.Old of the result")]
     [DataRow("Spec.SameValues(r, a)", "Spec.SameValues(r, a)", "that are not parameters of the method")]
     public void WhatCannotBeSaidIsRefusedWhereItStands(string clause, string at, string reason)
     {

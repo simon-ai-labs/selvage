@@ -3,6 +3,43 @@
 As of 2027-01-01, the published version is [1.5.0](release-notes-1.5.0.md). The previous release was `1.1.2`. `1.0.1` is `1.0.0` with the rules about objects of [ADR-05](adr/ADR-05-objects-enums-lambdas.md). The runs below were made on the branches `release/candidate-2` and `test/cil-model`, before the version number was raised, unless a row says otherwise. This page names what is built and verified and
 what is missing.
 
+## In development for 1.8.0
+
+The integration with 1.7 conservatively refuses a program that combines `foreach` over a list with a query ending in `ToArray` or `ToList`; the generated append is treated as a list change. The tests of this combined state are left to CI.
+
+
+**Loops that read arrays and lists ([issue 580](https://github.com/simon-ai-labs/selvage/issues/580), [ADR-12](adr/ADR-12-exceptions-and-loops.md), points 10 to 16, [ADR-79](adr/ADR-79-entries-at-a-position.md)):** A loop with an invariant can read entries with an index, keep references in local variables, and write to an object or an array that the method made before it; that nothing else changed is proven.
+Its clauses can speak about the entries passed so far (`xs.Take(i).All(x => x != k)`), and a clause can name the entry at a position that a parameter, a field, a variable or the result says (`xs[r] == k`). So a search for the first entry and "all entries meet the condition" are proven, for arrays and lists.
+**This changes what is trusted:** `Rule.lean` has one observation more, the entry at a position; it only adds, and no clause of before means anything else. The model, the decoder, the statements, the axioms and the lock are unchanged. The proof library changes, so every kept proof is made again once.
+A rule whose method has a type outside the profile in its signature and a clause at a loop was left out without a word, and the other rules of the project were proven as if it were not there; it is `SEL1009` now ([issue 614](https://github.com/simon-ai-labs/selvage/issues/614), already in `main`).
+A loop that changes an object of the caller, and one that comes after such a change, leave the rule open.
+Run on Linux x64 with the SDK 11.0.100 and Lean 4.37.1 on 2027-01-02, with issue 567 and the development of 1.7.0 merged (`221893db`; after it only documents changed): the Release build without warnings with 207 of 207 rules about Selvage itself;
+the proof library with both conformance targets; the unit tests (4467 of 4467 in `Selvage.Tests`, 1702 of 1702 in `Selvage.Frontend.Tests`, 47 of 47 in `Selvage.Filing.Tests`); the end-to-end tests `LoopRuleTests`, `ProgramRuleTests`, `ProgramModelTests`, `SkillTests` (79 of 79) and `NewArrayTests` (5 of 5);
+and all parts of `eng/acceptance/run.sh`, with 156 of 156 methods of the small samples proven, 156 of 156 broken variants refuted in Release and in Debug, and the eleven runs of `Invoice` and `Filing` as expected.
+Thirteen clauses with conditions and eleven with an entry at a position were compared with the .NET runtime in Debug and in Release. **Not run on this state:** the other end-to-end tests, the coverage, Windows and the Mac; they are left to the CI.
+
+**`foreach` with an invariant ([issue 572](https://github.com/simon-ai-labs/selvage/issues/572), [ADR-80](adr/ADR-80-foreach.md)):** Over an array, a `List<T>` and an `IReadOnlyList<T>`. **For lists this changes the trusted model** (`Decode.lean`, `Paths.lean`, four names in `Model.lean`) and the extractor, and A20 and A44 say more. The axioms and the lock are unchanged.
+A clause can say what holds for the entries gone through (`xs.Take(passed).All(x => x <= most)`), so "all entries meet the condition", a search and the largest entry are proven with `foreach` too. For this the proof library links two reads of the same list at equal positions; Lean proves the step, and nothing more is trusted.
+A `foreach` that changes an object of the caller, or that comes after such a change, leaves the rule open, as every loop with an invariant does.
+Run on Linux x64 with the SDK 11.0.100 and Lean 4.37.1 on 2027-01-02, with issue 580 merged (`cf4ac857`; after it only the kept digests and documents changed): the Release build without warnings with 207 of 207 rules about Selvage itself;
+the proof library with both conformance targets; the unit tests (4532 of 4532 in `Selvage.Tests`, 1719 of 1719 in `Selvage.Frontend.Tests`, 47 of 47 in `Selvage.Filing.Tests`); the end-to-end tests `LoopRuleTests`, `ProgramModelTests`, `ProgramRuleTests`, `SkillTests`, `ExceptionRuleTests` and `NewArrayTests` (107 of 107);
+and all parts of `eng/acceptance/run.sh`, with 159 of 159 methods of the small samples proven, 159 of 159 broken variants refuted in Release and in Debug, and the eleven runs of `Invoice` and `Filing` as expected.
+Fourteen methods with `foreach` were compared with the .NET runtime, with and without optimization. **Not run on this state:** the other end-to-end tests, the coverage, Windows and the Mac; they are left to the CI.
+
+**The development of 1.7.0 with issues 568 and 497 is merged:** A loop with an invariant that counts is proven against `xs.Count(p)` in the rule (`n == xs.Take(i).Count(p)`, also with `foreach`). `All`, `Any`, `Count` and `First` called in a method with such a loop stay open. What this merge adds of its own changes nothing in `Model.lean` or `Rule.lean`;
+in `Decode.lean` the two externals of the searches have the answer that they change no list. What issue 568 itself changes is below.
+Run on Linux x64 with the SDK 11.0.100 and Lean 4.37.1 on 2027-01-02 (`a058c8e3`; after it only the kept digests and this page changed): the Release build without warnings with 207 of 207 rules about Selvage itself; the proof library with both conformance targets;
+the unit tests (4750 of 4750 in `Selvage.Tests`, 1762 of 1762 in `Selvage.Frontend.Tests`, 47 of 47 in `Selvage.Filing.Tests`, 16 of 16 in `Payments.Tests`); the end-to-end tests `LoopRuleTests`, `ProgramModelTests`, `ProgramRuleTests`, `SkillTests`, `ExceptionRuleTests`, `HintTests` and `NewArrayTests` (125 of 125);
+and all parts of `eng/acceptance/run.sh`, with 161 of 161 methods of the small samples proven, 161 of 161 broken variants refuted in Release and in Debug, and the eleven runs of `Invoice` and `Filing` as expected.
+**Not run on this state:** the other end-to-end tests, the coverage, Windows and the Mac; they are left to the CI.
+
+**The development of 1.7.0 with issues 570 and 579 is merged too:** A loop with an invariant is proven in a method that takes or returns a tuple and over a list of tuples, also where `foreach` takes the entries apart, and a list that is the result can have an entry at a position (`r[k] == xs[k]`). **A rule assumes one thing more:** where it names an entry at a position in a parameter that is a
+list of tuples, it assumes that no entry of that list is null, as it does with `All`. .NET has no null for a tuple. `Model.lean`, `Decode.lean`, `Paths.lean`, `Rule.lean`, the axioms and the lock are unchanged.
+Run on Linux x64 with the SDK 11.0.100 and Lean 4.37.1 on 2027-01-02 (`c7a78895`; after it only the kept digests and this page changed): the Release build without warnings with 212 of 212 rules about Selvage itself; the proof library with both conformance targets;
+the unit tests (4861 of 4861 in `Selvage.Tests`, 1894 of 1894 in `Selvage.Frontend.Tests`, 47 of 47 in `Selvage.Filing.Tests`, 16 of 16 in `Payments.Tests`); the end-to-end tests `NewArrayTests`, `HintTests` and `ExceptionRuleTests` (25 of 25) and `SkillTests` (4 of 4);
+and all parts of `eng/acceptance/run.sh`, with 166 of 166 methods of the small samples proven, 166 of 166 broken variants refuted in Release and in Debug, and the eleven runs of `Invoice` and `Filing` as expected.
+On `7f2445c4`, which has the same code of the tool and the same proof library, also `ProgramModelTests` (59 of 59 with `SkillTests`); and before that commit, with one message worded differently, `LoopRuleTests`, `TupleRuleTests`, `ListResultTests` and `SearchesAreProvenAndRefuted` (40 of 40). **Not run on this state:** the other end-to-end tests, the coverage, Windows and the Mac; they are left to the CI.
+
 ## In development for 1.7.0
 
 **`Where` and `Select` ([issue 569](https://github.com/simon-ai-labs/selvage/issues/569), [ADR-75](adr/ADR-75-queries.md)):** both are read over arrays and lists if `ToArray` or `ToList` ends the query in the same method. A rule can say how many entries come back and what holds for each; what a certain entry is stays open.
@@ -1024,7 +1061,7 @@ CIL model ([ADR-04](adr/ADR-04-own-cil-model.md)), unless a row says otherwise.
 | `samples/Examples` | 10 of 10 methods proven |
 | `samples/Objects` | 30 of 30 methods proven |
 | `samples/Enums` | 6 of 6 methods proven |
-| `samples/Programs` | 97 of 97 methods proven |
+| `samples/Programs` | 99 of 99 methods proven |
 | `samples/Payments` | 3 of 3 methods proven. The list code around them (`PaymentAllocator`) is not proven but tested: 16 of 16 tests in `tests/Payments` passed, and seven defects put into the list code one at a time were all noticed (not in the repository). These tests are not part of the coverage measurement, which covers product code |
 | `samples/Native` (examples from package 2.1) | 5 of 5 methods proven |
 | `samples/Refuted/Acceptance/run.sh` | passed: the seven samples (Starter, Examples, Objects, Enums, Programs, Payments, Native) are proven, and with one defect in each method (`#if REFUTED`) 74 of 74 methods are refuted (2026-12-23). Every method, its source line and its inputs are compared with `expected.tsv`. The parts were run separately in a copy. Without the lines for Payments in `expected.tsv` the script failed |

@@ -11,11 +11,11 @@ After ADR-63 a rule had one condition over entries, about the entry alone. "No l
 
 1. **A condition is evaluated with the arguments of the call behind the two entries, and with its result.** `Items.entries` uses `args := x :: y :: v.args` and keeps `result`. So argument `n` of the call is argument `n + 2` in the condition (`IrObservation.CallRoot` in C#), and the result is `.result`, as
    everywhere. A condition of before reads only arguments 0 and 1 and means what it did.
-2. **`Items` has two more fields:** `upTo`, a number of the type `int` up to which entries count, and `count`, which asks for the number of entries instead of a `Bool`. No clause yielded one of them with this change. They are for [#580](https://github.com/simon-ai-labs/selvage/issues/580) and [#568](https://github.com/simon-ai-labs/selvage/issues/568), and stand here
-   so that the meaning of a clause changes once. `Take` in a clause stays `SEL1002`. (`Count` with a condition yields a number since [ADR-74](ADR-74-searches.md).)
+2. **`Items` has two more fields:** `upTo`, a number of the type `int` up to which entries count, and `count`, which asks for the number of entries instead of a `Bool`. When this was decided no clause yielded one of them. They are for [#580](https://github.com/simon-ai-labs/selvage/issues/580) and [#568](https://github.com/simon-ai-labs/selvage/issues/568), and stand here
+   so that the meaning of a clause changes once. `Count` with a condition yields a number since [ADR-74](ADR-74-searches.md), and `xs.Take(n).All(…)`, `Any` and `Count` yield `upTo` since #580 ([ADR-12](ADR-12-exceptions-and-loops.md), points 14 and 15).
 3. **A rule can have several comparisons.** That was allowed by `Contract.items` already. At most one of them is in any order, because the proof by counting (ADR-14) follows one.
 4. **What a condition reads of the call has to have a value.** See "Null and exceptions".
-5. **A condition in a clause of a loop, a condition inside of another one, and one that reads entries of a second list stay refused** at their place with `SEL1001`.
+5. **A condition inside of another one, and one that reads entries of a second list stay refused** at their place with `SEL1001`. A condition in a clause of a loop was refused too, until #580.
 
 ## What it means
 
@@ -55,17 +55,17 @@ Nothing here is trusted; Lean checks each step.
 ## Limits
 
 - **A call of `All`, `Any` or `SequenceEqual` in the method needs a comparison in the rule that says the same.** `Spec.Ensures((bool r) => !r || xs.All(x => x < k + 1))` for `return xs.All(x => x <= k)` stays open; `r == xs.All(x => x <= k) && (!r || xs.All(x => x < k + 1))` is proven.
-- A condition about the result is proven for a method without a loop, or where the loop has nothing to do with it. The largest entry of a list, found by a loop, stays open until #580.
-- A method whose rule has such a condition changes no object that was there before, and its loop is that of the rule; `Spec.Throws` and `Spec.Invariant` beside it stay open, as before (ADR-10).
+- A condition about the result is proven for a method without a loop, or where the loop has nothing to do with it, and with `Spec.Invariant` for a loop that computes it, such as the largest entry of a list ([ADR-12](ADR-12-exceptions-and-loops.md), point 15).
+- A method whose rule has such a condition changes no object that was there before, and its loop is that of the rule, unless it has `Spec.Invariant`; `Spec.Throws` beside it stays open without `Spec.Invariant`.
 - One comparison in any order. Literals in the condition of the **code** stay open (ADR-63).
 - Whether a changed rule is weaker than the approved one is not decided if it has such a condition, as before.
 
 ## How it is checked
 
-- `ProgramModelTests.ClausesForEntriesMeanWhatTheRuntimeSays` evaluates eleven clauses (and three more since ADR-74) with `Rule.lean` and runs the same expressions on .NET, compiled with and without optimization, each for 360 calls: null for the list and the object, no entries, null entries, a parameter, a field before and after the call, the result, and conditions that throw. It compares `upTo` with `Take(k).All(p)`, `count`
+- `ProgramModelTests.ClausesForEntriesMeanWhatTheRuntimeSays` evaluates thirteen clauses (and three more since ADR-74) with `Rule.lean` and runs the same expressions on .NET, compiled with and without optimization, each for 360 calls: null for the list and the object, no entries, null entries, a parameter, a field before and after the call, the result, and conditions that throw. Two of them have a bound. It compares `upTo` with `Take(k).All(p)`, `count`
   with `Count(p)` and both with `Take(k).Count(p)`, for bounds from `int.MinValue` to `int.MaxValue`.
 - `ProgramModelTests.ConditionsForEntriesBehaveInTheModelAsOnTheRuntime` has two conditions in a method and one that reads a parameter.
-- `ConformanceExamples.lean` has the table above as examples that Lean checks, and that no proof is found for `upTo` and `count`.
+- `ConformanceExamples.lean` has the table above as examples that Lean checks, and that no proof is found for `count`.
 - `ProgramRuleTests.ConditionsThatNameTheCallAreProvenAndRefuted` proves and refutes rules with the real prover, the refuted ones with an input at the line of the rule, and shows what stays open.
 - `PredicateContractTests`, `IrTests` and `SizeOfARuleTests` have what is bound and where what is refused, `ArrayProberTests` the search, `ProgramExtractorTests` the paths.
 - `samples/Programs/Checkout.cs`: two conditions, one with a parameter, and one about the result.

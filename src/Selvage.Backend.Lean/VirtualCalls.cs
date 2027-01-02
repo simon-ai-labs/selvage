@@ -60,6 +60,8 @@ internal sealed class VirtualCalls(AssemblyImage image, ProgramKinds kinds, Prog
     /// <summary>The program calls <c>IDisposable.Dispose</c> under this token.</summary>
     public void CallsDispose(int token) => disposes.Add(token);
 
+    public bool IsDispose(int token) => disposes.Contains(token);
+
     /// <summary>
     /// What a virtual call runs, for every class whose objects the program knows exactly: those it creates and the
     /// sealed ones. The methods found join the program.
