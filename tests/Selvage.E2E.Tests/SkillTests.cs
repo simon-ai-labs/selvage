@@ -21,7 +21,7 @@ public sealed partial class SkillTests
 
         Assert.AreEqual(0, run.ExitCode, run.ToString());
         var results = E2E.ReadResult(outDir).Results;
-        CollectionAssert.AreEquivalent(new[] { "MayPay", "Sum", "Collect", "First", "Charged", "TryWithdraw", "Wallet (constructor)", "Available", "Decide" }, results.Select(r => r.Title).ToArray());
+        CollectionAssert.AreEquivalent(new[] { "MayPay", "Sum", "Collect", "First", "FirstAbove", "TryWithdraw", "Wallet (constructor)", "Available", "Decide" }, results.Select(r => r.Title).ToArray());
         Assert.IsTrue(results.All(r => r.Status == ResultStatus.Proven), run.ToString());
     }
 

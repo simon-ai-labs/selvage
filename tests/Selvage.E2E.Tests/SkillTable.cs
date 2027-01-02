@@ -179,7 +179,7 @@ internal static class SkillTable
             "int M(int[] x) { Spec.Requires(x != null && x.Length > 0); Spec.Ensures((int r) => r >= 0 && r < x.Length && x[r] >= x[0]); int b=0; for(int i=1;i<x.Length;i++) { Spec.Invariant(() => i >= 0 && i <= x.Length && b >= 0 && b < x.Length && x[b] >= x[0]); Spec.Decreases(() => (long)x.Length - i); if(x[i]>x[b]) b=i; } return b; }");
         Rejected("a clause with an entry at a calculated index (`xs[r + 1]`, `xs[xs[k]]`, `xs[^1]`)",
             [.. new[] { "r + 1", "x[i]", "^1" }.Select(at => $"int M(int[] x, int i) {{ Spec.Requires(x != null); Spec.Ensures((int r) => x[{at}] == r); return i; }}")]);
-        Open("that `xs[i]` and `xs[j]` are the same because `i == j`", "bool M(int[] x, int i, int j) { Spec.Requires(x != null && i >= 0 && i < x.Length && i == j); Spec.Ensures((bool r) => r); return x[i] == x[j]; }");
+        Open("that `xs[i]` and `xs[j]` are the same because `i == j`, in a method without `Spec.Invariant`", "bool M(int[] x, int i, int j) { Spec.Requires(x != null && i >= 0 && i < x.Length && i == j); Spec.Ensures((bool r) => r); return x[i] == x[j]; }");
         foreach (var op in new[] { "==", "!=", ">" })
         {
             Open("`xs.Length == 0`, `!= 0` or `> 0` in the method (write `xs.Length < 1` or `xs.Length >= 1`; in clauses all work)",
@@ -221,7 +221,8 @@ internal static class SkillTable
             "int M(int[] a, int k) { Spec.Requires(a != null && k < 9 && a.All(x => x <= k)); Spec.Ensures((int r) => a.All(x => x < r)); return k + 1; }");
         Works("A loop that looks at each entry and returns at the first that decides", "bool M(int[] a, int k) { Spec.Requires(a != null); Spec.Ensures((bool r) => r == a.All(x => x < k)); foreach (var x in a) { if (x >= k) return false; } return true; }");
         // issue 580
-        Works("In a clause `xs.Take(n).All(…)` and `xs.Take(n).Any(…)` speak about the first `n` entries, where `n` is an `int` that is a parameter, a field, the result or a variable at a loop",
+        Works("In a clause `xs.Take(n).All(…)` and `xs.Take(n).Any(…)` speak about the first `n` entries, where `n` is an `int` that is a parameter, a field, the result, a variable at a loop or what a `foreach` has gone through",
+            "int M(List<int> a, int k) { Spec.Requires(a != null); Spec.Ensures((int r) => a.Take(r).All(x => x != k) && (r == -1 || a[r] == k)); int at=0; foreach(int x in a) { Spec.Invariant((int passed) => at == passed && a.Take(passed).All(y => y != k)); if(x==k) return at; at++; } return -1; }",
             "bool M(int[] xs, int k) { Spec.Requires(xs != null); Spec.Ensures((bool r) => !r || xs.Take(k).All(x => x == 7)); return k <= 0 || (k == 1 && xs.Length >= 1 && xs[0] == 7); }",
             "int M(List<int> xs, int k) { Spec.Requires(xs != null); Spec.Ensures((int r) => r >= 0 && !xs.Take(r).Any(x => x == k)); for(int i=0;i<xs.Count;i++) { Spec.Invariant(() => i >= 0 && i <= xs.Count && !xs.Take(i).Any(x => x == k)); Spec.Decreases(() => (long)xs.Count - i); if(xs[i]==k) return i; } return xs.Count; }");
         Works("with `Spec.Invariant` a loop can find the first entry or the largest one, see below",

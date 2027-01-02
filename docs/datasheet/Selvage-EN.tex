@@ -389,8 +389,8 @@ public static int Count(int n)
 Where a condition of \code{Spec.Throws} holds before the call, the method has to throw exactly this exception; where none holds
 it has to return. The clauses in the loop only help the proof and are no part of the contract: a wrong one leaves the rule open.
 A loop can read the entries of an array or a list with an index, keep references in local variables and change an object that the method itself made
-before the loop. That everything else in memory stays as it was is proven, not assumed. An object made in a pass, a change to an object of the caller,
-and a clause about every entry the loop has passed are not covered.
+before the loop. That everything else in memory stays as it was is proven, not assumed. An object made in a pass and a change to an object of the caller are not covered.
+A clause can say what holds for the entries passed so far: \code{xs.Take(i).All(x => x <= best)}, and in a \code{foreach} \code{xs.Take(passed).All(x => x <= best)}.
 Limits are in \repodoc{adr/ADR-12-exceptions-and-loops.md}.
 
 \subsection{Not part of the shipped assembly}
@@ -494,7 +494,7 @@ The nearest \code{selvage.config} beside the project or above it sets \code{debu
 
 The sample projects are subjects for demonstration. All of them are proven without a Lean file
 in the project: \code{samples/Discounts} (one method), \code{samples/Examples} (ten methods), \code{samples/Objects} (thirty), \code{samples/Enums}
-(six), \code{samples/Programs} (86), \code{samples/Native} (five), \code{samples/Payments} (three), \code{samples/Reconciliation} (eight),
+(six), \code{samples/Programs} (91), \code{samples/Native} (five), \code{samples/Payments} (three), \code{samples/Reconciliation} (eight),
 \code{samples/Invoice}, \code{samples/Filing} and \code{samples/Starter}.
 
 % =============================================================================
