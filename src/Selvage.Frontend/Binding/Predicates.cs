@@ -19,7 +19,8 @@ namespace Selvage.Frontend.Binding
         protected virtual bool KnowsEntries => true;
 
         /// <summary><c>All</c>, <c>Any</c> and <c>Count</c> with a condition.</summary>
-        private static bool IsPredicate(IMethodSymbol method) => method is { Name: "All" or "Any" or "Count", Parameters: { Length: 2 } } && IsOfLinq(method);
+        private static bool IsPredicate(IMethodSymbol method) => method is { Name: "All" or "Any" or "Count", IsStatic: true, Parameters: { Length: 2 } }
+            && (IsOfLinq(method) || (ContractBinder.MetadataName(method.ContainingType), method.ContainingAssembly.Name) is ("System.Linq.ImmutableArrayExtensions", "System.Collections.Immutable"));
 
         /// <summary><c>Any</c> and <c>Count</c> without one, of an array or a list: a question about the length (ADR-74).</summary>
         private static bool AsksForLength(IInvocationOperation call) => call is { TargetMethod: { Name: "Any" or "Count", Parameters: { Length: 1 } } method } && IsOfLinq(method)
@@ -77,16 +78,17 @@ namespace Selvage.Frontend.Binding
                 return null;
             }
 
-            if (place.Fields.Count > 0 || !(ContractBinder.IsComparedArray(operand.Type, _method) || ContractBinder.HasTuples(operand.Type, _method)))
+            if (place.Fields.Count > 0 || !(ContractBinder.IsComparedArray(operand.Type, _method) || ContractBinder.HasStructs(operand.Type, _method) || (place.Root != IrPlace.ResultRoot && ContractBinder.IsText(ContractBinder.EntryType(operand.Type)))))
             {
-                Unsupported(call.Syntax, call.TargetMethod.Name + " on " + Describe(operand) + "; it needs a parameter or a result that is an array or a list of int, long, an enum over them or a sealed class of the same assembly, or a list of tuples");
+                Unsupported(call.Syntax, call.TargetMethod.Name + " on " + Describe(operand) + "; it needs a parameter that is an array, a list, an IEnumerable<T> or an ImmutableArray<T> of int, long, an enum over them, string or a class of the same assembly, which is sealed for an array, or one of these but an array of structs of the same assembly or tuples, or a result that is an array or a list of int, long, an enum over them or a sealed class of the same assembly, or a list of structs of it or tuples");
                 return null;
             }
 
             var (observations, indices) = (_observations, _indices);
             (_observations, _indices, _entry) = (new List<IrObservation>(), new Dictionary<IrObservation, int>(), symbol.Parameters[0]);
             var met = TranslateWhole(condition);
-            met = met is null ? null : AllOf(Values(symbol.Parameters[0].Type, new IrPlace(0, [], _old)).Select(Exists).Append(met));
+            var values = Values(symbol.Parameters[0].Type, new IrPlace(0, [], _old)).ToList();
+            met = met is null ? null : AllOf(values.Select(Exists).Append(met));
             var read = _observations;
             (_observations, _indices, _entry) = (observations, indices, null);
             if (met is null)
@@ -133,9 +135,9 @@ namespace Selvage.Frontend.Binding
             }
 
             // The precondition knows no result.
-            if (place.Root != IrPlace.ResultRoot && ContractBinder.HasTuples(operand.Type, _method))
+            if (place.Root != IrPlace.ResultRoot && values.Count > 0)
             {
-                _lists.Add((place.Root, symbol.Parameters[0].Type));
+                _asked[new IrPlace(place.Root, [], true)] = symbol.Parameters[0].Type;
             }
 
             if (call.TargetMethod.Name == "Count")
@@ -190,6 +192,11 @@ namespace Selvage.Frontend.Binding
         private static IEnumerable<IrPlace> Known(IrExpr e, IReadOnlyList<IrObservation> read, bool holds)
             => e.Kind == IrKind.Param ? !holds && read[e.Index] is { Kind: IrObservationKind.IsNull, Place: var asked } ? [new IrPlace(asked.Root, asked.Fields, asked.Old || asked.Fields.Count == 0)] : []
                 : e.Op == IrOp.Not ? Known(e.Children[0], read, !holds)
-                : e.Op == (holds ? IrOp.And : IrOp.Or) ? e.Children.SelectMany(c => Known(c, read, holds)) : [];
+                : e.Op == (holds ? IrOp.And : IrOp.Or) ? e.Children.SelectMany(c => Known(c, read, holds))
+                // The comparison of two strings is a choice, also the one with null. A branch that always has the other value was not taken.
+                : e.Kind == IrKind.Cond && Is(e.Children[1], !holds) ? Known(e.Children[0], read, false).Concat(Known(e.Children[2], read, holds))
+                : e.Kind == IrKind.Cond && Is(e.Children[2], !holds) ? Known(e.Children[0], read, true).Concat(Known(e.Children[1], read, holds)) : [];
+
+        private static bool Is(IrExpr e, bool value) => e is { Kind: IrKind.Const, Type: IrType.Bool } && e.Value == (value ? "true" : "false");
     }
 }

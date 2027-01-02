@@ -13,15 +13,15 @@ namespace Selvage.Frontend.Binding
 
         private static IrExpr AllOf(IEnumerable<IrExpr> conditions) => conditions.Aggregate((all, one) => IrExpr.Binary(IrOp.And, IrType.Bool, false, all, one));
 
-        /// <summary>The entries of lists of tuples that the clauses name, with the type of each and the list it is in.</summary>
+        /// <summary>The lists of structs or tuples that the clauses ask a condition for, with the type of the entries.</summary>
+        private readonly Dictionary<IrPlace, ITypeSymbol> _asked = new Dictionary<IrPlace, ITypeSymbol>();
+
+        /// <summary>The entries of lists of structs or tuples that the clauses name, with the type of each and the list it is in.</summary>
         private readonly List<(IrPlace List, IrField Step, ITypeSymbol Type)> _entries = new List<(IrPlace List, IrField Step, ITypeSymbol Type)>();
 
-        /// <summary>The lists of tuples about whose entries a clause says something with <c>All</c> or <c>Any</c>.</summary>
-        private readonly List<(int Root, ITypeSymbol Type)> _lists = new List<(int Root, ITypeSymbol Type)>();
-
         /// <summary>
-        /// That the entries of lists of tuples which the clauses name are not null, which the model does not know by itself; <c>null</c> without one. It is said only of an entry that
-        /// is there, and of every entry where a clause has a condition for them. Of another entry that the code reads nothing is assumed, and the rule stays open.
+        /// That the entries of lists of structs or tuples which the clauses name are not null, which the model does not know by itself; <c>null</c> without one. It is said only of an entry that
+        /// is there, and of all entries where a clause has a condition for them (ADR-77). Of another entry the code reads nothing is assumed, and the rule stays open.
         /// </summary>
         public IrExpr? Entries()
         {
@@ -35,20 +35,19 @@ namespace Selvage.Frontend.Binding
                 conditions.Add(missing.Reverse().Aggregate(there, (rest, none) => IrExpr.Binary(IrOp.Or, IrType.Bool, false, none, rest)));
             }
 
-            conditions.AddRange(_lists.GroupBy(l => l.Root).Select(l => WithoutNull(l.Key, l.First().Type)));
-            return conditions.Count == 0 ? null : AllOf(conditions);
-        }
+            foreach (var asked in _asked.OrderBy(a => a.Key.Root))
+            {
+                var list = asked.Key;
+                var (observations, indices) = (_observations, _indices);
+                (_observations, _indices) = (new List<IrObservation>(), new Dictionary<IrObservation, int>());
+                var there = AllOf(Values(asked.Value, new IrPlace(0, [], true)).Select(Exists));
+                var read = _observations;
+                (_observations, _indices) = (observations, indices);
+                // A list that is null is the same as itself, so nothing is said of the list.
+                conditions.Add(Observe(IrObservation.Items(list, list, read, there)));
+            }
 
-        /// <summary>That no entry of a list is null, and no struct in one (ADR-73). It is true for a list that is null.</summary>
-        private IrExpr WithoutNull(int root, ITypeSymbol type)
-        {
-            var (observations, indices) = (_observations, _indices);
-            (_observations, _indices) = (new List<IrObservation>(), new Dictionary<IrObservation, int>());
-            var there = AllOf(Values(type, new IrPlace(0, [], true)).Select(Exists));
-            var read = _observations;
-            (_observations, _indices) = (observations, indices);
-            var list = new IrPlace(root, [], true);
-            return Observe(IrObservation.Items(list, list, read, there));
+            return conditions.Count == 0 ? null : AllOf(conditions);
         }
 
         /// <summary>An operand of a comparison of tuples: the place of a whole one, or the parts of one that is written out.</summary>

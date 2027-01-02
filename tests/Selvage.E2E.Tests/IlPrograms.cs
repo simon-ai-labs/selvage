@@ -367,10 +367,7 @@ internal sealed class IlPrograms
         using var stream = new MemoryStream();
         _assembly.Save(stream);
         var image = WithToken(stream.ToArray());
-        using var pe = new System.Reflection.PortableExecutable.PEReader(new MemoryStream(image));
-        var metadata = System.Reflection.Metadata.PEReaderExtensions.GetMetadataReader(pe);
-        var token = metadata.MethodDefinitions.Single(h => metadata.GetString(metadata.GetMethodDefinition(h).Name) == "M");
-        return new IlProgram(name, image, System.Reflection.Metadata.Ecma335.MetadataTokens.GetToken(token), _shapes, string.Join("; ", _text));
+        return new IlProgram(name, image, TestImage.Method(image), _shapes, string.Join("; ", _text));
     }
 
     /// <summary>

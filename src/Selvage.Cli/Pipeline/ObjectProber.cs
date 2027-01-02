@@ -111,11 +111,12 @@ public static class ObjectProber
                 }
 
                 var array = Array.CreateInstance(declared.IsArray ? declared.GetElementType()! : declared.GetGenericArguments()[0], input.Objects[index].Fields.Count);
-                return declared.IsArray ? array : Activator.CreateInstance(typeof(List<>).MakeGenericType(declared.GetGenericArguments()), array)!;
+                return declared.IsArray || IsImmutable(declared) ? array : Activator.CreateInstance(typeof(List<>).MakeGenericType(declared.GetGenericArguments()), array)!;
             }
 
             var objects = made.Select((_, i) => Create(i)).ToList();
-            object? Value(Type type, string text) => text == Null ? null : text[0] != '#' ? Prober.Parse(type, text)
+            object? Value(Type type, string text) => IsImmutable(type) ? ImmutableArrays(nameof(ImmutableCollectionsMarshal.AsImmutableArray), type).Invoke(null, [Plainly(type, text)]) : Plainly(type, text);
+            object? Plainly(Type type, string text) => text == Null ? null : text[0] != '#' ? Prober.Parse(type, text)
                 : objects[int.Parse(text.AsSpan(1), System.Globalization.CultureInfo.InvariantCulture)] is var at && at is Cell held ? Prober.Parse(Nullable.GetUnderlyingType(type)!, held.Fields.Values.Single()) : at;
             // From the last one on: what stands in a tuple or a list comes after it, and a value is copied there as it is then.
             foreach (var (at, cell) in objects.Zip(input.Objects).Where(o => o.First is not Cell and not string && !IsKeyed(o.Second.Type)).Reverse().ToList())
@@ -133,14 +134,14 @@ public static class ObjectProber
 
                 foreach (var (name, text) in cell.Fields)
                 {
-                    var fieldType = fields[name].FieldType;
+                    var wanted = fields[name].FieldType;
                     // Of a plain object a rule can only ask whether it is there. The field says of what type it has to be. No other field refers to the one it replaces.
-                    if (fieldType != typeof(object) && text[0] == '#' && int.Parse(text.AsSpan(1), System.Globalization.CultureInfo.InvariantCulture) is var index && input.Objects[index].Type == Plain)
+                    if (wanted != typeof(object) && text[0] == '#' && int.Parse(text.AsSpan(1), System.Globalization.CultureInfo.InvariantCulture) is var index && input.Objects[index].Type == Plain)
                     {
-                        objects[index] = Filled(fieldType, [], null);
+                        objects[index] = Filled(wanted, [], null);
                     }
 
-                    fields[name].SetValue(at, Value(fieldType, text));
+                    fields[name].SetValue(at, Value(wanted, text));
                 }
             }
 
@@ -239,7 +240,7 @@ public static class ObjectProber
                 }
 
                 after.Add(new Cell(NameOf(objects[i].GetType()),
-                    fields.Where(f => f.Value.DeclaringType!.IsInstanceOfType(objects[i])).ToDictionary(f => f.Key, f => Text(f.Value.GetValue(objects[i]), f.Value.FieldType))));
+                    fields.Where(f => f.Value.DeclaringType!.IsInstanceOfType(objects[i])).ToDictionary(f => f.Key, f => Text(Inside(f.Value.GetValue(objects[i])), f.Value.FieldType))));
             }
 
             results.WriteLine(JsonSerializer.Serialize(new Output(true, threw, returned, after, texts.Count == 0 ? null : texts)));
@@ -251,7 +252,16 @@ public static class ObjectProber
     /// <summary>The type of an object that no class of the assembly describes. A rule can only ask whether there is one.</summary>
     internal const string Plain = "System.Object";
 
-    internal static bool IsArray(string type) => type.EndsWith("[]", StringComparison.Ordinal) || IrSlot.Lists.Any(l => type.StartsWith(l, StringComparison.Ordinal));
+    internal static bool IsArray(string type) => type.EndsWith("[]", StringComparison.Ordinal) || IrSlot.Lists.Any(l => type.StartsWith(l, StringComparison.Ordinal)) || IsImmutable(type);
+
+    private static bool IsImmutable(string type) => type.StartsWith(IrSlot.ImmutablePrefix, StringComparison.Ordinal);
+
+    /// <summary>The array in an <c>ImmutableArray</c>, which stands for it; any other value as it is.</summary>
+    private static object? Inside(object? value) => value is not null && IsImmutable(value.GetType()) ? ImmutableArrays(nameof(ImmutableCollectionsMarshal.AsArray), value.GetType()).Invoke(null, [value]) : value;
+
+    private static bool IsImmutable(Type type) => type.IsGenericType && type.GetGenericTypeDefinition() == typeof(ImmutableArray<>);
+
+    private static MethodInfo ImmutableArrays(string method, Type type) => typeof(ImmutableCollectionsMarshal).GetMethod(method)!.MakeGenericMethod(type.GetGenericArguments());
 
     /// <summary>An array, a <c>List</c>, or what C# makes for <c>[a, b]</c> behind an interface.</summary>
     private static bool HasEntries(IList made) => made is Array { Rank: 1 } || (made.GetType() is { IsGenericType: true } type && (type.GetGenericTypeDefinition() == typeof(List<>) || type.Name.StartsWith("<>z__ReadOnly", StringComparison.Ordinal)));
@@ -376,6 +386,9 @@ public static class ObjectProber
 
     private const string New = "new";
 
+    /// <summary>What C# writes for an <c>ImmutableArray</c> without an array.</summary>
+    private const string Default = "default";
+
     /// <summary>An object of a class derived from the declared one, for code that asks for the class.</summary>
     private static string NewOf(ProgramClass type) => $"{New} {type.Name}";
 
@@ -460,11 +473,11 @@ public static class ObjectProber
                     }
 
                     break;
-                case ProgramShape.Array or ProgramShape.List when field is not null && below.Exists(p => p.Fields.Count > depth || (p.Fields.Count == depth && kind.Shape == ProgramShape.List)):
+                case ProgramShape.Array or ProgramShape.List when field is not null && below.Exists(p => p.Fields.Count > depth || (p.Fields.Count == depth && (kind.Shape == ProgramShape.List || IsImmutable(kind)))):
                     slot = new Slot { Path = path, Kind = kind, Field = field, Owner = owner, Array = field + "[]" };
                     all[^1] = slot;
                     slot.Choices.AddRange(Enumerable.Range(0, MaxLength + 1).Select(NewArray).Reverse());
-                    slot.Choices.Add(Null);
+                    slot.Choices.Add(IsImmutable(kind) ? Default : Null);
                     for (var i = 0; i < MaxLength; i++)
                     {
                         slot.Fields.Add(Add($"{path}[{Index(i)}]", kind.Element, null, 0, depth + 1, Under(below, IrArray.Entry(i), depth)));
@@ -484,12 +497,15 @@ public static class ObjectProber
                     slot.Choices.AddRange([New, Null]);
                     break;
                 default:
-                    slot.Choices.Add(Null);
+                    slot.Choices.Add(IsImmutable(kind) ? Default : Null);
                     break;
             }
 
             return slot;
         }
+
+        // The array of an ImmutableArray can be missing, which a rule asks without reading it.
+        bool IsImmutable(ProgramKind kind) => image.Types.ArgumentOf(kind.Type, ProgramTypes.Immutable) != 0;
 
         // All keys at first, so that a question for one of them is met; then none, one and all but one.
         Slot Keyed(string path, ProgramKind kind, string type, string cell, IrField? field = null, int owner = 0)
@@ -532,7 +548,7 @@ public static class ObjectProber
         {
             var slot = new Slot { Path = path, Kind = kind, Array = type };
             slot.Choices.AddRange(Enumerable.Range(0, MaxLength + 1).Select(NewArray).Reverse());
-            slot.Choices.Add(Null);
+            slot.Choices.Add(ObjectProber.IsImmutable(type) ? Default : Null);
             slot.Choices.AddRange(all.Where(s => s.Array == type).Select(s => s.Path));
             all.Add(slot);
             var entry = kind.Shape == ProgramShape.Array && rule.Target.Arguments[root].Element?.Number is { } number ? ProgramKind.Integer(number.ClrName())!.Value : kind.Element;
@@ -665,6 +681,11 @@ public static class ObjectProber
             {
                 var value = values[slot];
                 candidate.Choices.Add((slot.Path, value, slot.Field, root));
+                if (value == Default)
+                {
+                    return Null;
+                }
+
                 if (slot.Contents.TryGetValue(value, out var contents))
                 {
                     var at = Reference(cells.Count);
@@ -881,7 +902,7 @@ public static class ObjectProber
 
             var held = output.Objects[int.Parse(text.AsSpan(1), System.Globalization.CultureInfo.InvariantCulture)];
             return IsTuple(held.Type) ? Written(held, trace, output) : IsText(held.Type) ? Quoted(output.Texts![held.Fields[ProgramStrings.Content.Name]])
-                : IsOptional(held.Type) ? held.Fields.Values.Single() : held.Type.EndsWith("[]", StringComparison.Ordinal) ? "an array" : "an object of " + held.Type;
+                : IsOptional(held.Type) ? held.Fields.Values.Single() : IsArray(held.Type) ? "an array" : "an object of " + held.Type;
         }
 
         return "(" + string.Join(", ", tuple.Fields.OrderBy(f => f.Key, StringComparer.Ordinal).Select(f => Part(f.Key, f.Value))) + ")";
@@ -895,9 +916,9 @@ public static class ObjectProber
     {
         var made = output.Result[0] == '#' ? ObjectAt(output, output.Result) : null;
         var value = made is null ? output.Result : IsText(made.Type) ? Quoted(output.Texts![made.Fields[ProgramStrings.Content.Name]]) : IsOptional(made.Type) ? made.Fields.Values.Single() : null;
-        var entries = made is not null && IsArray(made.Type) ? made.Fields : null;
         var isTuple = made is not null && IsTuple(made.Type);
-        var result = isTuple ? Written(made!, trace, output) : entries is not null ? Entries(rule, trace, output, entries) : value is null ? "an object of " + made!.Type : trace?.DisplayResult(value) ?? value;
+        var entries = made is not null && IsArray(made.Type) ? made.Fields : null;
+        var result = entries is not null ? Entries(rule, trace, output, entries) : isTuple ? Written(made!, trace, output) : value is null ? "an object of " + made!.Type : trace?.DisplayResult(value) ?? value;
         bool IsShown(IrPlace place) => entries is not null && place is { Root: IrPlace.ResultRoot, Fields: [var step, ..] } && (step.Equals(IrArray.Length) || int.Parse(step.Name, System.Globalization.CultureInfo.InvariantCulture) < Math.Min(entries.Count, MaxShown));
         var fields = rule.Observed.Where(o => o.Kind == IrObservationKind.Value && !o.Place.Old && !IsShown(o.Place) && o.Place.Fields.Count > (o.Place.Root == IrPlace.ResultRoot && o.Place.Fields is [var first, ..] && IsValue(first.DeclaringType) ? 1 : 0)).Distinct()
             .Where(o => !(isTuple && o.Place.Root == IrPlace.ResultRoot && o.Place.Fields.All(f => IsTuple(f.DeclaringType) || IsValue(f.DeclaringType))))

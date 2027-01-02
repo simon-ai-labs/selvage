@@ -37,7 +37,7 @@ internal sealed class ProgramTables(AssemblyImage image, ProgramKinds kinds, Typ
     /// <summary>The texts of the program by their number.</summary>
     public IReadOnlyDictionary<BigInteger, string> Literals => literals;
 
-    /// <summary>The literals by their token. What their methods call is set when all numbers are known.</summary>
+    /// <summary>The literals of the code and the names of enums, by the token of the method that stands for one.</summary>
     public IReadOnlyDictionary<int, string> Spelled => spelled;
 
     /// <summary>Whether strings are described.</summary>

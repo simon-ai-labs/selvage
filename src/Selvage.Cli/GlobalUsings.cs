@@ -9,6 +9,7 @@ global using System.Reflection.Metadata;
 global using System.Reflection.Metadata.Ecma335;
 global using System.Reflection.PortableExecutable;
 global using System.Runtime.CompilerServices;
+global using System.Runtime.InteropServices;
 global using System.Runtime.Loader;
 global using System.Security.Cryptography;
 global using System.Text;

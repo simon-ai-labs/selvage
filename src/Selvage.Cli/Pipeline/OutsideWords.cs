@@ -6,29 +6,27 @@ namespace Selvage.Cli.Pipeline;
 /// </summary>
 internal static partial class OutsideWords
 {
-    private const string Unwritten = "has code that no C# compiler writes; that is outside the model";
-
     /// <summary>What a programmer wrote for an instruction the model does not have.</summary>
-    private static readonly Dictionary<string, string> Constructs = new(StringComparer.Ordinal)
+    private static readonly Dictionary<int, string> Constructs = new()
     {
-        ["22"] = "a floating-point number", ["23"] = "a floating-point number", ["6B"] = "a conversion to float", ["6C"] = "a conversion to double", ["76"] = "a conversion to a floating-point number",
-        ["29"] = "a function pointer", ["70"] = "a copy of a struct through a reference", ["71"] = "a value behind a ref or a pointer", ["81"] = "a value behind a ref or a pointer",
-        ["79"] = "a cast from object to a value type", ["A5"] = "a cast from object to a value type", ["8C"] = "a value where an object is expected (boxing)",
-        ["8F"] = "the address of an entry of an array, as x[i]++ and x[i].F = … do", ["A3"] = "an entry of an array whose type is a struct", ["A4"] = "an entry of an array whose type is a struct",
-        ["9B"] = "an entry of an array of nint", ["97"] = "an entry of an array of nint", ["98"] = "an entry of an array of float", ["99"] = "an entry of an array of double", ["A0"] = "an entry of an array of float", ["A1"] = "an entry of an array of double",
-        ["C2"] = "__refvalue", ["C6"] = "__makeref", ["C3"] = "a check for a finite number",
-        ["D0"] = "typeof, or a new array with three or more constants other than 0, false and null",
-        ["D3"] = "nint or a pointer", ["D4"] = "nint or a pointer", ["D5"] = "nuint, a pointer or stackalloc", ["E0"] = "nuint, a pointer or stackalloc", ["8A"] = "nint or a pointer", ["8B"] = "nuint or a pointer",
-        ["FE07"] = "the address of a virtual method for a delegate", ["FE0F"] = "stackalloc", ["FE13"] = "a volatile field", ["FE16"] = "a member called on a value whose type is a type parameter or a struct of .NET",
-        ["FE17"] = "a copy of memory", ["FE18"] = "memory that is set as a whole", ["FE1A"] = "throw; without an exception", ["FE1C"] = "sizeof", ["FE1E"] = "a readonly reference",
+        [0x22] = "a floating-point number", [0x23] = "a floating-point number", [0x6B] = "a conversion to float", [0x6C] = "a conversion to double", [0x76] = "a conversion to a floating-point number",
+        [0x29] = "a function pointer", [0x70] = "a copy of a struct through a reference", [0x71] = "a value behind a ref or a pointer", [0x81] = "a value behind a ref or a pointer",
+        [0x79] = "a cast from object to a value type", [0xA5] = "a cast from object to a value type", [0x8C] = "a value where an object is expected (boxing)",
+        [0x8F] = "the address of an entry of an array, as x[i]++ and x[i].F = … do", [0xA3] = "an entry of an array whose type is a struct", [0xA4] = "an entry of an array whose type is a struct",
+        [0x9B] = "an entry of an array of nint", [0x97] = "an entry of an array of nint", [0x98] = "an entry of an array of float", [0x99] = "an entry of an array of double", [0xA0] = "an entry of an array of float", [0xA1] = "an entry of an array of double",
+        [0xC2] = "__refvalue", [0xC6] = "__makeref", [0xC3] = "a check for a finite number",
+        [0xD0] = "typeof, or a new array with three or more constants other than 0, false and null",
+        [0xD3] = "nint or a pointer", [0xD4] = "nint or a pointer", [0xD5] = "nuint, a pointer or stackalloc", [0xE0] = "nuint, a pointer or stackalloc", [0x8A] = "nint or a pointer", [0x8B] = "nuint or a pointer",
+        [0xFE07] = "the address of a virtual method for a delegate", [0xFE0F] = "stackalloc", [0xFE13] = "a volatile field", [0xFE16] = "a member called on a value whose type is a type parameter or a struct of .NET",
+        [0xFE17] = "a copy of memory", [0xFE18] = "memory that is set as a whole", [0xFE1A] = "throw; without an exception", [0xFE1C] = "sizeof", [0xFE1E] = "a readonly reference",
     };
 
-    /// <param name="reason">The reason as the extraction gives it.</param>
+    /// <param name="refusal">The reason as the extraction gives it.</param>
     /// <param name="method">The name of the method that it is about, as the extraction writes it.</param>
     /// <param name="isOwn">Whether that is the method that was asked about, and not one it calls.</param>
-    public static string Of(string reason, string method, bool isOwn)
+    public static string Of(Refusal refusal, string method, bool isOwn)
     {
-        var text = Instruction().Replace(reason, " use code that the model does not describe");
+        var text = Instruction().Replace(refusal.Reason, " use code that the model does not describe");
         foreach (var prefix in new[] { $"The method {method} ", $"{method}: ", $"{method} " })
         {
             if (text.StartsWith(prefix, StringComparison.Ordinal))
@@ -38,16 +36,15 @@ internal static partial class OutsideWords
             }
         }
 
-        var words = Opcode().Match(text) is { Success: true } opcode ? $"uses {Constructs.GetValueOrDefault(opcode.Groups[1].Value, Behind(opcode.Groups[1].Value))}, which is outside the model"
-            : text.Contains("that is not valid code", StringComparison.Ordinal) || text.Contains("token", StringComparison.Ordinal) ? Unwritten
+        var words = refusal.Opcode is { } opcode ? $"uses {Constructs.GetValueOrDefault(opcode, Behind(opcode))}, which is outside the model"
             : text.StartsWith("has an invalid path: ", StringComparison.Ordinal) ? Path(text)
             : Plain(text);
         return isOwn ? words : $"calls {Names(method)}, which {words}";
     }
 
     /// <summary>The instructions that read or write behind a reference stand in two rows.</summary>
-    private static string Behind(string opcode)
-        => int.Parse(opcode, NumberStyles.HexNumber, CultureInfo.InvariantCulture) is (>= 0x46 and <= 0x57) or 0xDF ? "a value behind a ref or a pointer" : "an instruction";
+    private static string Behind(int opcode)
+        => opcode is (>= 0x46 and <= 0x57) or 0xDF ? "a value behind a ref or a pointer" : "an instruction";
 
     private static string Path(string text)
     {
@@ -78,9 +75,6 @@ internal static partial class OutsideWords
 
     [GeneratedRegex("`[0-9]+", RegexOptions.CultureInvariant)]
     private static partial Regex Arity();
-
-    [GeneratedRegex(@"^The opcode 0x([0-9A-F]+) at IL offset [0-9]+ is outside the profile\.", RegexOptions.CultureInvariant)]
-    private static partial Regex Opcode();
 
     [GeneratedRegex(@" \(IL offset [0-9]+\)| at IL offset [0-9]+", RegexOptions.CultureInvariant)]
     private static partial Regex Offset();

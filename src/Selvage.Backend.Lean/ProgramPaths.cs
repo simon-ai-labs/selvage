@@ -9,6 +9,9 @@ public sealed record ProgramAnalysis(string? Invalid, string? Uncovered, int Fue
 {
     /// <summary>The token of the method that the reason is about.</summary>
     public int Method { get; init; }
+
+    /// <summary>The IL offset in that method, 0 for the method as a whole.</summary>
+    public int Offset { get; init; }
 }
 
 /// <summary>
@@ -104,6 +107,9 @@ public static class ProgramPaths
         /// <summary>A struct of the assembly. It is a reference in the model as well. In the second pass the token of the struct stands here, a higher number.</summary>
         Value = 0x02000000,
 
+        /// <summary>An <c>ImmutableArray</c> (ADR-77), from the second pass on, with the number of its type added. Only its described members take it, and nothing else goes into its place, null neither.</summary>
+        Immutable = 0x60000000,
+
         /// <summary>
         /// A <c>Nullable</c>. The model knows it as a reference; code that uses it as one is no valid code. In the second pass the token of its class stands here (<see cref="ProgramOptional.Class"/>).
         /// </summary>
@@ -163,9 +169,9 @@ public static class ProgramPaths
 
     private sealed record Flow(ProgramMethod Method, IReadOnlyDictionary<int, ProgramInstruction> Code, IReadOnlyDictionary<int, IReadOnlyList<int>> Successors);
 
-    private sealed class Stop(ProgramMethod method, string? invalid, string? uncovered) : Exception
+    private sealed class Stop(ProgramMethod method, string? invalid, string? uncovered, int offset = 0) : Exception
     {
-        public ProgramAnalysis Analysis { get; } = new(invalid, uncovered, 0) { Method = method.Token };
+        public ProgramAnalysis Analysis { get; } = new(invalid, uncovered, 0) { Method = method.Token, Offset = offset };
     }
 
     /// <param name="loops">Whether the method itself may jump back.</param>
@@ -286,8 +292,8 @@ public static class ProgramPaths
         while (work.TryPop(out var at))
         {
             Stop Invalid(string what) => new(method, detail == Detail.Types ? $"The method {method.Name} uses an object, an array, a list, a comparer or a delegate as one of another type, or one whose type is not known (IL offset {Text(at.Offset)}); that is outside the profile."
-                : detail > Detail.Shapes ? $"The method {method.Name} uses a Nullable or a struct as one of another type (IL offset {Text(at.Offset)}); that is outside the profile."
-                : $"The method {method.Name} has an invalid path: {what} (IL offset {Text(at.Offset)}).", null);
+                : detail > Detail.Shapes ? $"The method {method.Name} uses a Nullable, an ImmutableArray or a struct as one of another type (IL offset {Text(at.Offset)}); that is outside the profile."
+                : $"The method {method.Name} has an invalid path: {what} (IL offset {Text(at.Offset)}).", null, at.Offset);
             if (shapes.TryGetValue(at.Offset, out var known))
             {
                 if (Join(known, at.Stack, detail == Detail.Types ? image.Types : null) is not { } wider)
@@ -341,6 +347,7 @@ public static class ProgramPaths
     private static Slot? Shape(ProgramImage image, ProgramKind kind, Detail detail) => kind.Shape switch
     {
         ProgramShape.Bool => Slot.I32,
+        ProgramShape.Array when detail > Detail.Shapes && image.Types.ArgumentOf(kind.Type, ProgramTypes.Immutable) != 0 => Slot.Immutable + kind.Type,
         ProgramShape.Reference when detail == Detail.Delegates && kind.Delegate > 0 => Slot.Null - kind.Delegate,
         ProgramShape.Reference when image.Structs.Contains(kind.Class) => detail > Detail.Shapes ? (Slot)kind.Class : Slot.Value,
         ProgramShape.Reference when ProgramOptional.IsClass(kind.Class) => detail > Detail.Shapes ? (Slot)kind.Class : Slot.Optional,
@@ -366,7 +373,8 @@ public static class ProgramPaths
         var types = image.Types;
         // Only the described methods of Nullable and string themselves look into the object that stands for the value.
         var inside = ProgramOptional.IsClass(method.Owner) || method.Owner == ProgramStrings.Class;
-        Slot? Shape(ProgramKind kind) => ProgramPaths.Shape(image, kind, detail) is var slot && slot is Slot.Text or >= Slot.Optional && inside ? Slot.Ref : slot;
+        ProgramKind Inner(ProgramKind kind) => method.ReadsImmutable && types.ArgumentOf(kind.Type, ProgramTypes.Immutable) is not 0 and var entry ? kind with { Type = types.ArrayOf(entry) } : kind;
+        Slot? Shape(ProgramKind kind) => ProgramPaths.Shape(image, Inner(kind), detail) is var slot && slot is Slot.Text or >= Slot.Optional && inside ? Slot.Ref : slot;
         // Null is a string as well, and an array of strings. For a method outside the assembly both are objects.
         bool FitsPlain(Slot? want, Slot value, bool outside) => want == value || (value == Slot.NoValue && want >= Slot.Optional) || (want is Slot.Text or Slot.Texts && value == Slot.Ref) || (want == Slot.Ref && ((outside && value == Slot.Text) || ((outside || handed) && value == Slot.Texts)));
         // A method that a virtual call runs gets what the call gives to the method it names, and that call returns what it returns.
@@ -657,7 +665,7 @@ public static class ProgramPaths
             };
             if (i.Op is ProgramOp.Ldloc or ProgramOp.Core && structs.Contains(variable) && !at.Set.Contains(variable))
             {
-                throw new Stop(flow.Method, $"The method {flow.Method.Name} reads a struct in {(i.Op == ProgramOp.Ldloc ? "a local variable that it has not set on every path" : "a parameter that a constructor may have left half written")} (IL offset {Text(at.Offset)}).", null);
+                throw new Stop(flow.Method, $"The method {flow.Method.Name} reads a struct in {(i.Op == ProgramOp.Ldloc ? "a local variable that it has not set on every path" : "a parameter that a constructor may have left half written")} (IL offset {Text(at.Offset)}).", null, at.Offset);
             }
 
             HashSet<long> after = [.. at.Set];
@@ -713,7 +721,7 @@ public static class ProgramPaths
                 : null;
             if (external is not null || i.Op == ProgramOp.Ldstr)
             {
-                throw new Stop(flow.Method, $"The method {flow.Method.Name} uses {(external is null ? "a string" : external.Name + ", which is not part of the assembly")} (IL offset {Text(offset)}).", null);
+                throw new Stop(flow.Method, $"The method {flow.Method.Name} uses {(external is null ? "a string" : external.Name + ", which is not part of the assembly")} (IL offset {Text(offset)}).", null, offset);
             }
         }
     }
@@ -726,7 +734,7 @@ public static class ProgramPaths
             var i = flow.Code[offset];
             if (i.Op == ProgramOp.Callvirt && image.Methods.FirstOrDefault(m => m.Token == i.Operand) is { IsVirtual: true } called && !image.Overrides.Any(o => o.Method == called.Token))
             {
-                throw new Stop(flow.Method, $"The method {flow.Method.Name} calls {called.Name}, which a derived class can override (IL offset {Text(offset)}).", null);
+                throw new Stop(flow.Method, $"The method {flow.Method.Name} calls {called.Name}, which a derived class can override (IL offset {Text(offset)}).", null, offset);
             }
         }
     }
@@ -745,7 +753,7 @@ public static class ProgramPaths
             if (op is ProgramOp.Callvirt or ProgramOp.Call && image.Externals.FirstOrDefault(e => e.Token == token) is { } call && Given(call) is { } given
                 && image.Methods.FirstOrDefault(m => made.Contains(m.Token) && Mistakes(image, given, call.Returns, m)) is { } other && !told.Value)
             {
-                throw new Stop(flow.Method, $"The method {flow.Method.Name} calls a delegate, and the program makes one of {other.Name}, which takes another Nullable or struct (IL offset {Text(offset)}); the model does not tell the two apart.", null);
+                throw new Stop(flow.Method, $"The method {flow.Method.Name} calls a delegate, and the program makes one of {other.Name}, which takes another Nullable or struct (IL offset {Text(offset)}); the model does not tell the two apart.", null, offset);
             }
         }
     }

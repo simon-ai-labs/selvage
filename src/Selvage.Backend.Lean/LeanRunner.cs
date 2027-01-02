@@ -151,14 +151,14 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
             return new ToolCall<T>(ToolOutcome.NotFound, default, $"Lean was not found: {p.StandardError.Trim()}. Please run 'selvage doctor'.", p);
         }
 
-        if (p.TimedOut)
-        {
-            return new ToolCall<T>(ToolOutcome.TimedOut, default, $"Timeout after {p.Elapsed.TotalSeconds:F0} s in {what}; the process tree was terminated.", p);
-        }
+        return new ToolCall<T>(p.Outcome, default, p.Problem(what, Failed)!, p);
 
         // Lake names what failed in its output and writes no more than "build failed" to standard error.
-        var said = string.Join('\n', p.StandardOutput.Split('\n').Where(l => l.StartsWith("error: ", StringComparison.Ordinal)).Append(p.StandardError));
-        return new ToolCall<T>(ToolOutcome.Failed, default, ToolText.Exited(what, p.ExitCode, string.IsNullOrWhiteSpace(said) ? p.StandardOutput : said, []), p);
+        string Failed(ProcessResult run)
+        {
+            var said = string.Join('\n', run.StandardOutput.Split('\n').Where(l => l.StartsWith("error: ", StringComparison.Ordinal)).Append(run.StandardError));
+            return ToolText.Exited(what, run.ExitCode, string.IsNullOrWhiteSpace(said) ? run.StandardOutput : said, []);
+        }
     }
 
     /// <summary>The Lean toolchain the proof package resolves to, in the notation of the toolchain lock.</summary>
@@ -245,18 +245,19 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
 
         var raw = report.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n";
         string[] generated = module is null ? [full, file] : [full, file, Path.GetFullPath(module)];
+        var rest = p.WroteTooMuch ? " ..." : RestOfErrors;
         try
         {
             var check = new LeanCheck(raw, Decode(raw));
             // What Lean wrote to standard error is the only explanation then, and it is not part of the report.
             return check.Report.FailureKind == ToolError
-                ? new ToolCall<LeanCheck>(ToolOutcome.Failed, check, ToolText.Ended(p.ExitCode, p.StandardError, generated, RestOfErrors), p)
+                ? new ToolCall<LeanCheck>(ToolOutcome.Failed, check, ToolText.Ended(p.ExitCode, p.StandardError, generated, rest), p)
                 : new ToolCall<LeanCheck>(ToolOutcome.Ok, check, "", p);
         }
         catch (FormatException e)
         {
             return new ToolCall<LeanCheck>(ToolOutcome.InvalidReport, null,
-                $"Lean's output cannot be read (code {p.ExitCode}): {e.Message} {ToolText.Quote(p.StandardError, generated, RestOfErrors)}", p);
+                $"Lean's output cannot be read (code {p.ExitCode}): {e.Message} {ToolText.Quote(p.StandardError, generated, rest)}", p);
         }
     }
 
