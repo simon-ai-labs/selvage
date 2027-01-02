@@ -142,6 +142,32 @@ public sealed class ClausePlacementTests
     public void VerifyWhereNoRuleIsPossibleIsReportedAndNotIgnored(string member, string place)
         => CollectionAssert.AreEqual(new[] { ("SEL1009", 4, place) }, Diagnose(member));
 
+    /// <summary>The compiler takes all of these, some with the warning CS0657 that it ignores the attribute.</summary>
+    [TestMethod]
+    [DataRow("[method: Verify] public sealed class P(int a) { public int A => a; }", "P", DisplayName = "primary constructor of a class")]
+    [DataRow("[method: Verify] public struct P(int a) { public int A => a; }", "P", DisplayName = "primary constructor of a struct")]
+    [DataRow("[method: Verify] public sealed record P(int A);", "P", DisplayName = "primary constructor of a record")]
+    [DataRow("[method: Verify] public record struct P(int A);", "P", DisplayName = "primary constructor of a record struct")]
+    [DataRow("[method: Verify] public static event System.Action? E; public static void Raise() => E?.Invoke();", "Verify", DisplayName = "event without accessors")]
+    [DataRow("[method: Verify] public static int Size => 1;", "Verify", DisplayName = "property")]
+    [DataRow("[method: Verify] public delegate int F(int a);", "Verify", DisplayName = "delegate")]
+    [DataRow("[method: Verify] public sealed class P { }", "Verify", DisplayName = "class without a primary constructor")]
+    [DataRow("[property: Verify] public static int M(int a) => a;", "Verify", DisplayName = "method, but another target")]
+    public void VerifyWhereNothingReadsItIsReported(string member, string place) // issue 470
+        => CollectionAssert.AreEqual(new[] { ("SEL1009", 4, place) }, Diagnose(member));
+
+    [TestMethod]
+    public void AnAttributeOfAnotherAssemblyWithTheSameNameIsNotReported() // issue 470
+        => Assert.IsEmpty(Diagnose("""
+            public sealed class VerifyAttribute : System.Attribute { }
+            [C.Verify] public sealed class P(int a) { public int A => a; }
+            """));
+
+    [TestMethod]
+    public void TheMessageSaysWhyAPrimaryConstructorHasNoRule() // issue 470
+        => StringAssert.EndsWith(ContractBinder.Bind(Compile("[method: Verify] public sealed class P(int a) { public int A => a; }")).Diagnostics.Single().GetMessage(System.Globalization.CultureInfo.InvariantCulture),
+            "a primary constructor has no body in which a clause could stand");
+
     [TestMethod]
     public void MethodsOfAnotherSpecClassAreNotClauses()
         => Assert.IsEmpty(Diagnose("""
