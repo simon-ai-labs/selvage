@@ -69,6 +69,9 @@ every \code{long}. Approved rules stay approved; proofs are made anew once.}
 \change{568}{\code{Count}, \code{First} and \code{FirstOrDefault} over arrays and lists}
 {A method can count the entries that meet a condition or search for the first one, and the rule can say so with \code{lines.Count(l => \ldots)} and \code{lines.Any(l => \ldots)}. Until now such a method was outside of what Selvage reads and had to be rewritten as a loop. \code{First} without a match is the exception of .NET and not a proof, and \code{Any()} and \code{Count()} ask for the length.}
 
+\change{570}{A method with a rule can return a list}
+{A method that returns a \code{List<T>}, an \code{IReadOnlyList<T>} or an \code{IReadOnlyCollection<T>} can carry a rule, which names \code{Count}, entries and, with \code{All} and \code{Any}, a condition for every entry, also of an array. The message of a refuted rule shows what came back, as in \code{[1, null]}, where it only said ``an array'' before. Making a list in the method is not possible yet.}
+
 \subsection{Clearer results}
 
 \change{575}{A rule that is too large always says so}

@@ -222,10 +222,9 @@ public static class ObjectProber
                     continue;
                 }
 
-                // Of the lists the contract reads only those that were passed, of the arrays also new ones.
-                if (objects[i] is IList list && (i < made.Count || objects[i] is Array { Rank: 1 }))
+                if (objects[i] is IList list && HasEntries(list))
                 {
-                    after.Add(new Cell(i < made.Count ? input.Objects[i].Type : objects[i].GetType().GetElementType()!.FullName + "[]", Enumerable.Range(0, list.Count).ToDictionary(Index, at => Text(list[at]))));
+                    after.Add(new Cell(i < made.Count ? input.Objects[i].Type : NameOf(list), Enumerable.Range(0, list.Count).ToDictionary(Index, at => Text(list[at]))));
                     continue;
                 }
 
@@ -249,6 +248,11 @@ public static class ObjectProber
     internal const string Plain = "System.Object";
 
     internal static bool IsArray(string type) => type.EndsWith("[]", StringComparison.Ordinal) || IrSlot.Lists.Any(l => type.StartsWith(l, StringComparison.Ordinal));
+
+    /// <summary>An array, a <c>List</c>, or what C# makes for <c>[a, b]</c> behind an interface.</summary>
+    private static bool HasEntries(IList made) => made is Array { Rank: 1 } || (made.GetType() is { IsGenericType: true } type && (type.GetGenericTypeDefinition() == typeof(List<>) || type.Name.StartsWith("<>z__ReadOnly", StringComparison.Ordinal)));
+
+    private static string NameOf(IList made) => made is Array ? made.GetType().GetElementType()!.FullName + "[]" : $"{IrSlot.Lists[0]}{made.GetType().GetGenericArguments()[0].FullName}>";
 
     /// <summary>What stands behind the name of a field in place of the type of its set or dictionary.</summary>
     private const string Contained = "{}";
@@ -808,6 +812,12 @@ public static class ObjectProber
                 var texts = (input.Input.Texts ?? []).Concat(output.Texts ?? []).DistinctBy(t => t.Key).ToDictionary(StringComparer.Ordinal);
                 var after = Heap(output.Objects, output.Result == "void" ? input.Input.Arguments : [.. input.Input.Arguments, output.Result], texts);
                 var returned = output.Result == "void" ? null : after[^1];
+                if (rule.Target.Result.Element is not null && returned is IrObject { Items: null })
+                {
+                    // Another class behind the interface, such as a HashSet: nothing was read of it.
+                    continue;
+                }
+
                 call = IrCall.Returned(input.Arguments(), after, returned);
                 result = returned as IrValue?;
             }
@@ -841,16 +851,56 @@ public static class ObjectProber
         return trace is null ? value : field is not null ? trace.DisplayField(field, value) : parameter < 0 ? value : trace.DisplayArgument(parameter, value);
     }
 
-    /// <summary>The returned value, the fields of a returned object and the changed fields, as far as the contract reads them.</summary>
+    /// <summary>More entries of a returned array or list than this are not shown; their number is.</summary>
+    private const int MaxShown = 10;
+
+    /// <summary>The returned value, the entries of a returned array or list, the fields of a returned object and the changed fields, as far as the contract reads them.</summary>
     private static string Actual(IrRule rule, IReadOnlyList<string> names, SourceTrace? trace, IrCall call, Output output)
     {
-        var made = output.Result[0] == '#' ? output.Objects[int.Parse(output.Result.AsSpan(1), System.Globalization.CultureInfo.InvariantCulture)] : null;
+        var made = output.Result[0] == '#' ? ObjectAt(output, output.Result) : null;
         var value = made is null ? output.Result : IsText(made.Type) ? Quoted(output.Texts![made.Fields[ProgramStrings.Content.Name]]) : IsOptional(made.Type) ? made.Fields.Values.Single() : null;
-        var result = value is null ? made!.Type.EndsWith("[]", StringComparison.Ordinal) ? "an array" : "an object of " + made.Type : trace?.DisplayResult(value) ?? value;
-        var fields = rule.Observed.Where(o => o.Kind == IrObservationKind.Value && !o.Place.Old && o.Place.Fields.Count > (o.Place.Root == IrPlace.ResultRoot && o.Place.Fields is [var first, ..] && IsValue(first.DeclaringType) ? 1 : 0)).Distinct()
+        var entries = made is not null && IsArray(made.Type) ? made.Fields : null;
+        var result = entries is not null ? Entries(rule, trace, output, entries) : value is null ? "an object of " + made!.Type : trace?.DisplayResult(value) ?? value;
+        bool IsShown(IrPlace place) => entries is not null && place is { Root: IrPlace.ResultRoot, Fields: [var step, ..] } && (step.Equals(IrArray.Length) || int.Parse(step.Name, System.Globalization.CultureInfo.InvariantCulture) < Math.Min(entries.Count, MaxShown));
+        var fields = rule.Observed.Where(o => o.Kind == IrObservationKind.Value && !o.Place.Old && !IsShown(o.Place) && o.Place.Fields.Count > (o.Place.Root == IrPlace.ResultRoot && o.Place.Fields is [var first, ..] && IsValue(first.DeclaringType) ? 1 : 0)).Distinct()
             .Where(o => o.Place.Fields is not [.., var last] || !IrText.Length.Equals(last)).Select(o => (o.Place, Value: call.Read(o))).Where(o => !o.Value.IsOverflow
                 && (o.Place.Root == IrPlace.ResultRoot || !o.Value.Equals(call.Read(IrObservation.Value(new IrPlace(o.Place.Root, o.Place.Fields, true), o.Value.Type)))))
             .Select(o => $"{Display(o.Place, names)} = {(IsText(o.Place.Fields[^1].DeclaringType) ? Quoted((output.Texts ?? [])[o.Value.ToString()]) : Shown(rule, trace, o.Place.Fields[^1], 0, o.Value.ToString()))}").ToList();
         return fields.Count == 0 ? result : $"{result}, afterwards {string.Join(", ", fields)}";
     }
+
+    private static Cell ObjectAt(Output output, string reference) => output.Objects[int.Parse(reference.AsSpan(1), System.Globalization.CultureInfo.InvariantCulture)];
+
+    /// <summary>The first entries as C# writes them. Of an object its class and the fields the contract reads of an entry.</summary>
+    private static string Entries(IrRule rule, SourceTrace? trace, Output output, Dictionary<string, string> entries)
+    {
+        var read = rule.Observed.Where(o => o.Place.Root == IrPlace.ResultRoot).SelectMany(o => o.Kind == IrObservationKind.Items
+                ? o.Entries.SelectMany(e => e.Places).Where(p => p.Root is >= 0 and < IrObservation.CallRoot).Select(p => p.Fields is [var own, ..] ? own : null)
+                : o.Places.Where(p => p.Root == IrPlace.ResultRoot).Select(p => p.Fields is [_, var own, ..] ? own : null))
+            .OfType<IrField>().Where(f => !IrArray.IsStep(f) && !IsValue(f.DeclaringType)).Distinct().ToList();
+        string Shown(string content, Func<string, string> number)
+        {
+            if (content[0] != '#')
+            {
+                return content == Null ? content : number(content);
+            }
+
+            var at = ObjectAt(output, content);
+            return IsText(at.Type) ? Quoted(output.Texts![at.Fields[ProgramStrings.Content.Name]]) : IsOptional(at.Type) ? number(at.Fields.Values.Single())
+                : IsArray(at.Type) ? $"{(at.Fields.Count == 1 ? "1 entry" : Index(at.Fields.Count) + " entries")}" : Simple(at.Type);
+        }
+
+        string Entry(string content)
+        {
+            var fields = content[0] == '#' && ObjectAt(output, content) is var at && !IsText(at.Type) ? read.Where(f => at.Fields.ContainsKey(f.ToString()))
+                .Select(f => $"{Display(f)} = {Shown(at.Fields[f.ToString()], v => trace?.DisplayField(f, v) ?? v)}").ToList() : [];
+            return Shown(content, v => trace?.DisplayEntry(v) ?? v) + (fields.Count == 0 ? "" : $" {{ {string.Join(", ", fields)} }}");
+        }
+
+        var shown = string.Join(", ", Enumerable.Range(0, Math.Min(entries.Count, MaxShown)).Select(i => Entry(entries[Index(i)])));
+        return entries.Count > MaxShown ? $"[{shown}, ...] with {Index(entries.Count)} entries" : $"[{shown}]";
+    }
+
+    /// <summary>The name of a class without its namespace and the types around it.</summary>
+    private static string Simple(string type) => type[(type.LastIndexOfAny(['.', '/']) + 1)..];
 }
