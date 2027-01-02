@@ -109,7 +109,7 @@ public sealed class SelfVerificationTests
         ["ProgramPaths.Exact/2"] = "a table from one number to another, so a rule would repeat the body",
         ["ProgramPaths.Plain/1"] = "a table from one number to another, so a rule would repeat the body",
         ["ProjectFinder.Forget/0"] = "sets a field to null, so a rule would repeat the body",
-        ["LiveScheduler.Ended/2"] = "copies four values into a new object, so a rule would repeat the body",
+        ["LiveEnd.For/1"] = "copies five values into a new object, so a rule would repeat the body",
         ["ProgramKind.Equals/1"] = OfAStruct,
         ["ProgramKind.get_IsInteger/0"] = OfAStruct,
         ["ProgramKind.get_IsWide/0"] = OfAStruct,

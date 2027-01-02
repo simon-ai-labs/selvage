@@ -30,21 +30,20 @@ public sealed class LiveLink(Func<CancellationToken, Task<(LiveClient? Client, s
 
     public void Send(LiveRequest request)
     {
+        // What is not about a project waits under no name.
+        var project = request switch
+        {
+            LiveRequest.Submit submit => submit.Project,
+            LiveRequest.Cancel cancel => cancel.Project,
+            LiveRequest.Hello or LiveRequest.Status or LiveRequest.Shutdown => "",
+        };
         lock (_lock)
         {
-            _waiting[ProjectOf(request)] = request;
+            _waiting[project] = request;
         }
 
         _signal.Writer.TryWrite(true);
     }
-
-    /// <summary>What is not about a project waits under no name.</summary>
-    private static string ProjectOf(LiveRequest request) => request switch
-    {
-        LiveRequest.Submit submit => submit.Project,
-        LiveRequest.Cancel cancel => cancel.Project,
-        LiveRequest.Hello or LiveRequest.Status or LiveRequest.Shutdown => "",
-    };
 
     public async Task RunAsync(CancellationToken ct)
     {

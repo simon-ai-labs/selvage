@@ -30,14 +30,26 @@ public sealed class LspConnection(Stream input, Stream output) : IDisposable
 
             if (length is not (> 0 and <= Live.LiveFrames.MaxBytes))
             {
-                return Refuse($"A header has no Content-Length from 1 to {Live.LiveFrames.MaxBytes}.");
+                Problem = $"A header has no Content-Length from 1 to {Live.LiveFrames.MaxBytes}.";
+                return null;
             }
 
             var body = new byte[length.Value];
-            return await input.ReadAtLeastAsync(body, body.Length, throwOnEndOfStream: false, ct).ConfigureAwait(false) == body.Length ? Parse(body) : Refuse("The input ends inside a message.");
+            if (await input.ReadAtLeastAsync(body, body.Length, throwOnEndOfStream: false, ct).ConfigureAwait(false) == body.Length)
+            {
+                return Parse(body);
+            }
+
+            Problem = "The input ends inside a message.";
+            return null;
         }
 
-        return begun && Problem is null ? Refuse("The input ends inside a header.") : null;
+        if (begun)
+        {
+            Problem ??= "The input ends inside a header.";
+        }
+
+        return null;
     }
 
     private JsonObject? Parse(byte[] body)
@@ -45,17 +57,18 @@ public sealed class LspConnection(Stream input, Stream output) : IDisposable
         try
         {
             // With a name that stands twice nobody knows which value is meant.
-            return JsonNode.Parse(body, documentOptions: new JsonDocumentOptions { AllowDuplicateProperties = false }) as JsonObject ?? Refuse("The content is no JSON object.");
+            if (JsonNode.Parse(body, documentOptions: new JsonDocumentOptions { AllowDuplicateProperties = false }) is JsonObject message)
+            {
+                return message;
+            }
+
+            Problem = "The content is no JSON object.";
         }
         catch (JsonException e)
         {
-            return Refuse("The content cannot be read as JSON: " + e.Message);
+            Problem = "The content cannot be read as JSON: " + e.Message;
         }
-    }
 
-    private JsonObject? Refuse(string why)
-    {
-        Problem = why;
         return null;
     }
 
@@ -72,7 +85,7 @@ public sealed class LspConnection(Stream input, Stream output) : IDisposable
 
             if (line.Length == MaxHeader)
             {
-                Refuse($"A line of a header is longer than {MaxHeader} characters.");
+                Problem = $"A line of a header is longer than {MaxHeader} characters.";
                 return null;
             }
 
@@ -81,7 +94,7 @@ public sealed class LspConnection(Stream input, Stream output) : IDisposable
 
         if (line.Length > 0)
         {
-            Refuse("The input ends inside a header.");
+            Problem = "The input ends inside a header.";
         }
 
         return null;

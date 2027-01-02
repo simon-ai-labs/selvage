@@ -837,9 +837,9 @@ public sealed class LspServerTests
             }
 
             await bench.PausedAsync();
-            var before = bench.Server.ProjectsRead;
+            var before = bench.Server.Finder.Reads;
             bench.Type(BuiltProject.Rule + "\n");
-            return bench.Server.ProjectsRead - before;
+            return bench.Server.Finder.Reads - before;
         }
     }
 

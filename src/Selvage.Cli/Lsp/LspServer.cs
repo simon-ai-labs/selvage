@@ -59,7 +59,9 @@ public sealed class LspServer(ILiveLink link, Action<JsonObject> send, Func<Time
 
     /// <summary>The open files whose text is not known, because a change could not be read. Nothing is asked for their projects until the editor opens or closes them.</summary>
     private readonly HashSet<string> _unread = new(LiveProject.Paths);
-    private ProjectFinder _finder = new([], false);
+
+    /// <summary>Which projects compile the files of the workspace.</summary>
+    public ProjectFinder Finder { get; private set; } = new([], false);
 
     /// <summary>What is known about the projects while one message is handled.</summary>
     private ProjectFinder.Look _projectsNow = new ProjectFinder([], false).Now();
@@ -80,9 +82,6 @@ public sealed class LspServer(ILiveLink link, Action<JsonObject> send, Func<Time
 
     private void Watch(Task work) => _ = work.ContinueWith(t => _fault.TrySetException(t.Exception!.InnerExceptions), CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
 
-    /// <summary>How many files of built projects were read so far.</summary>
-    public long ProjectsRead => _finder.Reads;
-
     /// <summary>The editor has asked for the shutdown, so the end that follows is a regular one.</summary>
     public bool Stopped { get; private set; }
 
@@ -92,7 +91,7 @@ public sealed class LspServer(ILiveLink link, Action<JsonObject> send, Func<Time
     {
         lock (_lock)
         {
-            _projectsNow = _finder.Now();
+            _projectsNow = Finder.Now();
             if (message["method"] is not JsonValue named || !named.TryGetValue(out string? method))
             {
                 // The answer to a question of this server.
@@ -159,8 +158,8 @@ public sealed class LspServer(ILiveLink link, Action<JsonObject> send, Func<Time
     {
         var folders = about.WorkspaceFolders?.Select(f => f.Uri) ?? [about.RootUri ?? ""];
         _trusted |= about.InitializationOptions?.Trusted is { ValueKind: JsonValueKind.True };
-        _finder = new ProjectFinder([.. folders.Select(LspText.PathOf).OfType<string>()], _trusted);
-        _projectsNow = _finder.Now();
+        Finder = new ProjectFinder([.. folders.Select(LspText.PathOf).OfType<string>()], _trusted);
+        _projectsNow = Finder.Now();
         _refreshes = about.Capabilities?.Workspace?.CodeLens?.RefreshSupport == true;
         _watches = about.Capabilities?.Workspace?.DidChangeWatchedFiles?.DynamicRegistration == true;
         return new JsonObject
@@ -273,8 +272,8 @@ public sealed class LspServer(ILiveLink link, Action<JsonObject> send, Func<Time
 
     private void AskAgain()
     {
-        _finder.Forget();
-        _projectsNow = _finder.Now();
+        Finder.Forget();
+        _projectsNow = Finder.Now();
         foreach (var path in _documents.Keys)
         {
             Changed(path);
@@ -356,7 +355,7 @@ public sealed class LspServer(ILiveLink link, Action<JsonObject> send, Func<Time
 
         lock (_lock)
         {
-            _projectsNow = _finder.Now();
+            _projectsNow = Finder.Now();
 
             // The next change can have come while this one waited for the lock.
             if (view.Waiting == waiting)
@@ -386,7 +385,7 @@ public sealed class LspServer(ILiveLink link, Action<JsonObject> send, Func<Time
         ArgumentNullException.ThrowIfNull(said);
         lock (_lock)
         {
-            _projectsNow = _finder.Now();
+            _projectsNow = Finder.Now();
             if (_projects.FirstOrDefault(p => p.Value.Request is { } newest && newest == said.Id) is not { Value: { } view, Key: var project })
             {
                 return;
@@ -435,7 +434,7 @@ public sealed class LspServer(ILiveLink link, Action<JsonObject> send, Func<Time
     {
         lock (_lock)
         {
-            _projectsNow = _finder.Now();
+            _projectsNow = Finder.Now();
             foreach (var (project, view) in _projects.Where(p => p.Value.Request is { } request && requests.Contains(request)).ToList())
             {
                 view.Request = null;
@@ -512,8 +511,8 @@ public sealed class LspServer(ILiveLink link, Action<JsonObject> send, Func<Time
         switch (command)
         {
             case Recheck:
-                _finder.Forget();
-                _projectsNow = _finder.Now();
+                Finder.Forget();
+                _projectsNow = Finder.Now();
                 foreach (var project in _documents.Keys.SelectMany(_projectsNow.Of).Distinct(LiveProject.Paths).ToList())
                 {
                     Touch(project, TimeSpan.Zero);
