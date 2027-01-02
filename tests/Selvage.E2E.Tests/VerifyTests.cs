@@ -602,7 +602,7 @@ public sealed class VerifyTests
         var subject = Compile("Impostor", Source("extern alias Other; " + framework, "", "Other::System.OverflowException"), MetadataReference.CreateFromImage(library).WithAliases(["Other"]));
 
         // The runtime takes the class from the library, so its own exception passes the catch. The search does not find this input.
-        var context = E2E.NewLoadContext("Impostor");
+        var context = TestImage.NewContext("Impostor");
         context.Resolving += (at, name) => name.Name == "mscorlib" ? at.LoadFromStream(new MemoryStream(library)) : null;
         var next = context.LoadFromStream(new MemoryStream(subject)).GetType("Impostor.P")!.GetMethod("Next")!;
         Assert.IsInstanceOfType<OverflowException>(Assert.ThrowsExactly<TargetInvocationException>(() => next.Invoke(null, [123456789])).InnerException);
@@ -665,7 +665,7 @@ public sealed class VerifyTests
         var today = Compile("Library", "[assembly: System.Runtime.CompilerServices.TypeForwardedTo(typeof(Moved.Limits))]", MetadataReference.CreateFromImage(subject));
 
         // The search does not find that, because it calls only Next.
-        var context = E2E.NewLoadContext("Moved");
+        var context = TestImage.NewContext("Moved");
         var moved = context.LoadFromStream(new MemoryStream(subject));
         context.Resolving += (at, name) => name.Name == "Library" ? at.LoadFromStream(new MemoryStream(today)) : name.Name == "Moved" ? moved : null;
         var limits = moved.GetType("Moved.Limits")!;
@@ -733,8 +733,7 @@ public sealed class VerifyTests
         }
 
         // The search does not find that, because it never calls Set.
-        var context = E2E.NewLoadContext("Shared");
-        var boxes = context.LoadFromStream(new MemoryStream(image)).GetType("Shared.Boxes")!;
+        var boxes = TestImage.Load(image).GetType("Shared.Boxes")!;
         boxes.GetMethod("Set")!.Invoke(null, [5]);
         Assert.AreEqual(5, boxes.GetMethod("Fresh")!.Invoke(null, [0]));
         Assert.AreEqual(5, boxes.GetMethod("Next")!.Invoke(null, [0]));
@@ -819,8 +818,7 @@ public sealed class VerifyTests
                 }
             }
 
-            var context = E2E.NewLoadContext("Marked");
-            var assembly = context.LoadFromStream(new MemoryStream(changed));
+            var assembly = TestImage.Load(changed);
             // Where only the box is changed, the runtime comes to it for one number, which the search does not find.
             object? Run() => assembly.GetType("Marked.Boxes", throwOnError: true)!.GetMethod("Fresh")!.CreateDelegate<Func<int, int>>()(123456789);
             if (loads)
@@ -890,17 +888,16 @@ public sealed class VerifyTests
         using (var pe = new System.Reflection.PortableExecutable.PEReader(new MemoryStream(changed.ToArray(), writable: false)))
         {
             var md = pe.GetMetadataReader();
-            foreach (var (name, flags) in new[] { ("Spare", 0x1), ("Shared", 0x100) })
+            foreach (var (type, name, flags) in new[] { ("Box", "Spare", 0x1), ("Other", "Shared", 0x100) })
             {
                 // The flags are the first two bytes of the row (ECMA-335 II.22.15).
-                var field = md.FieldDefinitions.Single(f => md.GetString(md.GetFieldDefinition(f).Name) == name);
+                var field = MetadataTokens.FieldDefinitionHandle(TestImage.Field(changed, name, type) & 0xFFFFFF);
                 var row = pe.PEHeaders.MetadataStartOffset + md.GetTableMetadataOffset(TableIndex.Field) + (MetadataTokens.GetRowNumber(field) - 1) * md.GetTableRowSize(TableIndex.Field);
                 BitConverter.GetBytes((ushort)((int)md.GetFieldDefinition(field).Attributes | flags)).CopyTo(changed, row);
             }
         }
 
-        var context = E2E.NewLoadContext("Unused");
-        var boxes = context.LoadFromStream(new MemoryStream(changed)).GetType("Unused.Boxes", throwOnError: true)!;
+        var boxes = TestImage.Load(changed).GetType("Unused.Boxes", throwOnError: true)!;
         int Run(string method, int a) => boxes.GetMethod(method)!.CreateDelegate<Func<int, int>>()(a);
         Assert.ThrowsExactly<TypeLoadException>(() => Run("Fresh", 123456789));
         // What the runtime throws here says that it did not find the row.
@@ -954,7 +951,7 @@ public sealed class VerifyTests
         {
             var md = pe.GetMetadataReader();
             TypeDefinition Type(string name) => md.TypeDefinitions.Select(md.GetTypeDefinition).Single(t => md.GetString(t.Name) == name);
-            MethodDefinitionHandle Method(string type, string name) => Type(type).GetMethods().Single(m => md.GetString(md.GetMethodDefinition(m).Name) == name);
+            MethodDefinitionHandle Method(string type, string name) => MetadataTokens.MethodDefinitionHandle(TestImage.Method(image, name, type) & 0xFFFFFF);
             foreach (var (type, body, of, replaced) in new[] { ("G`1", "K", "Z", "L"), ("A", "X", "Z", "K"), ("B", "L", "A", "M") })
             {
                 // A row has the class, the method that takes the place and the one that had it, each in two bytes.
@@ -966,8 +963,7 @@ public sealed class VerifyTests
         }
 
         // The search does not find the number.
-        var context = E2E.NewLoadContext("Tied");
-        var tied = context.LoadFromStream(new MemoryStream(image));
+        var tied = TestImage.Load(image);
         Assert.AreEqual(2, tied.GetType("Tied.Calls")!.GetMethod("Above")!.Invoke(null, [Activator.CreateInstance(tied.GetType("Tied.B")!), 123456789]));
 
         var dll = fixture.WithImage(image);

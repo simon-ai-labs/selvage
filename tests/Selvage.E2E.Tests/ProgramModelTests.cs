@@ -850,17 +850,16 @@ public sealed class ProgramModelTests
 
     private static string EndAfterPoke(IlPrograms.IlProgram program, int a, int b)
     {
-        var type = E2E.NewLoadContext("Generated IL").LoadFromStream(new MemoryStream(program.Image)).GetType("T")!;
+        var type = TestImage.Load(program.Image).GetType("T")!;
         type.GetMethod("Poke")!.Invoke(null, null);
         return Run(type.GetMethod("M")!, [a, b]);
     }
 
     private static string EndOnTheRuntime(IlCase subject)
     {
-        var context = E2E.NewLoadContext("IL tests");
         try
         {
-            var method = context.LoadFromStream(new MemoryStream(subject.Assembly)).ManifestModule.ResolveMethod(subject.Token)!;
+            var method = TestImage.Load(subject.Assembly).ManifestModule.ResolveMethod(subject.Token)!;
             var self = method.IsStatic ? null : RuntimeHelpers.GetUninitializedObject(method.DeclaringType!);
             return method.Invoke(self, method.GetParameters().Select(p => p.ParameterType.IsValueType ? Activator.CreateInstance(p.ParameterType) : null).ToArray()) switch
             {

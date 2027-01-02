@@ -23,17 +23,7 @@ public sealed partial class CilExtractorTests
 
     private static readonly byte[] Image = TestAssemblies.Compile("Extract", Source);
 
-    private static int Token(string type, string method) => Token(Image, type, method);
-
-    private static int Token(byte[] image, string type, string method)
-    {
-        using var pe = new PEReader(new MemoryStream(image, writable: false));
-        var md = pe.GetMetadataReader();
-        var handle = md.TypeDefinitions.Select(md.GetTypeDefinition)
-            .Single(t => md.GetString(t.Name) == type)
-            .GetMethods().Single(m => md.GetString(md.GetMethodDefinition(m).Name) == method);
-        return MetadataTokens.GetToken(handle);
-    }
+    private static int Token(string type, string method) => TestImage.Method(Image, method, type);
 
     [TestMethod]
     public void ExtractsTheRawBodyAndDecodesIt()
@@ -61,7 +51,7 @@ public sealed partial class CilExtractorTests
     {
         var image = TestAssemblies.Compile("Before", $"public static class T {{ {member} public static int Id(int a) => a; }} {type}");
 
-        var (extraction, unreadable) = CilExtractor.Extract(image, Token(image, "T", "Id"));
+        var (extraction, unreadable) = CilExtractor.Extract(image, TestImage.Method(image, "Id"));
 
         Assert.IsNull(unreadable);
         Assert.AreEqual(reason, extraction!.Decoding.Reason);
@@ -349,9 +339,7 @@ public sealed partial class CilExtractorTests
     public void MethodForCallersFromNativeCodeIsRefused(string space, bool inside)
     {
         var image = TestAssemblies.Compile("Native", $"namespace {space} {{ class UnmanagedCallersOnlyAttribute(string s) : System.Attribute {{ public string S => s; }} }} public static class T {{ [{space}.UnmanagedCallersOnly(\"x\")] public static int M(int a) => a; }}");
-        using var pe = new PEReader(new MemoryStream(image));
-        var md = pe.GetMetadataReader();
-        var token = MetadataTokens.GetToken(md.MethodDefinitions.Single(m => md.StringComparer.Equals(md.GetMethodDefinition(m).Name, "M")));
+        var token = TestImage.Method(image);
         Assert.AreEqual(inside ? null : "The method is synchronized or has another special form; the runtime does more than its IL says.", CilExtractor.Extract(image, token).Extraction!.Decoding.Reason);
     }
 
@@ -362,7 +350,7 @@ public sealed partial class CilExtractorTests
     public void MethodInATypeThatMayNotLoadIsRefused(string field, string? reason)
     {
         var image = TestAssemblies.Compile("Held", $"using System.Runtime.InteropServices; [StructLayout(LayoutKind.Explicit)] public struct Mixed {{ [FieldOffset(0)] public object O; [FieldOffset(0)] public int I; }} public struct Plain {{ public object O; public int I; }} public static class T {{ {field} public static int Id(int a) => a; }}");
-        Assert.AreEqual(reason, CilExtractor.Extract(image, Token(image, "T", "Id")).Extraction!.Decoding.Reason);
+        Assert.AreEqual(reason, CilExtractor.Extract(image, TestImage.Method(image, "Id")).Extraction!.Decoding.Reason);
     }
 
     /// <summary>What a type derived from another <c>System.ValueType</c> is, nobody knows here (A13).</summary>
@@ -370,10 +358,10 @@ public sealed partial class CilExtractorTests
     public void MethodInATypeWithAStructOfAnotherCoreLibraryIsRefused()
     {
         var image = TestAssemblies.Compile("Held", "public struct Plain { public int I; } public static class T { static Plain Held; public static int Id(int a) => a; }");
-        Expect.Accepted(CilExtractor.Extract(image, Token(image, "T", "Id")).Extraction!.Decoding.Reason);
+        Expect.Accepted(CilExtractor.Extract(image, TestImage.Method(image, "Id")).Extraction!.Decoding.Reason);
         Assert.AreEqual("Plain derives from System.ValueType, which is not that of the core library; that is outside the profile.",
-            CilExtractor.Extract(TestAssemblies.WithReference(image, "System.Private.CoreLib", version: "9.0.0.0"), Token(image, "T", "Id")).Extraction!.Decoding.Reason);
+            CilExtractor.Extract(TestAssemblies.WithReference(image, "System.Private.CoreLib", version: "9.0.0.0"), TestImage.Method(image, "Id")).Extraction!.Decoding.Reason);
         Assert.AreEqual("The type of the method needs System.Object, but System.Private.CoreLib has the version 11.0.0.0 in .NET and not 99.0.0.0.",
-            CilExtractor.Extract(TestAssemblies.WithReference(image, "System.Private.CoreLib", version: "99.0.0.0"), Token(image, "T", "Id")).Extraction!.Decoding.Reason);
+            CilExtractor.Extract(TestAssemblies.WithReference(image, "System.Private.CoreLib", version: "99.0.0.0"), TestImage.Method(image, "Id")).Extraction!.Decoding.Reason);
     }
 }
