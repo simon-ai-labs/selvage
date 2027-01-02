@@ -409,10 +409,10 @@ public static partial class VerifyPipeline
 
         // What was compared, compiled and named in the evidence is one library only if nothing changed in between.
         using var policy = times.Phase(PhaseName.Policy);
-        var ((proofTree, sources), unreadable) = ProofDirectory.AskProofs(o.ProofRoot, root => (ProofDirectory.ProofTreeDigest(root), ProofDirectory.LibrarySources(root)));
-        if (tool is not null && sources != before)
+        var (proofTree, changed) = LookAgain(o, before);
+        if (tool is not null && changed is not null)
         {
-            version = new ToolCall<string>(ToolOutcome.Failed, null, unreadable ?? ChangedMeanwhile(o), null);
+            version = new ToolCall<string>(ToolOutcome.Failed, null, changed, null);
             tool = null;
         }
 
@@ -420,8 +420,15 @@ public static partial class VerifyPipeline
         return [];
     }
 
-    /// <summary>What was compared is not what Lean loads.</summary>
-    private static string ChangedMeanwhile(VerifyOptions o) => $"The proof directory '{o.ProofRoot}' changed while the library was compiled. Verify again.";
+    /// <summary>Looks at the proof directory once more after the library was compiled. What was compared before is not what Lean loads if a source is another one now.</summary>
+    /// <param name="o">Names the directory.</param>
+    /// <param name="before">The sources that were compared.</param>
+    /// <returns>The digest of the directory, and null or what is wrong.</returns>
+    private static (string? Tree, string? Problem) LookAgain(VerifyOptions o, string? before)
+    {
+        var ((tree, sources), unreadable) = ProofDirectory.AskProofs(o.ProofRoot, root => (ProofDirectory.ProofTreeDigest(root), ProofDirectory.LibrarySources(root)));
+        return (tree, sources == before ? null : unreadable ?? $"The proof directory '{o.ProofRoot}' changed while the library was compiled. Verify again.");
+    }
 
     /// <summary>Lean loads from the compared library and from nowhere else, or what was compared says nothing.</summary>
     /// <returns>Null, or where it loads from.</returns>

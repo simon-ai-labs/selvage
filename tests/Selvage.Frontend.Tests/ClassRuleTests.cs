@@ -158,6 +158,28 @@ public class ClassRuleTests // issue 354
         Assert.AreEqual("SEL1011", Bind(Class("private dynamic _x = 1; private void Holds() { Spec.Always(_x); }")).Diagnostics.Single().Id);
     }
 
+    /// <summary>The attribute at a primary constructor took the check of the class away.</summary>
+    [TestMethod]
+    [DataRow("")]
+    [DataRow("[method: Verify] ")]
+    public void APrimaryConstructorKeepsItWithAndWithoutVerify(string attribute) // issue 470
+    {
+        var result = Bind("using Selvage; " + attribute + "public sealed class T(int a) { private int _a = a > 0 ? a : 0; public int A => _a; private void Holds() { Spec.Always(_a >= 0); } }");
+        Assert.IsEmpty(result.Diagnostics, TestSources.Show(result.Diagnostics));
+        Assert.AreEqual("T (constructor)", result.Declared.Single().Title);
+        Assert.AreEqual("System.Void T::.ctor(System.Int32)", result.Rules.Single().Rule.Target.Signature);
+        TestSources.AssertAt(result.Rules.Single().Location, "T");
+    }
+
+    /// <summary>A partial method is one method, whichever of its two parts has the attribute.</summary>
+    [TestMethod]
+    public void AWriterInTwoPartsIsReadOnce() // issue 470
+    {
+        var result = Bind(Class(Holds + " [Verify] public partial void Set(); public partial void Set() { Spec.Ensures(() => _a == 1); _a = 1; }", "public sealed partial class T"));
+        Assert.IsNotEmpty(result.Diagnostics);
+        Assert.DoesNotContain(d => d.Id == "SEL1008", result.Diagnostics, TestSources.Show(result.Diagnostics));
+    }
+
     [TestMethod]
     public void AConstructorCanCarryARuleOfItsOwn()
     {

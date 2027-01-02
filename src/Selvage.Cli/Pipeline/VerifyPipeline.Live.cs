@@ -134,10 +134,10 @@ public static partial class VerifyPipeline
         }
 
         // As in a build: what was compared and compiled is one library only if nothing changed in between.
-        var ((tree, sources), unreadable) = ProofDirectory.AskProofs(o.ProofRoot, root => (ProofDirectory.ProofTreeDigest(root), ProofDirectory.LibrarySources(root)));
-        if (sources != before)
+        var (tree, changed) = LookAgain(o, before);
+        if (changed is not null)
         {
-            return (null, $"{Codes.ToolFailure}: {unreadable ?? ChangedMeanwhile(o)}");
+            return (null, $"{Codes.ToolFailure}: {changed}");
         }
 
         var (context, unknown) = ProofContext.Of(o, toolLock, read.Digest);
