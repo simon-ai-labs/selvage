@@ -204,6 +204,9 @@ stack trace, a wrong line or silence came before, a diagnostic says what is wron
 \change{517}{The decision about one rule stands in short steps}
 {The method that decides whether a rule counts as proven had 390 lines and derived in nine places where a proof comes from. It now names that origin once, and every group of checks is a step of its own, in the same order and with the same codes and messages. A test lists for each origin which fields the evidence must have and which it must not.}
 
+\change{526}{A test about a refused method names the reason}
+{About a hundred cases only asked whether Selvage refuses a method. If a check disappeared and another one refused the same method, nobody learned of it; three cases already tested something else than their name says. Every case now names its reason, and a test that expects a method to be accepted shows why it is not.}
+
 % =============================================================================
 \section{Version 1.5.0 (1 January 2027)}
 
