@@ -125,7 +125,6 @@ public sealed class SelfVerificationTests
         ["Structs.Holds/1"] = TakesAListOfStructs, // issue 571
         ["ProgramKinds.IsString/1"] = "a rule would repeat the body", // issue 571
         ["ObjectTranslator.Is/2"] = "a rule would repeat the body", // issue 571
-        ["ProgramTables.get_Spelled/0"] = "a rule would repeat the body",
         ["IrSlot.Immutable/1"] = "a rule would repeat the body", // issue 571
         ["ProgramKinds.get_OpenImmutable/0"] = "returns a constant and has no parameter", // issue 571
         ["ProgramImmutable.Load/1"] = "a table from one kind to a number, so a rule would repeat the body", // issue 571
