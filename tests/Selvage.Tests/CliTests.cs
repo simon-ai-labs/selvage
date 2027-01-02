@@ -1206,16 +1206,16 @@ public sealed class CommandLineTests
         using var state = new ProcessState();
         foreach (var mistake in new Exception[] { new ArgumentException("An item with the same key has already been added."), new ArgumentNullException("key"), new ArgumentOutOfRangeException("index"), new InvalidOperationException("no") })
         {
-            Assert.AreSame(mistake, await Assert.ThrowsAsync<Exception>(() => CommandLine.RunAsync(["verify"], (_, _) => Task.FromException<int>(mistake))));
+            Assert.AreSame(mistake, await Assert.ThrowsAsync<Exception>(() => CommandLine.RunAsync(["verify"], (_, _, _) => Task.FromException<int>(mistake), CancellationToken.None)));
         }
 
         Assert.AreEqual("", state.Error);
         string[]? given = null;
-        Assert.AreEqual(ExitCodes.TechnicalError, await CommandLine.RunAsync(["verify", "--reuse"], (command, rest) =>
+        Assert.AreEqual(ExitCodes.TechnicalError, await CommandLine.RunAsync(["verify", "--reuse"], (command, rest, _) =>
         {
             given = [command, .. rest];
             return Task.FromException<int>(new UsageException("The option --out is missing."));
-        }));
+        }, CancellationToken.None));
         CollectionAssert.AreEqual(new[] { "verify", "--reuse" }, given);
         Assert.AreEqual($"Error: {Codes.InvalidArguments}: The option --out is missing.\n", state.Error);
     }

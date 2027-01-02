@@ -235,7 +235,7 @@ public static partial class ProofWorkspace
     /// <param name="name">The name of the assembly, whatever characters it has, or empty. No proof depends on it.</param>
     /// <param name="home">Where the compiled library is kept for every project of this machine.</param>
     /// <param name="lake">The Lake executable that compiles the library. Its Lean must be the pinned one.</param>
-    public static async Task<int> InitAsync(string proofs, string name, ToolchainLock toolLock, string library, TextWriter output, string home, string lake)
+    public static async Task<int> InitAsync(string proofs, string name, ToolchainLock toolLock, string library, TextWriter output, string home, string lake, CancellationToken ct)
     {
         if (!Brings(library))
         {
@@ -249,7 +249,7 @@ public static partial class ProofWorkspace
         {
             var path = Path.Combine(proofs, relative);
             // nosemgrep: csharp.lang.security.filesystem.unsafe-path-combine.unsafe-path-combine - fixed names and names from the library
-            if (File.Exists(path) && (!replace || (await File.ReadAllBytesAsync(path).ConfigureAwait(false)).AsSpan().SequenceEqual(Encoded(content))))
+            if (File.Exists(path) && (!replace || (await File.ReadAllBytesAsync(path, ct).ConfigureAwait(false)).AsSpan().SequenceEqual(Encoded(content))))
             {
                 return;
             }
@@ -260,7 +260,7 @@ public static partial class ProofWorkspace
 
         var lakefile = Path.Combine(proofs, "lakefile.toml");
         // nosemgrep: csharp.lang.security.filesystem.unsafe-path-combine.unsafe-path-combine - fixed name in the proof directory
-        var before = File.Exists(lakefile) ? await File.ReadAllTextAsync(lakefile).ConfigureAwait(false) : "";
+        var before = File.Exists(lakefile) ? await File.ReadAllTextAsync(lakefile, ct).ConfigureAwait(false) : "";
         var outdated = before.Contains("name = \"leancil\"", StringComparison.Ordinal) || CannotBuild(before);
         await Write("lakefile.toml", Lakefile(name), replace: outdated).ConfigureAwait(false);
         if (outdated)
@@ -274,7 +274,7 @@ public static partial class ProofWorkspace
         foreach (var file in LibraryFiles(library))
         {
             // nosemgrep: csharp.lang.security.filesystem.unsafe-path-combine.unsafe-path-combine - file enumerated in the library
-            await Write(Path.GetRelativePath(library, file), await File.ReadAllTextAsync(file).ConfigureAwait(false), replace: true).ConfigureAwait(false);
+            await Write(Path.GetRelativePath(library, file), await File.ReadAllTextAsync(file, ct).ConfigureAwait(false), replace: true).ConfigureAwait(false);
         }
 
         output.WriteLine(created.Count == 0
@@ -287,25 +287,25 @@ public static partial class ProofWorkspace
             return ExitCodes.TechnicalError;
         }
 
-        if (await WrongLeanAsync(proofs, toolLock, lake).ConfigureAwait(false) is { } wrong)
+        if (await WrongLeanAsync(proofs, toolLock, lake, ct).ConfigureAwait(false) is { } wrong)
         {
             Console.Error.WriteLine("Error: " + wrong);
             return ExitCodes.TechnicalError;
         }
 
         // nosemgrep: csharp.lang.security.filesystem.unsafe-path-combine.unsafe-path-combine - fixed name in the proof directory
-        if ((await File.ReadAllTextAsync(lakefile).ConfigureAwait(false)).Contains($"name = \"{SharedLibrary.PackageName}\"", StringComparison.Ordinal))
+        if ((await File.ReadAllTextAsync(lakefile, ct).ConfigureAwait(false)).Contains($"name = \"{SharedLibrary.PackageName}\"", StringComparison.Ordinal))
         {
             var shared = SharedLibrary.Place(home, null, library, toolLock.LeanToolchain);
             try
             {
-                if (await ProvideAsync(shared, library, toolLock, output, lake).ConfigureAwait(false) is { } unusable)
+                if (await ProvideAsync(shared, library, toolLock, output, lake, ct).ConfigureAwait(false) is { } unusable)
                 {
                     Console.Error.WriteLine("Error: " + unusable);
                     return ExitCodes.TechnicalError;
                 }
 
-                await SharedLibrary.CopyAsync(shared, proofs).ConfigureAwait(false);
+                await SharedLibrary.CopyAsync(shared, proofs, ct).ConfigureAwait(false);
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
@@ -315,7 +315,7 @@ public static partial class ProofWorkspace
 
         // Lake compares the sources with what was compiled, and compiles what does not fit.
         output.WriteLine("Building the Lean library ...");
-        var build = await ProcessRunner.RunAsync(lake, ["build", "Selvage"], proofs, BuildLimit).ConfigureAwait(false);
+        var build = await ProcessRunner.RunAsync(lake, ["build", "Selvage"], proofs, BuildLimit, null, ct).ConfigureAwait(false);
         if (build.ExitCode != 0)
         {
             output.WriteLine(build.StandardOutput);
@@ -330,13 +330,13 @@ public static partial class ProofWorkspace
 
     /// <summary>Compares the library of this machine with the one of this version, and compiles it first if it is missing or another one (<see cref="SharedLibrary"/>).</summary>
     /// <returns>Null, or why no proof can be checked against it, with the code.</returns>
-    public static async Task<string?> ProvideAsync(string directory, string library, ToolchainLock toolLock, TextWriter output, string lake, CancellationToken ct = default)
+    public static async Task<string?> ProvideAsync(string directory, string library, ToolchainLock toolLock, TextWriter output, string lake, CancellationToken ct)
     {
         string? wrong = null;
-        async Task<ProcessResult> Build(string work)
+        async Task<ProcessResult> Build(string work, CancellationToken stop)
         {
-            wrong = await WrongLeanAsync(work, toolLock, lake).ConfigureAwait(false);
-            return wrong is null ? await ProcessRunner.RunAsync(lake, ["build", "Selvage"], work, BuildLimit, null, ct).ConfigureAwait(false) : new ProcessResult(-1, "", wrong, false, TimeSpan.Zero, "lake");
+            wrong = await WrongLeanAsync(work, toolLock, lake, stop).ConfigureAwait(false);
+            return wrong is null ? await ProcessRunner.RunAsync(lake, ["build", "Selvage"], work, BuildLimit, null, stop).ConfigureAwait(false) : new ProcessResult(-1, "", wrong, false, TimeSpan.Zero, "lake");
         }
 
         var problem = await new SharedLibrary(toolLock.LeanToolchain, Build, output).ProvideAsync(directory, library, ct).ConfigureAwait(false);
@@ -344,9 +344,9 @@ public static partial class ProofWorkspace
     }
 
     /// <summary>The compiled library is shared under the version in the lock, so no other Lean may fill it. Elan may have to fetch the pinned one first.</summary>
-    private static async Task<string?> WrongLeanAsync(string directory, ToolchainLock toolLock, string lake)
+    private static async Task<string?> WrongLeanAsync(string directory, ToolchainLock toolLock, string lake, CancellationToken ct)
     {
-        var version = await new LeanRunner(lake, BuildLimit).ToolchainAsync(directory, limit: BuildLimit).ConfigureAwait(false);
+        var version = await new LeanRunner(lake, BuildLimit).ToolchainAsync(directory, ct, BuildLimit).ConfigureAwait(false);
         return version.Value == toolLock.LeanToolchain ? null
             : version.Value is { } other
                 ? $"{Codes.ToolchainMismatch}: '{lake}' runs {other} in '{directory}'; the toolchain lock pins {toolLock.LeanToolchain}. Let {EnvironmentVariables.SelvageLake} name the Lake of the pinned version, or unset it and run 'selvage setup'."

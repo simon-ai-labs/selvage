@@ -4,7 +4,7 @@ namespace Selvage.Cli.Pipeline;
 public sealed record ProjectPlaces(string Lock, string Proofs, string Output)
 {
     /// <summary>Asks MSBuild. The project is restored for it, because a package can set the places, but not built.</summary>
-    public static async Task<(ProjectPlaces? Places, string? Problem)> AskAsync(string projectPath, CancellationToken ct = default)
+    public static async Task<(ProjectPlaces? Places, string? Problem)> AskAsync(string projectPath, CancellationToken ct)
     {
         var run = await ProcessRunner.RunAsync(Tools.Dotnet,
             [
