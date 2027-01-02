@@ -95,17 +95,6 @@ public sealed record CatalogLoadResult(Catalog? Catalog, IReadOnlyList<string> E
 /// </summary>
 public static partial class CatalogLoader
 {
-    public static readonly JsonSerializerOptions Strict = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
-        AllowDuplicateProperties = false,
-        ReadCommentHandling = JsonCommentHandling.Disallow,
-        AllowTrailingCommas = false,
-        RespectNullableAnnotations = true,
-        RespectRequiredConstructorParameters = true,
-    };
-
     [GeneratedRegex("^[A-Z][A-Z0-9]{0,15}\\z")]
     private static partial Regex RuleIdPattern();
 
@@ -123,7 +112,7 @@ public static partial class CatalogLoader
         Catalog? catalog;
         try
         {
-            catalog = JsonSerializer.Deserialize<Catalog>(json, Strict);
+            catalog = JsonSerializer.Deserialize<Catalog>(json, EvidenceJson.Options);
         }
         catch (JsonException e)
         {
@@ -133,13 +122,6 @@ public static partial class CatalogLoader
         if (catalog is null)
         {
             return new CatalogLoadResult(null, ["The catalog is empty."]);
-        }
-
-        // The reader refuses a null in place of a property, but not as an entry.
-        if (catalog.Profiles.ContainsValue(null!) || catalog.Rules.Contains(null!)
-            || catalog.Rules.Any(r => r.Profiles.Contains(null!) || r.Examples.Contains(null!) || r.Examples.Any(e => e.Args.Contains(null!))))
-        {
-            return new CatalogLoadResult(null, ["The catalog is not a valid document: a list or the profiles have null as an entry."]);
         }
 
         var errors = new List<string>();

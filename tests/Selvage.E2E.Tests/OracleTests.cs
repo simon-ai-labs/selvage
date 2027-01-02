@@ -39,25 +39,33 @@ public sealed class OracleTests
     {
         var directory = E2E.NewDirectory("crash");
         File.WriteAllText(Path.Combine(directory, "says.txt"), says);
-        if (OperatingSystem.IsWindows())
-        {
-            var command = Path.Combine(directory, "crash.cmd");
-            var crashing = Path.Combine(directory, "lean.cmd");
-            File.WriteAllText(command, "@echo off\r\nif not \"%*\"==\"env\" goto lake\r\nlake env | findstr /v /b LEAN=\r\necho LEAN=" + crashing + "\r\nexit 0\r\n:lake\r\nlake %*\r\n");
-            File.WriteAllText(crashing, "@echo off\r\necho %*| findstr /e hull.lean >nul || goto lean\r\ntype \"%~dp0says.txt\" 1>&2\r\nexit 134\r\n:lean\r\n\"%LEAN_SYSROOT%\\bin\\lean\" %*\r\n");
-            return command;
-        }
+        var lean = StandIn.Write(directory, "lean", """
+            case "$*" in
+            *hull.lean) cat "$(dirname "$0")/says.txt" >&2; exit 134 ;;
+            esac
+            exec "$LEAN_SYSROOT/bin/lean" "$@"
 
-        var script = Path.Combine(directory, "crash");
-        var lean = Path.Combine(directory, "lean");
-        File.WriteAllText(script, $"#!/bin/sh\n[ \"$*\" = env ] || exec lake \"$@\"\nlake env | sed 's|^LEAN=.*|LEAN={lean}|'\n");
-        File.WriteAllText(lean, "#!/bin/sh\ncase \"$*\" in\n*hull.lean) cat \"$(dirname \"$0\")/says.txt\" >&2; exit 134 ;;\nesac\nexec \"$LEAN_SYSROOT/bin/lean\" \"$@\"\n");
-        foreach (var file in new[] { script, lean })
-        {
-            File.SetUnixFileMode(file, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-        }
+            """, """
+            echo %*| findstr /e hull.lean >nul || goto lean
+            type "%~dp0says.txt" 1>&2
+            exit 134
+            :lean
+            "%LEAN_SYSROOT%\bin\lean" %*
 
-        return script;
+            """);
+        return StandIn.Write(directory, "crash", $"""
+            [ "$*" = env ] || exec lake "$@"
+            lake env | sed 's|^LEAN=.*|LEAN={lean}|'
+
+            """, $"""
+            if not "%*"=="env" goto lake
+            lake env | findstr /v /b LEAN=
+            echo LEAN={lean}
+            exit 0
+            :lake
+            lake %*
+
+            """);
     }
 
     /// <summary>The proof passed the memory that Lean may use, and Lean could not say so in its output. That is about the rule and no failure of the tool.</summary>

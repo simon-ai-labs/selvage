@@ -44,7 +44,7 @@ public sealed class AnalyzerTests
         var fromBinder = Selvage.Frontend.Binding.ContractBinder.Bind(TestCompilation.Create(TestCompilation.Wrap(rule))).Diagnostics
             .Select(d => (d.Id, d.Location.GetLineSpan().StartLinePosition)).OrderBy(x => x).ToArray();
         CollectionAssert.AreEqual(fromBinder, fromAnalyzer);
-        Assert.AreNotEqual(0, fromBinder.Length);
+        Assert.IsNotEmpty(fromBinder);
     }
 
     // issue 471

@@ -129,7 +129,7 @@ public sealed class DerivationTests
         StringAssert.Contains(unbound.Error, "SEL1005");
         Assert.IsFalse(File.Exists(Path.Combine(directory, "never.json")));
         StringAssert.Contains(notBuilt.Error, "CS0103");
-        Assert.IsTrue(notRestored.Error.Trim().Length > 0);
+        Assert.IsGreaterThan(0, notRestored.Error.Trim().Length);
         StringAssert.Contains(noOption.Error, "--contracts");
     }
 

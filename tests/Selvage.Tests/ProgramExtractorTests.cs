@@ -119,7 +119,7 @@ public sealed class ProgramExtractorTests
         var program = Program(members);
         var cache = program.Statics.Single(s => s.Method != 0);
         Assert.AreEqual(bound, cache.Bound);
-        Assert.IsTrue(program.Methods.Any(m => m.Token == cache.Method), "The method of the delegate belongs to the program.");
+        Assert.Contains(m => m.Token == cache.Method, program.Methods, "The method of the delegate belongs to the program.");
         Assert.AreEqual(bound ? 1 : 0, program.Statics.Count(s => s.Class != 0));
         CollectionAssert.IsSubsetOf(new[] { ExternalKind.DelegateNew, ExternalKind.DelegateInvoke }, program.Externals.Select(e => e.Kind).ToArray());
     }
@@ -178,7 +178,7 @@ public sealed class ProgramExtractorTests
         Assert.HasCount(3, last.Bases, "Last, Sub and Cell.");
         Assert.AreEqual((last.Token, program.Classes.Single(c => c.Name == "Cell").Token), (last.Bases[0], last.Bases[2]));
         Assert.AreEqual(last.Token, (int)program.Methods.Single().Code.Instructions.Single(i => i.Op == ProgramOp.Isinst).Operand);
-        Assert.IsFalse(Program("public static bool M(Cell c) => c == null;").Classes.Any(c => c.Name == "Last"), "Neighbouring case: nobody asks for it.");
+        Assert.DoesNotContain(c => c.Name == "Last", Program("public static bool M(Cell c) => c == null;").Classes, "Neighbouring case: nobody asks for it.");
     }
 
     [TestMethod]
@@ -510,12 +510,12 @@ public sealed class ProgramExtractorTests
         // Another method in the place of First::K changes First::K alone.
         var changed = TestAssemblies.WithOverride(image, "Third", MetadataTokens.EntityHandle(Token(image, "First", "K")));
         Assert.AreEqual("First::K is overridden explicitly in Third; that is outside the profile.", ProgramExtractor.Extract(changed, Token(changed, "T", "M"), []).Unsupported);
-        Assert.AreEqual(false, RunMethod(changed, "M"));
+        Assert.IsFalse((bool?)RunMethod(changed, "M"));
 
         // Third::K stands in the place of Second::K as well. What Fifth puts there, the runtime also runs for Third::K, although no row names it.
         changed = TestAssemblies.WithOverride(image, "Fifth", MetadataTokens.EntityHandle(Token(image, "Second", "K")));
         Assert.AreEqual("Third::K is overridden explicitly in Fifth; that is outside the profile.", ProgramExtractor.Extract(changed, Token(changed, "T", "O"), []).Unsupported);
-        Assert.AreEqual(true, RunMethod(changed, "O"));
+        Assert.IsTrue((bool?)RunMethod(changed, "O"));
     }
 
     [TestMethod]
@@ -639,7 +639,7 @@ public sealed class ProgramExtractorTests
         // The class with the row overrides X itself.
         var own = WithRow(before, "Own");
         Assert.IsNull(Unsupported(own, "Taken", library), Unsupported(own, "Taken", library));
-        Assert.AreEqual(true, RunMethod(own, "Taken", WithTie(library)));
+        Assert.IsTrue((bool?)RunMethod(own, "Taken", WithTie(library)));
     }
 
     [TestMethod]
@@ -785,9 +785,9 @@ public sealed class ProgramExtractorTests
         var changed = TestAssemblies.WithOverride(image, "Text", Reference(image, "ToString"));
 
         Assert.IsNull(ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported);
-        Assert.AreEqual(true, RunMethod(image, "M"));
+        Assert.IsTrue((bool?)RunMethod(image, "M"));
         Assert.AreEqual("Text::ToString is overridden explicitly in Text; that is outside the profile.", ProgramExtractor.Extract(changed, Token(changed, "T", "M"), []).Unsupported);
-        Assert.AreEqual(false, RunMethod(changed, "M"));
+        Assert.IsFalse((bool?)RunMethod(changed, "M"));
         // New::ToString goes into the place of Object::ToString, which a class above has given to another method. The reference does not say that it is not New::ToString itself.
         changed = TestAssemblies.WithOverride(changed, "New", Reference(image, "ToString"), MetadataTokens.EntityHandle(Token(image, "New", "ToString")));
         Assert.IsNull(ProgramExtractor.Extract(image, Token(image, "T", "H"), []).Unsupported);
@@ -881,7 +881,7 @@ public sealed class ProgramExtractorTests
             Assert.AreEqual(expected, operand, name);
         }
 
-        Assert.IsFalse(ProgramDecoder.Opcodes.Select(o => o.Code).Intersect(CilDecoder.Opcodes.Select(o => o.Code)).Any(), "An opcode is decoded by one of the two tables.");
+        Assert.IsEmpty(ProgramDecoder.Opcodes.Select(o => o.Code).Intersect(CilDecoder.Opcodes.Select(o => o.Code)), "An opcode is decoded by one of the two tables.");
     }
 
     [TestMethod]
@@ -1139,7 +1139,7 @@ public sealed class ProgramExtractorTests
         var extraction = ProgramExtractor.Extract(image, Token(image, "T", "M"), []);
         Assert.IsNotNull(extraction.Image, extraction.Unsupported);
         Assert.AreEqual(types, extraction.Image.Externals.Count(e => e.Kind == ExternalKind.SequenceEqual));
-        Assert.IsTrue(extraction.Image.Methods.Any(m => m.Name.StartsWith("System.Linq.Enumerable::A", StringComparison.Ordinal)));
+        Assert.Contains(m => m.Name.StartsWith("System.Linq.Enumerable::A", StringComparison.Ordinal), extraction.Image.Methods);
         CollectionAssert.AllItemsAreUnique(extraction.Image.Methods.Select(m => m.Token).Concat(extraction.Image.Externals.Select(e => e.Token)).ToList());
     }
 
@@ -1186,7 +1186,7 @@ public sealed class ProgramExtractorTests
         Assert.AreEqual(names, string.Join(",", extraction.Image!.Texts.Values.Order(StringComparer.Ordinal)));
         Assert.AreEqual(number, extraction.Image.Externals.Any(e => e.Kind == ExternalKind.Invariant));
         Assert.AreEqual(names.Length > 0, extraction.Image.Externals.Any(e => e.Kind == ExternalKind.NameOf));
-        Assert.IsFalse(extraction.Image.Methods[0].Code.Instructions.Any(i => i.Op is ProgramOp.Constrained or ProgramOp.Ldarga or ProgramOp.Ldflda));
+        Assert.DoesNotContain(i => i.Op is ProgramOp.Constrained or ProgramOp.Ldarga or ProgramOp.Ldflda, extraction.Image.Methods[0].Code.Instructions);
         StringAssert.Contains(ProgramText.Section(extraction, "M"), ".decimal");
         CollectionAssert.AllItemsAreUnique(extraction.Image.Methods.Select(m => m.Token).Concat(extraction.Image.Externals.Select(e => e.Token)).ToList());
     }
@@ -1545,7 +1545,7 @@ public sealed class ProgramExtractorTests
             var described = program.Methods.Where(m => program.Optionals.Contains(m.Owner)).ToList();
             CollectionAssert.IsSubsetOf(expected, described.Select(m => m.Name[(m.Name.LastIndexOf(':') + 1)..]).ToList());
             Assert.IsNotEmpty(program.Optionals);
-            Assert.IsFalse(program.Methods.SelectMany(m => m.Code.Instructions).Any(i => ProgramAddresses.IsAddress(i.Op)), "No address is left.");
+            Assert.DoesNotContain(i => ProgramAddresses.IsAddress(i.Op), program.Methods.SelectMany(m => m.Code.Instructions), "No address is left.");
             StringAssert.Contains(ProgramText.Section(extraction, "M"), "  optionals := [0x7E0000");
         }
     }
@@ -1640,7 +1640,7 @@ public sealed class ProgramExtractorTests
             var type = program.Classes.Single(c => c.IsStruct);
             CollectionAssert.AreEqual(new[] { type.Token }, program.Structs.ToArray());
             Assert.AreEqual(called, program.Methods.Count(m => m.Owner == type.Token));
-            Assert.IsFalse(program.Methods.SelectMany(m => m.Code.Instructions).Any(i => ProgramAddresses.IsAddress(i.Op)), "No address is left.");
+            Assert.DoesNotContain(i => ProgramAddresses.IsAddress(i.Op), program.Methods.SelectMany(m => m.Code.Instructions), "No address is left.");
             StringAssert.Contains(ProgramText.Section(extraction, "M"), $"  structs := [{new TokenLabels(program).Text(type.Token)}]\n");
         }
 
@@ -1852,7 +1852,7 @@ public sealed class ProgramExtractorTests
         string Constant(ProgramInstruction call) => image.Externals.Single(e => e.Kind == ExternalKind.TextNumber && call.Op == ProgramOp.Call && e.Token == call.Operand).Operation!;
         CollectionAssert.AreEquivalent(new[] { "high", "low" }.Select(t => $".const {IrText.Number(t)}").ToArray(), literals.Select(l => Constant(l.Code.Instructions[0])).ToArray());
         CollectionAssert.AreEquivalent(new long[] { 4, 3 }, literals.Select(l => l.Code.Instructions[1].Operand).ToArray(), "The length is known, too.");
-        Assert.IsFalse(image.Methods.SelectMany(m => m.Code.Instructions).Where(i => i.Op == ProgramOp.Ldstr).Any(i => image.Texts.ContainsKey((int)i.Operand)));
+        Assert.DoesNotContain(i => image.Texts.ContainsKey((int)i.Operand), image.Methods.SelectMany(m => m.Code.Instructions).Where(i => i.Op == ProgramOp.Ldstr));
         StringAssert.Contains(Texts("public static bool M(string a) => a == \"high\" || a == \"low\";", number: _ => 1).Unsupported, "have the same number");
     }
 
@@ -1939,7 +1939,7 @@ public sealed class ProgramExtractorTests
     {
         var extraction = Texts(members);
         Assert.IsNull(extraction.Unsupported);
-        Assert.IsTrue(extraction.Image!.Methods.Any(m => m.Name == "System.String::" + method));
+        Assert.Contains(m => m.Name == "System.String::" + method, extraction.Image!.Methods);
         CollectionAssert.AreEquivalent(characters, extraction.Image.Externals.Where(e => e.Kind == ExternalKind.Character).Select(e => e.Index).ToArray());
     }
 
@@ -2080,10 +2080,10 @@ public sealed class ProgramExtractorTests
         Assert.AreEqual("System.String::character 2", character.Name);
         Assert.AreEqual(2, character.Index);
         StringAssert.Contains(ProgramText.Section(Texts("public static bool M(string a) => a[0] == 'x' && a[2] == 'y' && a != \"high\";"), "M"), $"({ProgramText.Token(character.Token)}, .character 2)");
-        Assert.IsTrue(image.Externals.Any(e => e.Token == DescribedExceptions.NoCharacter.Token && e.Exception == "indexOutOfRange"));
+        Assert.Contains(e => e.Token == DescribedExceptions.NoCharacter.Token && e.Exception == "indexOutOfRange", image.Externals);
         var read = image.Methods.Single(m => m.Name == ProgramStrings.CharacterName);
-        Assert.IsTrue(read.Code.Instructions.Any(i => i is { Op: ProgramOp.Core, Core: CilOp.LdcI4, Operand: 'g' }), "The character of a literal is known.");
-        Assert.IsFalse(Texts("public static bool M(string a) => a.Length == 2;").Image!.Externals.Any(e => e.Token == DescribedExceptions.NoCharacter.Token));
+        Assert.Contains(i => i is { Op: ProgramOp.Core, Core: CilOp.LdcI4, Operand: 'g' }, read.Code.Instructions, "The character of a literal is known.");
+        Assert.DoesNotContain(e => e.Token == DescribedExceptions.NoCharacter.Token, Texts("public static bool M(string a) => a.Length == 2;").Image!.Externals);
     }
 
     [TestMethod]
@@ -2155,8 +2155,8 @@ public sealed class ProgramExtractorTests
     {
         var extraction = Texts(members, Types + "public static class Limits { public static readonly int Most = 9; public static readonly string Name = null; }");
         Assert.IsNull(extraction.Unsupported);
-        Assert.IsTrue(extraction.Image!.Methods.Any(m => m.Token >> 24 == 0x04 && m.Parameters.Count == 0));
-        Assert.IsFalse(extraction.Image.Methods.SelectMany(m => m.Code.Instructions).Any(i => i.Op == ProgramOp.Ldsfld));
+        Assert.Contains(m => m.Token >> 24 == 0x04 && m.Parameters.Count == 0, extraction.Image!.Methods);
+        Assert.DoesNotContain(i => i.Op == ProgramOp.Ldsfld, extraction.Image.Methods.SelectMany(m => m.Code.Instructions));
     }
 
     [TestMethod]
@@ -2572,7 +2572,7 @@ public sealed class ProgramExtractorTests
         {
             var type = field.Split(' ')[0];
             var image = Compile($"public static {type} M(int a) => O.F; {method}", $"{Types} public class Kept {{ }} public class O {{ public static readonly {field}; }}");
-            Assert.AreEqual(null, Unsupported(image, "M"), "Neighbouring case: the method names another field.");
+            Assert.IsNull(Unsupported(image, "M"), "Neighbouring case: the method names another field.");
 
             var unsupported = Unsupported(TestAssemblies.WithInstruction(image, Token(image, "T", "P"), code, code, Field(image, "O", "F")), "M");
             Assert.AreEqual(accepted ? null : "T::M uses the static field O::F; " + StoredOtherwise, unsupported, field);
@@ -3162,7 +3162,7 @@ public sealed class ProgramExtractorTests
         Assert.IsNull(extraction.Unsupported);
         var image = extraction.Image!;
         Assert.AreEqual(regions, image.Methods.Sum(m => m.Code.Regions.Count));
-        Assert.IsTrue(image.Methods.SelectMany(m => m.Code.Instructions).Any(i => i.Op is ProgramOp.Leave or ProgramOp.Endfinally));
+        Assert.Contains(i => i.Op is ProgramOp.Leave or ProgramOp.Endfinally, image.Methods.SelectMany(m => m.Code.Instructions));
         Assert.AreEqual(members.Contains("catch", StringComparison.Ordinal), image.HasCatch);
         Assert.IsTrue(image.Methods.All(m => ProgramRegions.IsTidy(m.Code)));
     }
@@ -3216,7 +3216,7 @@ public sealed class ProgramExtractorTests
                 // The object has to be of the class whose constructor is called.
                 var cast = call.Code.Instructions.Single(i => i.Op == ProgramOp.Castclass);
                 Assert.AreEqual(call.Owner, cast.Operand);
-                Assert.IsTrue(extraction.Image.Classes.Any(c => c.Token != call.Owner && c.Bases.Contains(call.Owner)), "A class of the assembly derives from it.");
+                Assert.Contains(c => c.Token != call.Owner && c.Bases.Contains(call.Owner), extraction.Image.Classes, "A class of the assembly derives from it.");
             }
         }
     }
@@ -3439,7 +3439,7 @@ public sealed class ProgramExtractorTests
         var image = Compile(members, Resources);
         var extraction = ProgramExtractor.Extract(image, Token(image, "T", "M"), []);
         Assert.IsNull(extraction.Unsupported, extraction.Unsupported);
-        Assert.IsTrue(extraction.Image!.Methods.Any(m => m.Name.EndsWith("::Dispose", StringComparison.Ordinal)));
+        Assert.Contains(m => m.Name.EndsWith("::Dispose", StringComparison.Ordinal), extraction.Image!.Methods);
     }
 
     [TestMethod]
@@ -3860,7 +3860,7 @@ public sealed class ProgramExtractorTests
         var extraction = ProgramExtractor.Extract(AsIn(image, ProgramOp.Callvirt), Token(image, "T", "M"), []);
         StringAssert.StartsWith(extraction.Unsupported, "The method T::M has an invalid path: the instruction finds other values than it needs");
         var taken = extraction.Rejected!.Externals.Single(e => e.Kind == ExternalKind.DelegateInvoke).Parameters[0].Class;
-        Assert.IsTrue(extraction.Rejected.Classes.Any(c => c.Token == taken), "Lean needs the class in the table to refuse the path.");
+        Assert.Contains(c => c.Token == taken, extraction.Rejected.Classes, "Lean needs the class in the table to refuse the path.");
     }
 
     /// <summary><c>SequenceEqual</c> calls the delegate a comparer was made of, with two entries.</summary>
@@ -4189,7 +4189,7 @@ public sealed class ProgramExtractorTests
         foreach (var optimization in new[] { OptimizationLevel.Release, OptimizationLevel.Debug })
         {
             var image = Compile($"{EntryMembers} public static bool {method}", Entries, optimization);
-            Assert.AreEqual(null, ProgramExtractor.Extract(image, Token(image, "T", "M"), [], texts: IrText.Number).Unsupported, optimization.ToString());
+            Assert.IsNull(ProgramExtractor.Extract(image, Token(image, "T", "M"), [], texts: IrText.Number).Unsupported, optimization.ToString());
         }
     }
 
@@ -4306,7 +4306,7 @@ public sealed class ProgramExtractorTests
             var image = Compile($"{ShapeMembers} public static int {method}", Shapes, optimization);
             foreach (var texts in new Func<string, BigInteger>?[] { null, IrText.Number })
             {
-                Assert.AreEqual(null, ProgramExtractor.Extract(image, Token(image, "T", "M"), [], texts: texts).Unsupported, optimization.ToString());
+                Assert.IsNull(ProgramExtractor.Extract(image, Token(image, "T", "M"), [], texts: texts).Unsupported, optimization.ToString());
             }
         }
     }
@@ -4474,8 +4474,8 @@ public sealed class ProgramExtractorTests
     {
         var extraction = Extract(members);
         Assert.IsNull(extraction.Unsupported);
-        Assert.IsTrue(extraction.Image!.Externals.Any(e => e.Kind == ExternalKind.MonitorEnter));
-        Assert.IsTrue(extraction.Image.Externals.Any(e => e.Kind == ExternalKind.MonitorExit));
+        Assert.Contains(e => e.Kind == ExternalKind.MonitorEnter, extraction.Image!.Externals);
+        Assert.Contains(e => e.Kind == ExternalKind.MonitorExit, extraction.Image.Externals);
     }
 
     [TestMethod]

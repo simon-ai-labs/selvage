@@ -296,11 +296,11 @@ public sealed class TupleRuleTests // issue 579
         Assert.AreEqual(ExitCodes.Refuted, run.ExitCode, run.ToString());
         var lines = Source(Wrong).Split('\n');
         var results = E2E.ReadResult(outDir).Results;
-        void Refuted(string title, string clause, string[] arguments, string actual)
+        void Refuted(string title, string clause, string[] arguments, string returned)
         {
             var found = results.Single(r => r.Title == title).Counterexample!;
             CollectionAssert.AreEqual(arguments, found.Args.ToArray());
-            Assert.AreEqual(actual, found.Actual);
+            Assert.AreEqual(returned, found.Actual);
             StringAssert.Contains(lines[found.Violated!.Line - 1], clause);
         }
 

@@ -194,7 +194,17 @@ public sealed record CompilationInputs
             return (null, $"The compiler inputs '{file}' were not found.");
         }
 
-        var (inputs, problem) = From(File.ReadAllLines(file).Where(l => l.Length > 0), $"The compiler inputs '{file}'");
+        string[] lines;
+        try
+        {
+            lines = File.ReadAllLines(file);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return (null, $"The compiler inputs '{file}' cannot be read: {e.Message}");
+        }
+
+        var (inputs, problem) = From(lines.Where(l => l.Length > 0), $"The compiler inputs '{file}'");
         return inputs?.Missing is { } missing
             ? (null, $"The compiler inputs '{file}' name {missing}.")
             : (inputs, problem);

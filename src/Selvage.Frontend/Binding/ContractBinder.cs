@@ -659,6 +659,9 @@ namespace Selvage.Frontend.Binding
     /// <summary>Translates a bound lambda body node by node into the contract representation.</summary>
     internal class ExpressionTranslator
     {
+        /// <summary>The most terms of an expression (ADR-44).</summary>
+        internal const int MaxTerms = 4096;
+
         protected readonly string _rule;
         protected readonly IrTarget _target;
         protected readonly System.Action<Diagnostic> _report;
@@ -739,7 +742,7 @@ namespace Selvage.Frontend.Binding
                 => IrExpr.Cond(x.Type, IrExpr.Binary(op, IrType.Bool, false, a, b), yes, no);
             if (call.TargetMethod.Name != "Clamp")
             {
-                return Bounded(Choose(call.TargetMethod.Name == "Min" ? IrOp.Le : IrOp.Ge, x, y, x, y));
+                return Choose(call.TargetMethod.Name == "Min" ? IrOp.Le : IrOp.Ge, x, y, x, y);
             }
 
             if (Translate(args[2].Value) is not { } z)
@@ -751,22 +754,7 @@ namespace Selvage.Frontend.Binding
             // value in the existing IR, only in the branch with reversed bounds.
             var zero = IrExpr.Const(x.Type, "0");
             var invalid = IrExpr.Binary(IrOp.Div, x.Type, false, zero, zero);
-            return Bounded(Choose(IrOp.Gt, y, z, invalid, Choose(IrOp.Lt, x, y, y, Choose(IrOp.Gt, x, z, z, x))));
-
-            // Every comparison repeats operands in its branches. Stop exponential growth before
-            // the next call duplicates the tree again, even if the source itself is short.
-            IrExpr? Bounded(IrExpr expression)
-            {
-                var remaining = 4096;
-                bool Fits(IrExpr term) => --remaining >= 0 && term.Children.All(Fits);
-                if (Fits(expression))
-                {
-                    return expression;
-                }
-
-                Unsupported(call.Syntax, "an integer Math call expanding to more than 4096 terms");
-                return null;
-            }
+            return Choose(IrOp.Gt, y, z, invalid, Choose(IrOp.Lt, x, y, y, Choose(IrOp.Gt, x, z, z, x)));
         }
 
         public IrExpr? TranslateLambda(IAnonymousFunctionOperation lambda, bool hasResult)
@@ -807,7 +795,29 @@ namespace Selvage.Frontend.Binding
             }
         }
 
-        protected virtual IrExpr? Translate(IOperation op)
+        /// <summary>The expression for an operation, or null after a diagnostic.</summary>
+        protected IrExpr? Translate(IOperation op) => TranslateOne(op) is { } value && Fits(op, value) ? value : null;
+
+        /// <summary>
+        /// Refuses what has more than <see cref="MaxTerms"/> terms when it is written out. Some constructs use an operand more than once, and inside each other they multiply it at every step. Every operation passes
+        /// here, so a construct that is added later does too.
+        /// </summary>
+        /// <param name="parts">What the operation became: one expression, or those that together say what a text or a <c>Nullable</c> is.</param>
+        protected bool Fits(IOperation op, params IrExpr[] parts)
+        {
+            if (parts.Sum(p => (long)p.Terms) <= MaxTerms)
+            {
+                return true;
+            }
+
+            RefuseSize(op);
+            return false;
+        }
+
+        protected void RefuseSize(IOperation op)
+            => Unsupported(op.Syntax, "an expression with more than " + MaxTerms.ToString(System.Globalization.CultureInfo.InvariantCulture) + " terms when it is written out");
+
+        protected virtual IrExpr? TranslateOne(IOperation op)
         {
             if (op.Type?.TypeKind == TypeKind.Dynamic || op is IDynamicInvocationOperation || op is IDynamicMemberReferenceOperation)
             {

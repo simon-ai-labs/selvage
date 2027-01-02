@@ -11,7 +11,7 @@ public sealed partial class SkillTests
 {
     // The two values that belong to the text of pack/skills/selvage/SKILL.md. After a change or a merge the test below says what to enter.
     private const int Revision = 8;
-    private const string Digest = "227f15e362d3e88160f0ecdea9b936b7f24658255a399b0d3dda3108c5e8edcc";
+    private const string Digest = "eb3c6912ebc8751ac5cf47d0aa95ca70ac71fe355fc2701fc1671598e4a42c2f";
 
     private const string Updated = "Selvage: updated the skill for AI assistants in ";
     private const string Wrote = "Selvage: wrote the skill for AI assistants to ";
@@ -241,7 +241,7 @@ public sealed partial class SkillTests
         Assert.DoesNotContain(repository.Copy(".claude") + ". Commit", build);
         Assert.AreEqual(Text("2"), File.ReadAllText(repository.Copy(".agents")));
         StringAssert.Contains(build, Updated + repository.Copy(".agents"));
-        Assert.IsFalse(repository.Files().Any(f => f.EndsWith(".tmp", StringComparison.Ordinal)), "No temporary file is left behind.");
+        Assert.DoesNotContain(f => f.EndsWith(".tmp", StringComparison.Ordinal), repository.Files(), "No temporary file is left behind.");
         if (held is not null)
         {
             Assert.AreEqual(Text("3"), File.ReadAllText(repository.Copy(".claude")), "What cannot be read may be newer, so it stays.");

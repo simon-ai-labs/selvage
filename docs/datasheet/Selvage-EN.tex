@@ -420,7 +420,7 @@ The analyzer reports what it cannot bind, at the position in the expression:
 
 \begin{labstable}{P{22mm}L}
   \labsheadrow\thc{Code} & \thc{Meaning}\\
-  \code{SEL1001} & Unsupported construct or type in the contract.\\
+  \code{SEL1001} & Unsupported construct or type in the contract, or an expression with more than 4096 terms when it is written out.\\
   \code{SEL1002} & Unknown call, or a call that is not allowed in a contract.\\
   \code{SEL1004} & Access to data outside the contract, such as static fields or captured variables.\\
   \code{SEL1005} & Incomplete rule, for example \code{[Verify]} without \code{Spec.Ensures} and \code{Spec.Throws}.\\

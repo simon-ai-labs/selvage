@@ -173,6 +173,14 @@ namespace Selvage.Frontend.Ir
 
         public IReadOnlyList<IrExpr> Children { get; }
 
+        private int _terms;
+
+        /// <summary>
+        /// How many terms it has when it is written out, at most the largest int. In memory the same part can stand at several places; here it counts at each of them. Worked out when it is asked for the first
+        /// time, and no part of the JSON.
+        /// </summary>
+        public int Terms => _terms > 0 ? _terms : _terms = (int)System.Math.Min(int.MaxValue, 1 + Children.Sum(c => (long)c.Terms));
+
         private static readonly IrExpr[] None = [];
 
         public static IrExpr Const(IrType type, string value) => new IrExpr(IrKind.Const, type, IrOp.None, false, value, -1, None);

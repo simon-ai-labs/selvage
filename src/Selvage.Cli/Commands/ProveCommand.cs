@@ -74,7 +74,7 @@ public static class ProveCommand
     {
         var plain = Plain(method.Split('(')[0]);
         using var image = AssemblyImage.Read(assembly);
-        var md = image.Metadata;
+        var md = image.Followed;
         return md.TypeDefinitions.Any(t => md.GetTypeDefinition(t).GetMethods()
             .Any(m => IsNamed(Plain(AssemblyImage.NameOf(md, t)) + "." + md.GetString(md.GetMethodDefinition(m).Name), plain)));
     }

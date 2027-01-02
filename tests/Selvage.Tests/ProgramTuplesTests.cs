@@ -51,7 +51,7 @@ public sealed class ProgramTuplesTests // issue 579
             Assert.Contains(type.Token, program.Structs);
             var parts = program.Fields.Where(f => f.Owner == type.Token).Select(f => f.Name).Order(StringComparer.Ordinal).ToArray();
             CollectionAssert.AreEqual(Enumerable.Range(1, parts.Length).Select(p => $"{name}::Item{p}").ToArray(), parts);
-            Assert.IsFalse(program.Methods.SelectMany(m => m.Code.Instructions).Any(i => ProgramAddresses.IsAddress(i.Op)), "No address is left.");
+            Assert.DoesNotContain(i => ProgramAddresses.IsAddress(i.Op), program.Methods.SelectMany(m => m.Code.Instructions), "No address is left.");
         }
     }
 
