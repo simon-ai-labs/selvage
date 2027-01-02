@@ -50,6 +50,37 @@ public sealed class AnswerTests
         Assert.AreEqual((true, "Selvage.Sdk", "personApproves"), ((bool)status["usable"]!, (string?)status["package"], (string?)status["next"]!["kind"]), status.ToJsonString());
     }
 
+    /// <summary>A code scanning page shows the error at the code only if the report names the whole place.</summary>
+    // issue 475
+    [TestMethod]
+    public async Task TheReportForCodeScanningNamesThePlacesOfTheMessages()
+    {
+        var fixture = BuildTests.Create("""
+            using Selvage;
+
+            public static class Kinds
+            {
+                [Verify]
+                public static int Wrong(int a) { Spec.Ensures((int r) => r == a); return 0; }
+                [Verify]
+                public static int Open(int a, int b, int c) { Spec.Ensures((int r) => r == (a & (b & c))); return (a & b) & c; }
+            }
+            """);
+        Assert.AreNotEqual(0, (await BuildTests.BuildAsync(fixture, "-c", "Release")).ExitCode);
+        JsonNode Read(string name) => JsonNode.Parse(File.ReadAllText(Directory.EnumerateFiles(Path.Combine(fixture.Directory, "obj"), name, SearchOption.AllDirectories).Single()))!;
+        var explained = Read("explained.json")["rules"]!.AsArray().ToDictionary(r => (string)r!["rule"]!, r => r!["place"]!, StringComparer.Ordinal);
+        var results = Read("report.sarif")["runs"]![0]!["results"]!.AsArray();
+        CollectionAssert.AreEquivalent(new[] { "Refuted", "Unknown" }, results.Select(r => (string?)r!["properties"]!["status"]).ToArray());
+        foreach (var result in results)
+        {
+            var place = explained[(string)result!["properties"]!["rule"]!];
+            var located = result["locations"]![0]!["physicalLocation"]!;
+            Assert.AreEqual(Path.Combine(fixture.Directory, "Code.cs"), new Uri((string)located["artifactLocation"]!["uri"]!).LocalPath);
+            Assert.AreEqual(((string?)place["file"], (int)place["line"]!, (int)place["column"]!),
+                (new Uri((string)located["artifactLocation"]!["uri"]!).LocalPath, (int)located["region"]!["startLine"]!, (int)located["region"]!["startColumn"]!));
+        }
+    }
+
     /// <summary>The project chooses the directory of the evidence and the file with the approved rules. Both commands and the server find them.</summary>
     // issue 476
     [TestMethod]
@@ -214,7 +245,7 @@ public sealed class AnswerTests
         var answer = Json(await Cli.RunAsync("candidates", "--project", Path.Combine(directory, project + ".csproj"), "--verdict", "hasRule", "--limit", "500", "--format", "json"));
         var found = answer["methods"]!.AsArray().Select(m => (string?)m!["method"]!).Select(m => m!.Split('(')[0]).ToHashSet(StringComparer.Ordinal);
         var approved = E2E.ReadJson(Path.Combine(directory, "selvage.required.json"))["rules"]!.AsArray().Select(r => (string)r!["signature"]!).ToList();
-        Assert.AreNotEqual(0, approved.Count);
+        Assert.IsNotEmpty(approved);
         foreach (var signature in approved)
         {
             var name = signature[(signature.IndexOf(' ', StringComparison.Ordinal) + 1)..signature.IndexOf('(', StringComparison.Ordinal)].Replace("::", ".", StringComparison.Ordinal).Replace('/', '.');

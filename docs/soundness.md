@@ -53,7 +53,7 @@ rules (`SEL4003`, `SEL4004`) is what finds that ([ADR-69](adr/ADR-69-server-for-
 - **Commands that build or compile a project are for a repository you trust.** MSBuild runs what the project, its `Directory.Build` files and the SDK that `global.json` names tell it to. `selvage status` only evaluates the project, with the installed SDK.
 - **The source rule is a text filter.** It recognizes patterns, not semantics. A proof author with
   malicious intent could find Lean mechanisms that the filter does not know (for example local
-  instances that reinterpret literals, a macro of the library that sets an option without the command `set_option`, or anything inside the braces of an interpolated string, which counts as text). Countermeasures: review of the proof files and the comparison of
+  instances that reinterpret literals, a macro of the library that sets an option without the command `set_option`, anything inside the braces of an interpolated string, which counts as text, or a token that the library declares itself and that contains a quotation mark or the beginning of a comment: only Lean knows its table of tokens, and the filter knows those of Lean 4.37.1). Countermeasures: review of the proof files and the comparison of
   the theorem type printed by Lean with the required statement, character by character except for
   line breaks.
 - **Name binding of the required type.** The proof file names definitions fully qualified. Whoever

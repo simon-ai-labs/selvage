@@ -58,7 +58,7 @@ public class WrittenContractTests // issue 115
         Assert.IsTrue(Holds(rule, IrValue.Of(IrType.Int32, argument), text));
         Assert.IsFalse(Holds(rule, IrValue.Of(IrType.Int32, argument), text + "0"));
         Assert.IsFalse(Holds(rule, IrValue.Of(IrType.Int32, argument), "8"));
-        Assert.IsTrue(rule.Observed.Any(o => o.Text is { } joined && joined.All.Any(t => t.IsNumber)));
+        Assert.Contains(o => o.Text is { } joined && joined.All.Any(t => t.IsNumber), rule.Observed);
         StringAssert.Contains(LeanEmitter.ProgramContract(rule, _ => "1", _ => "2"), "(.decimal ⟨.arg 0, [], true⟩)");
         StringAssert.Contains(IrJsonWriter.Write([rule]), "{\"decimal\": ");
     }

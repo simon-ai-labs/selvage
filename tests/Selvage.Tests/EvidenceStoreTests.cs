@@ -55,7 +55,7 @@ public sealed class EvidenceStoreTests
     [TestMethod]
     public async Task TimeOfAnEarlierRunIsKnownOnlyFromReadableEvidence()
     {
-        File.WriteAllText(Path.Combine(Rule(Current), JobFile.Evidence), EvidenceJson.Write(EvaluatorTests.Bundle(change: e => e with { DurationMs = 1234 }).Evidence));
+        File.WriteAllText(Path.Combine(Rule(Current), JobFile.Evidence), EvidenceJson.Write(EvidenceSamples.Bundle(change: e => e with { DurationMs = 1234 }).Evidence));
         File.WriteAllText(Path.Combine(Rule(Gone), JobFile.Evidence), "no JSON");
         var known = await EvidenceStore.DurationsAsync(_directory.Path, [Current, Gone, "NONE12345678"]);
         Assert.AreEqual((Current, 1234L), (known.Single().Key, known.Single().Value));
@@ -81,7 +81,7 @@ public sealed class EvidenceStoreTests
         var (kernel, definitions) = (Hashing.Sha256Hex("the kernel says"), Hashing.Sha256Hex("the comparison says"));
         async Task<EvidenceBundle> ReadAsync(string kernelDigest)
         {
-            var evidence = EvaluatorTests.Bundle(change: e => e with { SecondKernel = new() { AnswerSha256 = kernelDigest }, Definitions = new() { AnswerSha256 = definitions } }).Evidence;
+            var evidence = EvidenceSamples.Bundle(change: e => e with { SecondKernel = new() { AnswerSha256 = kernelDigest }, Definitions = new() { AnswerSha256 = definitions } }).Evidence;
             File.WriteAllText(Path.Combine(Rule(Current), JobFile.Evidence), EvidenceJson.Write(evidence));
             var (bundles, problems) = await EvidenceStore.ReadAsync(_directory.Path, _directory.Path);
             Assert.IsEmpty(problems);

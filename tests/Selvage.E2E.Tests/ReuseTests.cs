@@ -18,7 +18,7 @@ public sealed class ReuseTests
         Assert.AreEqual(reasons.Values.Any(r => r != Rerun.New), result.Notes.Any(n => n.StartsWith($"{fresh} proof", StringComparison.Ordinal) && n.Contains(" run: ", StringComparison.Ordinal)), run.ToString());
         foreach (var (rule, reason) in reasons)
         {
-            Assert.IsTrue(run.Out.Split('\n').Any(l => l.StartsWith($"[{rule}] ", StringComparison.Ordinal) && l.TrimEnd().EndsWith($"({Rerun.Text(reason)})", StringComparison.Ordinal)), run.ToString());
+            Assert.Contains(l => l.StartsWith($"[{rule}] ", StringComparison.Ordinal) && l.TrimEnd().EndsWith($"({Rerun.Text(reason)})", StringComparison.Ordinal), run.Out.Split('\n'), run.ToString());
         }
 
         return result.Results;
@@ -50,28 +50,34 @@ public sealed class ReuseTests
         Assert.IsTrue(E2E.ReadResult(outDir).Results.All(r => r.FreshProof == true && r.ProvenIn is null), "Without the option every proof runs.");
     }
 
+    // issue 536
     [TestMethod]
-    public async Task EvidenceAloneNeverKeepsAProof()
+    [DataRow("another format")]
+    [DataRow("another contract")]
+    [DataRow("another proof file")]
+    [DataRow("another library")]
+    [DataRow("another version of Selvage")]
+    [DataRow("not proven in this run")]
+    public async Task EvidenceAloneNeverKeepsAProof(string changed)
     {
+        Action<JsonObject> change = changed switch
+        {
+            "another format" => e => e["schema"] = "selvage.evidence/3",
+            "another contract" => e => e["contractSha256"] = new string('0', 64),
+            "another proof file" => e => e["hullSha256"] = new string('0', 64),
+            "another library" => e => e["proofTreeSha256"] = new string('0', 64),
+            "another version of Selvage" => e => e["tool"]!["selvageVersion"] = "0.0.1",
+            "not proven in this run" => e => e["freshProof"] = false,
+            _ => throw new ArgumentOutOfRangeException(nameof(changed), changed, null),
+        };
         var sample = await Shared.SampleAsync();
-        foreach (var change in new Action<JsonObject>[]
-        {
-            e => e["schema"] = "selvage.evidence/3",
-            e => e["contractSha256"] = new string('0', 64),
-            e => e["hullSha256"] = new string('0', 64),
-            e => e["proofTreeSha256"] = new string('0', 64),
-            e => e["tool"]!["selvageVersion"] = "0.0.1",
-            e => e["freshProof"] = false,
-        })
-        {
-            var outDir = sample.CopyEvidence("altered");
-            var path = Path.Combine(E2E.ProfileDirectory(outDir), E2E.ReadResult(outDir).Results[0].Rule, "evidence.json");
-            var evidence = E2E.ReadJson(path);
-            change(evidence);
-            File.WriteAllText(path, evidence.ToJsonString());
+        var outDir = sample.CopyEvidence("altered");
+        var path = Path.Combine(E2E.ProfileDirectory(outDir), E2E.ReadResult(outDir).Results[0].Rule, "evidence.json");
+        var evidence = E2E.ReadJson(path);
+        change(evidence);
+        File.WriteAllText(path, evidence.ToJsonString());
 
-            await VerifyAsync(sample.Fixture, outDir, kept: 0);
-        }
+        await VerifyAsync(sample.Fixture, outDir, kept: 0);
     }
 
     [TestMethod]
@@ -213,7 +219,7 @@ public sealed class ReuseTests
         // A proof that only Lean has seen is not kept where both kernels are demanded.
         Assert.IsTrue((await VerifyAsync(sample.Fixture, outDir, kept: 0, "--second-kernel")).All(r => r.SecondKernel!.StartsWith("nanoda ", StringComparison.Ordinal)));
         var directory = Path.Combine(E2E.ProfileDirectory(outDir), E2E.ReadResult(outDir).Results[0].Rule);
-        Assert.IsFalse(Directory.EnumerateFiles(directory).Any(f => Path.GetFileName(f) is "hull.olean" or "kernel.export" or "kernel.json"));
+        Assert.DoesNotContain(f => Path.GetFileName(f) is "hull.olean" or "kernel.export" or "kernel.json", Directory.EnumerateFiles(directory));
         // issue 460: both proofs in one call, so its version, the export and the kernel itself are started once. Nothing is compared, because a tool from a checkout brings no library.
         var phases = E2E.ReadJson(Path.Combine(E2E.ProfileDirectory(outDir), Timings.FileName))["rules"]!.AsArray().SelectMany(r => r!["phases"]!.AsArray()).ToList();
         CollectionAssert.AreEquivalent(new[] { 3, 0 }, phases.Where(p => (string)p!["name"]! == PhaseName.SecondKernel).Select(p => (int)p!["processes"]!).ToArray());
@@ -364,7 +370,7 @@ public sealed class ReuseTests
         var results = await VerifyAsync(fixture, outDir, kept: 5 - expected, "--run", "second");
 
         // issue 200: a rule whose bytes name a token has a second line, for the program without tokens.
-        Assert.AreEqual(expected + (NameTokens.Contains(again) ? 1 : 0), original.Except(File.ReadAllLines(path)).Count());
+        Assert.HasCount(expected + (NameTokens.Contains(again) ? 1 : 0), original.Except(File.ReadAllLines(path)));
         Assert.AreEqual(again, Names(results.Where(r => r.FreshProof == true)));
         Assert.AreEqual(why, string.Join(' ', Reasons(outDir).Values));
         var delivered = Hashing.Sha256File(fixture.AssemblyPath);
@@ -768,7 +774,7 @@ public sealed class ReuseTests
             """;
         var fixture = Fixture.Create("Fees", source);
         var outDir = fixture.NewOut();
-        Assert.IsTrue((await VerifyAsync(fixture, outDir, kept: 0, "--second-kernel"))[0].Hints!.Any(h => h is { Code: Codes.NeverReached, Place.Line: 12 }));
+        Assert.Contains(h => h is { Code: Codes.NeverReached, Place.Line: 12 }, (await VerifyAsync(fixture, outDir, kept: 0, "--second-kernel"))[0].Hints!);
         var path = Path.Combine(E2E.ProfileDirectory(outDir), E2E.ReadResult(outDir).Results[0].Rule, "evidence.json");
         var evidence = E2E.ReadJson(path);
         var observed = evidence["observations"]!["inDomain"]!.GetValue<int>();

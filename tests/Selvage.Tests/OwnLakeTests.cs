@@ -8,7 +8,6 @@ namespace Selvage.Tests;
 /// <c>init</c> compiles nothing with another Lean than the pinned one. Lake is a stand-in (<see cref="FakeTool"/>) that prints a version.
 /// </summary>
 [TestClass]
-[DoNotParallelize]
 public sealed class OwnLakeTests
 {
     private const string FakeToolExit = "SELVAGE_FAKE_EXIT";

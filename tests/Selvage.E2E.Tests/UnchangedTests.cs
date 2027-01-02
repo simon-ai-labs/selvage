@@ -70,19 +70,15 @@ public sealed class UnchangedTests
 
         var tool = Path.Combine(host, "tools");
         E2E.CopyTree(AppContext.BaseDirectory, tool, _ => true);
-        string dotnet;
-        if (OperatingSystem.IsWindows())
-        {
-            dotnet = Path.Combine(host, "dotnet.cmd");
-            File.WriteAllText(dotnet, $"@echo off\r\necho start>> \"{log}\"\r\n\"{Path.Combine(real, "dotnet.exe")}\" %*\r\n");
-        }
-        else
-        {
-            dotnet = Path.Combine(host, "dotnet");
-            File.WriteAllText(dotnet, $"#!/bin/sh\necho start >> \"{log}\"\nexec \"{Path.Combine(real, "dotnet")}\" \"$@\"\n");
-            File.SetUnixFileMode(dotnet, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-        }
+        var dotnet = StandIn.Write(host, "dotnet", $"""
+            echo start >> "{log}"
+            exec "{Path.Combine(real, "dotnet")}" "$@"
 
+            """, $"""
+            echo start>> "{log}"
+            "{Path.Combine(real, "dotnet.exe")}" %*
+
+            """);
         File.Copy(E2E.LockPath, Path.Combine(fixture.Directory, "lock.json"));
         BuildTests.AddProperties(fixture, $"""
             <SelvageCommand>"{dotnet}" exec --roll-forward LatestMajor "{Path.Combine(tool, "selvage.dll")}"</SelvageCommand>

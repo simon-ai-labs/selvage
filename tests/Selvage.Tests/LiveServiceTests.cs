@@ -1,5 +1,6 @@
 using System.IO.Pipes;
 using Selvage.Cli.Live;
+using Selvage.Cli.Lsp;
 
 namespace Selvage.Tests;
 
@@ -9,7 +10,7 @@ public sealed class LiveServiceTests
 {
     public TestContext TestContext { get; set; } = null!;
 
-    private CancellationToken Ct => TestContext.CancellationTokenSource.Token;
+    private CancellationToken Ct => TestContext.CancellationToken;
 
     private sealed class Service : IAsyncDisposable
     {
@@ -355,6 +356,170 @@ public sealed class LiveServiceTests
 
         File.WriteAllText(Path.Combine(home.Path, "file"), "");
         Assert.IsNull(LiveEndpoint.In(Path.Combine(home.Path, "file"), "1").Endpoint);
+    }
+
+    /// <summary>Such a request cannot be read, so its error names none and its connection ends, as for everything that is no message. The service and the other connections go on.</summary>
+    // issue 477
+    [TestMethod]
+    public async Task ATextThatIsNullIsAnErrorAndTheNextRequestIsJudged()
+    {
+        using var home = new TempDirectory();
+        await using var service = new Service(home.Path);
+        await using var other = await service.ConnectAsync();
+        await using (var client = await service.ConnectAsync())
+        {
+            var answer = await AskAsync(client, Submit("1", Project(home), null!));
+            Assert.AreEqual((LiveEvent.Error, ""), (answer.Type, answer.Id));
+            Assert.IsNull(await client.ReceiveAsync(Ct));
+        }
+
+        Assert.AreEqual(LiveOutcome.Judged, (await AskAsync(other, Submit("2", Project(home)))).Outcome);
+        await using var next = await service.ConnectAsync();
+        Assert.AreEqual(LiveOutcome.Judged, (await AskAsync(next, Submit("3", Project(home)))).Outcome);
+    }
+
+    /// <summary>A job that needs a while to end holds the lock, and a new service could not start. So nobody is told earlier that the service was stopped.</summary>
+    // issue 477
+    [TestMethod]
+    public async Task TheEndOfTheConnectionIsTheEndOfTheService()
+    {
+        using var home = new TempDirectory();
+        var (begun, stopping, released) = (new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously), new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously), new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
+        await using var service = new Service(home.Path, async (_, _, token) =>
+        {
+            await using var told = token.Register(stopping.SetResult);
+            begun.SetResult();
+            await released.Task;
+            return new LiveEnd(LiveOutcome.Cancelled);
+        });
+        await using var worker = await service.ConnectAsync();
+        await worker.SendAsync(Submit("1", Project(home)), Ct);
+        await begun.Task;
+        await using var client = await service.ConnectAsync();
+        Assert.AreEqual(LiveEvent.Done, (await AskAsync(client, new LiveRequest { Type = LiveRequest.Shutdown, Id = "e" })).Type);
+        var ended = client.ReceiveAsync(Ct);
+        await stopping.Task;
+        Assert.IsFalse(ended.IsCompleted);
+        released.SetResult();
+        Assert.IsNull(await ended);
+        await using (new FileStream(service.Endpoint.Lock, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+        }
+
+        Assert.IsFalse(Directory.Exists(service.Endpoint.Work));
+    }
+
+    // issue 477
+    [TestMethod]
+    public async Task AnUnforeseenExceptionWhileARequestIsAnsweredEndsTheService()
+    {
+        using var home = new TempDirectory();
+        var endpoint = LiveEndpoint.In(home.Path, "test").Endpoint!;
+        var running = new LiveServer(endpoint, (_, _, _) => Task.FromResult(new LiveEnd(LiveOutcome.Judged)), _ => throw new InvalidOperationException("unforeseen"), token => Task.Delay(Timeout.Infinite, token)).RunAsync(Ct);
+        var (client, problem) = await LiveClient.ConnectAsync(endpoint, () => null, TimeSpan.FromMinutes(1), Ct);
+        Assert.IsNull(problem);
+        await using (client!)
+        {
+            await client!.SendAsync(new LiveRequest { Type = LiveRequest.Status, Id = "s" }, Ct);
+            Assert.AreEqual("unforeseen", (await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => running)).Message);
+            Assert.IsNull(await client.ReceiveAsync(Ct));
+        }
+    }
+
+    /// <summary>The first connection takes a while and fails. One attempt is enough for everything that came meanwhile, and only the newest text of each project counts.</summary>
+    // issue 477
+    [TestMethod]
+    public async Task OneConnectionIsMadeForAllThatWaitAndItsFailureNamesTheNewest()
+    {
+        using var home = new TempDirectory();
+        var attempts = 0;
+        var asked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var failed = new TaskCompletionSource<(LiveClient?, string?)>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var losses = System.Threading.Channels.Channel.CreateUnbounded<(string[] Requests, string Why)>();
+        using var stop = new CancellationTokenSource();
+        var link = new LiveLink(_ =>
+        {
+            attempts++;
+            asked.TrySetResult();
+            return failed.Task;
+        }, _ => Assert.Fail("Nobody answers."), (requests, why) => losses.Writer.TryWrite(([.. requests], why)));
+        var running = link.RunAsync(stop.Token);
+        var (project, other) = (Project(home), Path.Combine(home.Path, "B.csproj"));
+        link.Send(Submit("1", project));
+        await asked.Task;
+        for (var i = 2; i <= 10; i++)
+        {
+            link.Send(new LiveRequest { Type = LiveRequest.Cancel, Id = "", Project = project });
+            link.Send(Submit(i.ToString(CultureInfo.InvariantCulture), project, "text " + i));
+        }
+
+        link.Send(Submit("other", other));
+        failed.SetResult((null, "no service"));
+        var (requests, why) = await losses.Reader.ReadAsync(Ct);
+        CollectionAssert.AreEquivalent(new[] { "10", "other" }, requests);
+        Assert.AreEqual("no service", why);
+
+        // Nothing of it is tried again. The next change is.
+        link.Send(new LiveRequest { Type = LiveRequest.Cancel, Id = "", Project = project });
+        link.Send(Submit("11", project));
+        CollectionAssert.AreEqual(new[] { "11" }, (await losses.Reader.ReadAsync(Ct)).Requests);
+        Assert.AreEqual(2, attempts);
+        await stop.CancelAsync();
+        await running;
+        Assert.IsFalse(losses.Reader.TryRead(out _));
+    }
+
+    /// <summary>A request that comes while the connection ends was not sent over it: it is not lost, and the next service answers it.</summary>
+    // issue 477
+    [TestMethod]
+    public async Task ALossNamesOnlyWhatWasSent()
+    {
+        using var home = new TempDirectory();
+        using var later = new TempDirectory();
+        var endpoint = LiveEndpoint.In(home.Path, "test").Endpoint!;
+        await using var second = new Service(later.Path);
+        var heard = System.Threading.Channels.Channel.CreateUnbounded<LiveEvent>();
+        var connections = 0;
+        List<string> losses = [];
+        LiveLink link = null!;
+        link = new LiveLink(token => connections++ == 0 ? LiveClient.ConnectAsync(endpoint, null, TimeSpan.FromMinutes(1), token) : LiveClient.ConnectAsync(second.Endpoint, null, TimeSpan.FromMinutes(1), token), said => heard.Writer.TryWrite(said), (requests, _) =>
+        {
+            losses.AddRange(requests);
+            link.Send(Submit("2", Project(later)));
+        });
+
+        // A service that greets, takes the first request and ends without an answer.
+        using var stop = new CancellationTokenSource();
+        Task running;
+        await using (var first = new NamedPipeServerStream(endpoint.Pipe, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly))
+        {
+            running = link.RunAsync(stop.Token);
+            link.Send(Submit("1", Path.Combine(home.Path, "B.csproj")));
+            await first.WaitForConnectionAsync(Ct);
+            Assert.AreEqual(LiveRequest.Hello, (await LiveFrames.ReadAsync<LiveRequest>(first, Ct))!.Type);
+            await LiveFrames.WriteAsync(first, new LiveEvent { Type = LiveEvent.Hello, Id = "hello" }, Ct);
+            Assert.AreEqual("1", (await LiveFrames.ReadAsync<LiveRequest>(first, Ct))!.Id);
+        }
+
+        var said = await heard.Reader.ReadAsync(Ct);
+        Assert.AreEqual(("2", LiveOutcome.Judged), (said.Id, said.Outcome!.Value));
+        CollectionAssert.AreEqual(new[] { "1" }, losses);
+        await stop.CancelAsync();
+        await running;
+    }
+
+    // issue 477
+    [TestMethod]
+    public async Task AnUnforeseenExceptionWhileAnAnswerIsShownEndsTheLinkAndIsNoLoss()
+    {
+        using var home = new TempDirectory();
+        await using var service = new Service(home.Path);
+        List<string> losses = [];
+        var link = new LiveLink(async _ => (await service.ConnectAsync(), null), _ => throw new IOException("unforeseen"), (requests, _) => losses.AddRange(requests));
+        var running = link.RunAsync(Ct);
+        link.Send(Submit("1", Project(home)));
+        Assert.AreEqual("unforeseen", (await Assert.ThrowsExactlyAsync<IOException>(() => running)).Message);
+        Assert.IsEmpty(losses);
     }
 
     [TestMethod]
