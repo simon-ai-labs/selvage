@@ -298,6 +298,9 @@ public sealed record ProgramMethod(int Token, int Owner, bool IsStatic, bool IsV
 
     /// <summary>Whether it is a described search through an array or a list (ADR-74), whose loop Lean knows by its instructions. The loop of any other method needs a rule of its own.</summary>
     public bool IsSearch { get; init; }
+
+    /// <summary>Whether it is described and a query of <c>Where</c> or <c>Select</c> can be its first argument (ADR-75). Into any other method none goes.</summary>
+    public bool TakesQuery { get; init; }
 }
 
 /// <summary>What a member outside the assembly is to the model. A new value stands at the end: approved rules of Selvage know the others by their numbers.</summary>
@@ -378,6 +381,10 @@ public enum ExternalKind
 
     /// <summary>An entry of an array or a list, for the same methods.</summary>
     SequenceItem,
+
+    /// <summary>A new array or list without entries, and one more entry at its end. Only the loop behind <c>ToArray</c> and <c>ToList</c> calls them (ADR-75).</summary>
+    SequenceNew,
+    SequenceAdd,
 }
 
 public sealed record ProgramExternal(int Token, ExternalKind Kind, IReadOnlyList<ProgramKind> Parameters, ProgramKind? Returns, string Name)

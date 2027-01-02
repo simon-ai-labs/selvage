@@ -134,4 +134,34 @@ public static class Checkout
         return new[] { cents - half, half };
 #endif
     }
+
+    // 79 · Where and Select with ToList behind them: the prices of the lines that are no gift.
+    [Verify]
+    public static List<long> PricesToPay(List<CartLine> lines)
+    {
+        Spec.Requires(lines != null && lines.All(l => l != null && l.Cents >= 0));
+        Spec.Ensures((List<long> prices) => prices.Count == lines.Count(l => l != null && l.Cents > 0) && prices.All(p => p > 0));
+
+#if REFUTED
+        // Broken variant: a gift is on the bill with a price of zero.
+        return lines.Where(l => l.Cents >= 0).Select(l => l.Cents).ToList();
+#else
+        return lines.Where(l => l.Cents > 0).Select(l => l.Cents).ToList();
+#endif
+    }
+
+    // 80 · Select alone: every parcel keeps its place, and with the wrapping none is lighter than that.
+    [Verify]
+    public static int[] Wrapped(int[] grams)
+    {
+        Spec.Requires(grams != null && grams.All(g => g >= 0 && g <= 30_000));
+        Spec.Ensures((int[] wrapped) => wrapped.Length == grams.Length && wrapped.All(g => g >= 50));
+
+#if REFUTED
+        // Broken variant: what weighs nothing is left out.
+        return grams.Where(g => g > 0).Select(g => g + 50).ToArray();
+#else
+        return grams.Select(g => g + 50).ToArray();
+#endif
+    }
 }

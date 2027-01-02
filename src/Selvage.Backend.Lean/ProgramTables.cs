@@ -51,12 +51,12 @@ internal sealed class ProgramTables(AssemblyImage image, ProgramKinds kinds, Typ
 
     public void Set(ProgramExternal external) => externals[external.Token] = external;
 
-    public void Set(ProgramStatic field) => statics[field.Token] = field;
-
-    /// <summary>A part of a tuple. The fields of the assembly are read by <see cref="Field(int, string)"/>.</summary>
+    /// <summary>A part of a tuple, or a field of a class that no assembly has. Those of the assembly are read by <see cref="Field(int, string)"/>.</summary>
     public void Set(ProgramField field) => fields[field.Token] = field;
 
-    /// <summary>A class of .NET. Those of the assembly are read by <see cref="Class"/>.</summary>
+    public void Set(ProgramStatic field) => statics[field.Token] = field;
+
+    /// <summary>A class of .NET, or one that no assembly has. Those of the assembly are read by <see cref="Class"/>.</summary>
     public void Set(ProgramClass type) => classes[type.Token] = type;
 
     /// <param name="type">The type that <c>newarr</c> names.</param>

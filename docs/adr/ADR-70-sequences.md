@@ -158,6 +158,8 @@ The theorem is about one class at a time: if the source yields the entries `ys`,
 **Traps.** `ToArray` without entries is `Array.Empty` and can be the same object as another result; `ToList` never is. `ToArray` of an array is a copy. The function is called again for each reading. `Count()` of a query calls the function of `Select`. An array of structs that the described body makes holds null in the model where .NET has zeros; it may be seen only inside the body, after every position was written. The
 first part of `Where(p).Where(q)` is asked first, and `q` only if it holds.
 
+**Done** in [ADR-75](ADR-75-queries.md). One theorem about the loop of the end covers `Where`, `Select` and both ends. Instead of an external that makes a list from an array, the model has one for a new array or list and one that puts an entry at its end. `Any`, `Count`, `First` and `All` behind a query are not covered.
+
 ### 570: a list as a result
 
 **Mechanism.** Nothing new in the model: the kind of the result is `.items true k`, `resultVal` is not used for a reference, and `Image.step` and `Items` read the length and the entries of a place at `.result` already (`onlyPositives` has an array there).

@@ -300,6 +300,8 @@ def follow (handed : Bool) (i : Image) (m : Method) (next : Nat) (stack : List S
           | .finish, .builder :: s => (shape (.ref (some c))).map fun k => [(next, k :: s)]
           | _, _ => none
         | none => none
+      | some (.sequenceNew list elem) => afterCall fits shape [] (some (.items list elem)) next stack
+      | some (.sequenceAdd elem) => afterCall fits shape [.ref none, elem] none next stack
       | some (.opaque params returns) => afterCall fitsOutside shape params returns next stack
       | _ => none
   | .callvirt t => match i.method t with

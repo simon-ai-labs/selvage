@@ -5,12 +5,17 @@ what is missing.
 
 ## In development for 1.7.0
 
+**`Where` and `Select` ([issue 569](https://github.com/simon-ai-labs/selvage/issues/569), [ADR-75](adr/ADR-75-queries.md)):** both are read over arrays and lists if `ToArray` or `ToList` ends the query in the same method. A rule can say how many entries come back and what holds for each; what a certain entry is stays open.
+**This changes what is trusted:** two externals in `Model.lean` that make an array or a list and add an entry, `isinst` there, which says null for an array or a list, the instructions of the four methods in the extractor, and assumption A49. The axioms, `Rule.lean` and the lock are unchanged.
+Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1, with #571 and `dev/1.6.0` up to #648 merged: the Release build, the 107 rules of `Selvage.Backend.Lean` about itself, the proof library with both conformance targets, the unit tests (4954 and 1864), 94 end-to-end tests about queries, lists as a result, searches, more sequences, the model against the runtime and the skill, and in Release the samples
+`Programs` (99 of 99 proven) and `Refuted` (166 of 166 refuted). **Not run when this was written:** the other end-to-end tests, the other parts of `eng/acceptance/run.sh`, among them `RefutedDebug`, `Filing` and `Invoice`, and the coverage.
+
 **Tuples ([issue 579](https://github.com/simon-ai-labs/selvage/issues/579), [ADR-78](adr/ADR-78-tuples.md)):** A tuple of two to seven parts can be a parameter, a result, a local variable and an entry of a `List<T>` or `IReadOnlyList<T>`. It is a struct of ADR-23 for Lean, so the proof library did not change.
 Model and .NET runtime give the same results for the methods of `ProgramModelTests` in Release and Debug, the right rules of `TupleRuleTests` and `samples/Programs/Shares.cs` are proven with the real Lean, and those with exchanged parts are refuted with an input. A loop over a list of tuples is proven where a clause says something about the entries with `All` or `Any`, and open where none does; outside are
 `float` and `double` in a tuple, eight and more parts, arrays of tuples, a tuple in a field and the methods of `ValueTuple`.
 
 **Lists as a result ([issue 570](https://github.com/simon-ai-labs/selvage/issues/570), [ADR-76](adr/ADR-76-lists-as-a-result.md)):** A method with a rule may return `List<T>`, `IReadOnlyList<T>` or `IReadOnlyCollection<T>`, a clause names `Count`, entries at constant indices and, also for an array, a condition for every entry, and the message of a refuted rule shows what came back. Nothing that is trusted changes: the axioms, the model,
-`Rule.lean`, the assumptions and the lock are the same, and only the proof search is extended. A method cannot make a list yet (#573, #569).
+`Rule.lean`, the assumptions and the lock are the same, and only the proof search is extended.
 Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1, with #579 and `dev/1.6.0` up to #641 merged: the Release build, the proof library with both conformance targets, the unit tests (4795 and 1803), 73 end-to-end tests about results that are lists, new arrays, searches, conditions over entries, tuples and the skill, and in Release the samples
 `Programs` (93 of 93 proven) and `Refuted` (160 of 160 refuted). **Not run when this was written:** the other end-to-end tests, the other parts of `eng/acceptance/run.sh`, among them `RefutedDebug`, `Filing` and `Invoice`, and the coverage.
 

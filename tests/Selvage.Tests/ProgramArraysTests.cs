@@ -154,7 +154,7 @@ public sealed class ProgramArraysTests
     [DataRow("public static Version[] M(int a) => new Version[2];", "T::M creates an array of System.Version (IL offset 1)")]
     [DataRow("public static DayOfWeek[] M(int a) => new DayOfWeek[2];", "T::M creates an array of System.DayOfWeek (IL offset 1)", DisplayName = "enum of another assembly")]
     [DataRow("public static int[][] M(int a) => new int[2][];", "T::M creates an array of arrays or generic types (IL offset 1)")]
-    [DataRow("public static int[] M(IEnumerable<int> a) => [.. a];", "T::M uses a generic method outside the profile", DisplayName = "spread")]
+    [DataRow("public static int[] M(IEnumerable<int> a) => [1, .. a];", "which is not part of the assembly", DisplayName = "spread behind an entry")]
     [DataRow("public static IReadOnlyList<int> M(int a) => [a, a];", "which is not part of the assembly", DisplayName = "collection expression for an interface")]
     [DataRow("public static List<int> M(int a) => [a, a];", "outside the profile", DisplayName = "collection expression for a list")]
     [DataRow("public static double[] M(int a) => [];", "uses a generic method outside the profile", DisplayName = "Array.Empty of a type that is not described")]

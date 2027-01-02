@@ -18,17 +18,34 @@ noncomputable def applyWrites (E : Env) (a f : Nat) (v : Value) : List (Loc × N
   | [] => v
   | (l, f', u) :: rest => if f' = f ∧ E.loc l = some a then u.den E else applyWrites E a f v rest
 
+/-- What the result of a query holds while the query is asked. It stands where the slots do whose value does not matter: first how many there are, then the entries. -/
+def Env.grown (E : Env) : List Value := match E.junk 0 with
+  | .code n => (List.range n).map fun i => E.junk (i + 1)
+  | _ => []
+
+/-- The entry at this position meets the condition of the scan. -/
+noncomputable def Env.meets (E : Env) (s : Scan) (i : Nat) : Bool := @decide ((E.at i fun _ => .code 0).prop s.holds) (Classical.propDecidable _)
+
+/-- What a query over `s.of` leaves, where the positions that meet the condition give this value (ADR-75). -/
+noncomputable def Env.gathered (E : Env) (s : Scan) (gives : SVal) : List Value :=
+  Program.gathered (E.meets s) (fun i => gives.den (E.at i fun _ => .code 0)) (E.items (E.loc s.of)).length
+
 def SObj.Rep (E : Env) (i : Image) : SObj → Obj → Prop
   | .inst c fields, o => ∃ values, o = .inst (some c.token) c.bases values ∧
-      ∀ f fd, i.field f = some fd → values f = ((assoc fields f).getD (szero fd.kind)).den E
+      ∀ f fd, i.field f = some fd → ((assoc fields f).getD (szero fd.kind)).isJunk = false → values f = ((assoc fields f).getD (szero fd.kind)).den E
   | .delegate t m, o => o = .delegate (t.den E).address m
   | .comparer t m, o => o = .comparer (t.den E).address m
   | .items elem vs, o => o = .items false elem (vs.map (SVal.den E))
+  | .growing l elem, o => o = .items l elem E.grown
+  | .gathered l elem s gives _, o => o = .items l elem (E.gathered s gives)
 
 def SObj.Ok (E : Env) (n : Nat) : SObj → Prop
   | .inst _ fields => ∀ e ∈ fields, e.2.Ok E n
   | .delegate t _ | .comparer t _ => t.Ok E n ∧ ∀ l, t = .loc l → E.loc l ≠ none
   | .items _ vs => vs.length ≤ 0x7FFFFFC7 ∧ ∀ v ∈ vs, v.Ok E n
+  | .growing _ _ => True
+  | .gathered _ _ s gives size => E.int size = (E.gathered s gives).length ∧ E.int size ≤ 0x7FFFFFC7 ∧ s.simple = true ∧ s.of.fixed = true ∧ gives.simple = true ∧
+    (locItems E.image E.params s.of).isSome = true ∧ ∀ i < (E.items (E.loc s.of)).length, E.meets s i = true → ∀ junk, gives.Ok (E.at i junk) 0
 
 structure Rep (E : Env) (w : SWorld) (W : World) : Prop where
   size : W.heap.length = E.world.heap.length + w.news.length
@@ -339,7 +356,8 @@ theorem isinstVC_sound {v : SVal} {cls : Nat} {w : SWorld} {W : World} {k : SVal
     (hv : v.Ok E w.news.length) (h : (isinstVC E.image E.params v cls w k).holds E) :
     ∃ u w', w.Same w' ∧ Rep E w' W ∧ u.Ok E w.news.length ∧ (u = .null ∨ u = v) ∧ (k u w').holds E ∧
       ((v.den E = .ref none ∧ u.den E = .ref none) ∨ ∃ a exact types values, v.den E = .ref (some a) ∧
-        W.heap[a]? = some (.inst exact types values) ∧ u.den E = .ref (if types.contains cls then some a else none)) := by
+        (W.heap[a]? = some (.inst exact types values) ∧ u.den E = .ref (if types.contains cls then some a else none) ∨
+          ∃ list elem vs, W.heap[a]? = some (.items list elem vs) ∧ u = .null)) := by
   unfold isinstVC at h
   split at h
   · exact ⟨.null, w, .refl w, hr, trivial, .inl rfl, h, .inl ⟨rfl, rfl⟩⟩
@@ -347,7 +365,7 @@ theorem isinstVC_sound {v : SVal} {cls : Nat} {w : SWorld} {W : World} {k : SVal
     split at h
     · rename_i c fields hn
       obtain ⟨O, hO, values, rfl, _⟩ := hr.news n _ hn
-      refine ⟨_, w, .refl w, hr, ?_, ?_, h, .inr ⟨_, _, _, _, rfl, hO, ?_⟩⟩
+      refine ⟨_, w, .refl w, hr, ?_, ?_, h, .inr ⟨_, _, _, _, rfl, .inl ⟨hO, ?_⟩⟩⟩
       · split
         · exact hv
         · trivial
@@ -355,8 +373,23 @@ theorem isinstVC_sound {v : SVal} {cls : Nat} {w : SWorld} {W : World} {k : SVal
         · exact .inr rfl
         · exact .inl rfl
       · split <;> simp [SVal.den, *]
+    · rename_i hn
+      obtain ⟨O, hO, rfl⟩ := hr.news n _ hn
+      exact ⟨.null, w, .refl w, hr, trivial, .inl rfl, h, .inr ⟨_, none, [], fun _ => .ref none, rfl, .inr ⟨_, _, _, hO, rfl⟩⟩⟩
+    · rename_i hn
+      obtain ⟨O, hO, rfl⟩ := hr.news n _ hn
+      exact ⟨.null, w, .refl w, hr, trivial, .inl rfl, h, .inr ⟨_, none, [], fun _ => .ref none, rfl, .inr ⟨_, _, _, hO, rfl⟩⟩⟩
     · exact h.elim
   · rename_i l
+    split at h
+    · rename_i hli
+      obtain ⟨⟨b, elem⟩, hli⟩ := Option.isSome_iff_exists.mp hli
+      refine ⟨.null, w, .refl w, hr, trivial, .inl rfl, h, ?_⟩
+      cases hx : E.loc l with
+      | none => exact .inl ⟨by simp [SVal.den, hx], rfl⟩
+      | some a =>
+        obtain ⟨vs, hvs⟩ := hv.2 _ _ hli a hx
+        exact .inr ⟨a, none, [], fun _ => .ref none, by simp [SVal.den, hx], .inr ⟨_, _, _, hr.arrays a _ _ _ hvs, rfl⟩⟩
     split at h
     · rename_i c hcls
       split at h
@@ -368,7 +401,7 @@ theorem isinstVC_sound {v : SVal} {cls : Nat} {w : SWorld} {W : World} {k : SVal
           obtain ⟨exact, types, values, ho, hsub, _⟩ := known_inst hv hx hcls
           obtain ⟨values', ho', _⟩ := hr.old a _ _ _ ho
           have : types.contains cls = true := by simp only [List.contains_iff_mem] at hin ⊢; exact hsub _ hin
-          exact .inr ⟨a, exact, types, values', by simp [SVal.den, hx], ho', by simp only [SVal.den, hx, this, ite_true]⟩
+          exact .inr ⟨a, exact, types, values', by simp [SVal.den, hx], .inl ⟨ho', by simp only [SVal.den, hx, this, ite_true]⟩⟩
       · split at h
         · rename_i hf
           obtain ⟨b, w1, hs, hp1, hb, h⟩ := branch_sound hr.path h
@@ -383,7 +416,7 @@ theorem isinstVC_sound {v : SVal} {cls : Nat} {w : SWorld} {W : World} {k : SVal
             simp only [Bool.false_eq_true, ite_false] at h
             obtain ⟨b, w2, hs2, hp2, hb2, h⟩ := branch_sound hp1 h
             rw [ofClass_iff hx ho hf] at hb2
-            refine ⟨_, w2, hs.trans hs2, (hr.same hs hp1).same hs2 hp2, ?_, ?_, h, .inr ⟨a, exact, types, values', by simp [SVal.den, hx], ho', ?_⟩⟩
+            refine ⟨_, w2, hs.trans hs2, (hr.same hs hp1).same hs2 hp2, ?_, ?_, h, .inr ⟨a, exact, types, values', by simp [SVal.den, hx], .inl ⟨ho', ?_⟩⟩⟩
             · cases b
               · trivial
               · exact hv
@@ -411,11 +444,12 @@ theorem castVC_sound {v : SVal} {cls : Nat} {w : SWorld} {W : World} {k : SVal �
         ((v.den E = .ref none ∧ u.den E = .ref none) ∨ ∃ a exact types values, v.den E = .ref (some a) ∧
           W.heap[a]? = some (.inst exact types values) ∧ types.contains cls = true ∧ u.den E = .ref (some a)) := by
     refine ⟨u, w', h1, h2, hu, hk, ?_⟩
-    rcases h3 with h3 | ⟨a, exact, types, values, e1, e2, e3⟩
+    rcases h3 with h3 | ⟨a, exact, types, values, e1, ⟨e2, e3⟩ | ⟨_, _, _, _, rfl⟩⟩
     · exact .inl h3
     · cases ht : types.contains cls with
       | true => exact .inr ⟨a, exact, types, values, e1, e2, ht, by rw [ht] at e3; simpa using e3⟩
       | false => rw [ht] at e3; rw [hn (by simpa using e3)] at e1; cases e1
+    · rw [hn rfl] at e1; cases e1
   split at h
   · exact found h fun _ => rfl
   · obtain ⟨hl, h⟩ := need_sound h
@@ -455,7 +489,7 @@ theorem loadVC_sound (hE : E.world.Ok E.image) {v : SVal} {f : Nat} {old : Bool}
           | none => exact ok_szero _ _
           | some u => exact hr.newsOk _ (List.mem_of_getElem? hn) _ (assoc_mem ha)
         · simp only [Bool.not_eq_true] at hold
-          simp only [Image.load, hf, hold, Bool.false_eq_true, ite_false, hO, ite_eq_left hc, hval f fd hf]
+          simp only [Image.load, hf, hold, Bool.false_eq_true, ite_false, hO, ite_eq_left hc.1, hval f fd hf hc.2]
       · exact h.elim
     · exact h.elim
   · rename_i l
@@ -551,6 +585,16 @@ theorem stepVC_sound (hE : E.world.Ok E.image) {v : SVal} {f : Nat} {old : Bool}
           | some j => rw [he] at hu; exact hok.2 u (List.mem_of_getElem? hu)
         · simp only [hold, Bool.false_eq_true, ite_false, Image.step, hO, ite_eq_right hf]
           cases entryOf f <;> simp
+    · rename_i hn
+      split at h
+      case isFalse => exact h.elim
+      rename_i hc
+      obtain ⟨rfl, rfl⟩ := hc
+      obtain ⟨O, hO, rfl⟩ := hr.news n _ hn
+      obtain ⟨hsize, hmax, _⟩ := hr.newsOk _ (List.mem_of_getElem? hn)
+      refine ⟨_, w, .refl w, hr, h, ?_, .inr ⟨_, rfl, ?_⟩⟩
+      · intro u hu; cases hu; simp only [SVal.Ok]; unfold In32; omega
+      · simp only [Bool.false_eq_true, ite_false, Image.step, hO, ite_true, Option.map_some, SVal.den, hsize, BitVec.ofInt_natCast]
     · exact other h
   · rename_i l
     split at h
@@ -615,6 +659,8 @@ theorem SObj.Ok.mono {n m : Nat} {o : SObj} (h : o.Ok E n) (hm : n ≤ m) : o.Ok
   | inst c fs => exact fun e he => (h e he).mono hm
   | delegate t m' | comparer t m' => exact ⟨SVal.Ok.mono h.1 hm, h.2⟩
   | items elem vs => exact ⟨h.1, fun v hv => (h.2 v hv).mono hm⟩
+  | growing => trivial
+  | gathered => exact h
 
 theorem storeVC_sound {o v : SVal} {f : Nat} {w : SWorld} {W : World} {k : SWorld → VC} (hr : Rep E w W)
     (ho : o.Ok E w.news.length) (hv : v.Ok E w.news.length) (h : (storeVC E.image E.params o f v w k).holds E) :
@@ -665,12 +711,13 @@ theorem storeVC_sound {o v : SVal} {f : Nat} {w : SWorld} {W : World} {k : SWorl
             by_cases e : n = n'
             · subst e
               simp only [ite_true, hlt, Option.some.injEq] at hn'; subst hn'
-              refine ⟨_, by simp only [ite_true, hO, Option.map_some]; rfl, _, rfl, fun f' fd' hf' => ?_⟩
+              refine ⟨_, by simp only [ite_true, hO, Option.map_some]; rfl, _, rfl, fun f' fd' hf' hj => ?_⟩
               simp only [assoc]
               by_cases e : f' = f
               · subst e; simp
               · have e' : ¬ f = f' := fun h => e h.symm
-                simp only [e, e', ite_false]; exact hval f' fd' hf'
+                simp only [assoc, e', ite_false] at hj
+                simp only [e, e', ite_false]; exact hval f' fd' hf' hj
             · simp only [e, ite_false] at hn' ⊢
               exact hr.news n' o' hn'
           statics := hr.statics

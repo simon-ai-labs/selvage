@@ -267,6 +267,16 @@ public sealed class ProjectForecastTests
                 return b > 100 || a.All(x => x > 3);
             }
 
+            public static int Counts(int[] a, int b)
+            {
+                if (b > 100)
+                {
+                    b = b * 2;
+                }
+
+                return b + a.Where(x => x > 3).Count();
+            }
+
             public static IEnumerable<int> Made()
             {
                 yield return 1;
@@ -284,6 +294,7 @@ public sealed class ProjectForecastTests
     [DataRow("Asks(System.Collections.Generic.List<string>, int)", 76, "System.Linq.Enumerable.All asks a function for entries that are strings", DisplayName = "strings in a condition")] // issue 571
     [DataRow("Frozen(System.Collections.Immutable.ImmutableArray<int>, int)", 86, "uses System.Collections.Immutable", DisplayName = "a member of an ImmutableArray that is not described")] // issue 571
     [DataRow("Passed(System.Collections.Generic.IEnumerable<int>, int)", 91, "takes an IEnumerable<T>", DisplayName = "a sequence of the assembly, which no instruction shows")] // issue 571
+    [DataRow("Counts(int[], int)", 101, "uses a query of Where or Select for something else", DisplayName = "a query that no ToArray and no ToList ends")] // issue 569
     public void TheReasonOfATupleATextOrASearchStandsThereToo(string method, int line, string reason) // issues 568, 574, 579
     {
         var found = Forecast(Later).Single(m => m.Method == "T." + method);

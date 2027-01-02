@@ -984,6 +984,17 @@ theorem learn_sound {path : List (Term × Bool)} (hp : PathOk E path) {q : Term}
 @[simp] theorem prop_mkIff (p q : Term) : E.prop (p.mkIff q) ↔ (E.prop p ↔ E.prop q) := by
   unfold Term.mkIff; split <;> simp [Env.prop]
 
+theorem pathVC_sound {path : List (Term × Bool)} (hp : PathOk E path) {v : VC} (h : (pathVC path v).holds E) : v.holds E := by
+  induction path with
+  | nil => exact h
+  | cons e rest ih =>
+    obtain ⟨t, b⟩ := e
+    refine ih (fun e he => hp e (List.mem_cons_of_mem _ he)) (h ?_)
+    have := hp (t, b) (List.mem_cons_self ..)
+    cases b with
+    | true => exact this.mp rfl
+    | false => exact fun ht => Bool.false_ne_true (this.mpr ht)
+
 theorem under_sound {path : List (Term × Bool)} (hp : PathOk E path) (q : Term) : E.prop (q.under path) ↔ E.prop q := by
   induction q with
   | tt | ff => rfl

@@ -206,6 +206,7 @@ public static partial class ProgramExtractor
         private readonly ProgramTables tables;
         private readonly VirtualCalls calls;
         private readonly StaticFields staticFields;
+        private readonly QueryRows queries;
 
         public Reader(ProgramSource source, IReadOnlyDictionary<string, ProgramKind> foreign, Func<string, BigInteger>? texts, bool floatingPoint)
         {
@@ -217,6 +218,7 @@ public static partial class ProgramExtractor
             tables = new(image, kinds, loading, texts);
             calls = new(image, kinds, tables, Method, pending.Enqueue);
             staticFields = new(source, kinds, access, loading, tables, pending.Enqueue);
+            queries = new(kinds, tables, calls);
         }
 
         /// <summary>The texts the contract names.</summary>
@@ -294,6 +296,7 @@ public static partial class ProgramExtractor
                 calls.Dispatch();
             }
 
+            queries.Finish();
             DescribeTuples();
             var tuples = tables.Classes.Keys.Where(kinds.Tuples.ContainsKey).Select(t => kinds.Tuples[t]).ToList();
             foreach (var part in ofTuples)
@@ -975,6 +978,7 @@ public static partial class ProgramExtractor
             (r, c) => r.Empty(c),
             (r, c) => r.Predicate(c),
             (r, c) => r.Search(c),
+            (r, c) => r.Queried(c),
             (r, c) => r.OrDefault(c),
             (r, c) => r.Linq(c),
         ];
@@ -1072,7 +1076,7 @@ public static partial class ProgramExtractor
 
             if (member is not { } known || !Describe(new((int)i.Operand, specification, known)))
             {
-                throw new Refused($"{from} uses a generic method outside the profile (IL offset {i.Offset}). Of System.Linq it holds Any, Count, and All, Any, Count, First and FirstOrDefault with a condition, for entries that are no structs, and SequenceEqual with an explicit supported comparer or two Reverse<int> calls on int arrays.");
+                throw new Refused($"{from} uses a generic method outside the profile (IL offset {i.Offset}). Of System.Linq it holds Any, Count, and All, Any, Count, First and FirstOrDefault with a condition, for entries that are no structs, Where and Select with ToArray or ToList behind them, for entries that are no structs or strings, and SequenceEqual with an explicit supported comparer or two Reverse<int> calls on int arrays.");
             }
 
             RequireDeclared((MemberReferenceHandle)specification.Method, i, from);

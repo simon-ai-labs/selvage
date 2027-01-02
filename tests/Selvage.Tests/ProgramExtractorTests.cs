@@ -1290,8 +1290,8 @@ public sealed class ProgramExtractorTests
 
     /// <summary>A query calls its functions when it is read. Nothing in the model is one.</summary>
     [TestMethod] // issue 571
-    [DataRow("public static bool M(IEnumerable<int> a) => a.Where(x => x > 0).All(x => x > 1);", "a generic method outside the profile")]
-    [DataRow("public static bool M(IEnumerable<int> a) => Own(a.Select(x => x + 1)); static bool Own(IEnumerable<int> a) => a.All(x => x > 0);", "a generic method outside the profile")]
+    [DataRow("public static bool M(IEnumerable<int> a) => a.Where(x => x > 0).All(x => x > 1);", "uses a query of Where or Select for something else")]
+    [DataRow("public static bool M(IEnumerable<int> a) => Own(a.Select(x => x + 1)); static bool Own(IEnumerable<int> a) => a.All(x => x > 0);", "uses a query of Where or Select for something else")]
     [DataRow("public static bool M(IEnumerable<int> a) { foreach (var x in a) if (x < 0) return false; return true; }", "::GetEnumerator")]
     [DataRow("public static bool M(IEnumerable<int> a, IEnumerable<int> b) => a.SequenceEqual(b, EqualityComparer<int>.Create((x, y) => x == y));", "SequenceEqual on an IEnumerable<T>", DisplayName = "the number of calls depends on whether .NET can ask for the length")]
     public void QueryAndOtherReadingOfASequenceIsRefused(string members, string reason)
@@ -1300,6 +1300,93 @@ public sealed class ProgramExtractorTests
         var extraction = ProgramExtractor.Extract(image, TestImage.Method(image), []);
 
         StringAssert.Contains(extraction.Unsupported ?? extraction.Uncovered, reason);
+    }
+
+    /// <summary>Where, Select, ToArray and ToList (ADR-75): the classes of a query, its methods and the loop of the end, in which nothing is a loop of the method.</summary>
+    [TestMethod] // issue 569
+    [DataRow("public static int[] M(int[] a) => a.Where(x => x > 0).ToArray();", "ToArray, Where")]
+    [DataRow("public static List<int> M(List<int> a) => a.Select(x => x + 1).ToList();", "Select, ToList")]
+    [DataRow("public static List<long> M(IReadOnlyList<int> a) => a.Select(x => (long)x).Where(x => x > 1).ToList();", "Select, ToList, Where", DisplayName = "entries of another type")]
+    [DataRow("public static int M(int[] a) { var q = a.Where(x => x > 0); return q.ToArray().Length - q.ToList().Count; }", "ToArray, ToList, Where", DisplayName = "a query in a local variable, used twice")]
+    [DataRow("public static int[] M(int[] a, bool b) { IEnumerable<int> q = a; if (b) q = q.Where(x => x > 0); return q.ToArray(); }", "ToArray, Where", DisplayName = "a query on one path")]
+    [DataRow("public sealed class C { public int V; } public static C[] M(List<C> a) => a.Where(x => x != null).ToArray();", "ToArray, Where")]
+    [DataRow("public static List<int> M(int[] a) => a.ToList();", "ToList")]
+    [DataRow("public static int[] M(IEnumerable<int> a) => [.. a];", "ToArray", DisplayName = "a spread alone")]
+    public void QueriesOverASequenceAreRead(string members, string names)
+    {
+        foreach (var optimization in new[] { OptimizationLevel.Debug, OptimizationLevel.Release })
+        {
+            var image = TestAssemblies.Compile("Queries", $"using System; using System.Collections.Generic; using System.Linq; {Types} public static class T {{ {members} }}", optimization: optimization);
+            var extraction = ProgramExtractor.Extract(image, TestImage.Method(image), []);
+            Assert.IsNotNull(extraction.Image, extraction.Unsupported);
+            Assert.IsNull(extraction.Uncovered, extraction.Uncovered);
+            const string linq = "System.Linq.Enumerable::";
+            Assert.AreEqual(names, string.Join(", ", extraction.Image.Methods.Where(m => m.Token >> 24 == 0x2B).Select(m => m.Name[linq.Length..]).Distinct().Order(StringComparer.Ordinal)));
+            CollectionAssert.AllItemsAreUnique(extraction.Image.Methods.Select(m => m.Token).Concat(extraction.Image.Externals.Select(e => e.Token)).Concat(extraction.Image.Fields.Select(f => f.Token)).Concat(extraction.Image.Classes.Select(c => c.Token)).ToList());
+        }
+    }
+
+    /// <summary>A query that somebody else gets, or that is used for something else than an end, is refused and never accepted silently (ADR-75).</summary>
+    [TestMethod] // issue 569
+    [DataRow("static IEnumerable<int> Kept; public static void M(int[] a) { Kept = a.Where(x => x > 0); }", DisplayName = "a static field")]
+    [DataRow("public sealed class C { public IEnumerable<int> Q; } public static void M(C c, int[] a) { c.Q = a.Select(x => x); }", DisplayName = "a field")]
+    [DataRow("public static IEnumerable<int> M(int[] a) => a.Where(x => x > 0);", DisplayName = "the result")]
+    [DataRow("static IEnumerable<int> Out(int[] a) => a.Where(x => x > 0); public static int M(int[] a) => Out(a).ToArray().Length;", DisplayName = "the result of another method")]
+    [DataRow("static int In(IEnumerable<int> q) => 1; public static int M(int[] a) => In(a.Where(x => x > 0));", DisplayName = "an argument")]
+    [DataRow("static int In(IEnumerable<int> q) => 1; public static int M(int[] a, bool b) { IEnumerable<int> q = a; if (b) q = a.Where(x => x > 0); return In(q); }", DisplayName = "an argument on one path")]
+    [DataRow("public static int M(int[] a) { var q = a.Where(x => x > 0); Func<int> f = () => q.ToArray().Length; return f(); }", DisplayName = "captured")]
+    [DataRow("public static bool M(int[] a) => a.Where(x => x > 0) == null;", DisplayName = "compared with null")]
+    [DataRow("public static bool M(int[] a) => a.Where(x => x > 0) == a.Where(x => x > 0);", DisplayName = "compared")]
+    [DataRow("public static bool M(int[] a) => a.Where(x => x > 0) is int[];", DisplayName = "asked for its type")]
+    [DataRow("public static object M(int[] a) { object q = a.Where(x => x > 0); return q; }", DisplayName = "in a variable of another type")]
+    [DataRow("public static int M(int[] a) { IEnumerable<int>[] q = new IEnumerable<int>[1]; q[0] = a.Where(x => x > 0); return 1; }", DisplayName = "in an array")]
+    [DataRow("public static bool M(int[] a) => a.Where(x => x > 0).Any();")]
+    [DataRow("public static int M(int[] a) => a.Where(x => x > 0).Count();")]
+    [DataRow("public static int M(int[] a) => a.Select(x => x + 1).First(x => x > 0);")]
+    [DataRow("public static bool M(int[] a) => a.Select(x => x + 1).All(x => x > 0);")]
+    [DataRow("public static int M(int[] a) { var n = 0; foreach (var x in a.Where(x => x > 0)) n = x; return n; }", DisplayName = "foreach")]
+    public void AQueryThatLeavesTheMethodIsRefused(string members)
+    {
+        foreach (var optimization in new[] { OptimizationLevel.Debug, OptimizationLevel.Release })
+        {
+            var image = TestAssemblies.Compile("Queries", $"using System; using System.Collections.Generic; using System.Linq; {Types} public static class T {{ {members} }}", optimization: optimization);
+            var extraction = ProgramExtractor.Extract(image, TestImage.Method(image), []);
+            Assert.IsNotNull(extraction.Unsupported ?? extraction.Uncovered, members);
+            Console.WriteLine($"{members}: {extraction.Unsupported ?? extraction.Uncovered}");
+        }
+    }
+
+    [TestMethod] // issue 569
+    [DataRow("public static int[] M(int[] a) => a.Where((x, i) => x > i).ToArray();", DisplayName = "with the position")]
+    [DataRow("public static int[] M(int[] a) => a.Select((x, i) => x + i).ToArray();", DisplayName = "with the position in Select")]
+    [DataRow("public static int?[] M(int[] a) => a.Select(x => (int?)x).ToArray();")]
+    [DataRow("public static int M((int A, int B)[] a) => a.Where(x => x.A > 0).ToArray().Length;", DisplayName = "a tuple")]
+    [DataRow("public struct P { public int X; } public static int M(List<P> a) => a.Where(x => x.X > 0).ToList().Count;", DisplayName = "a list of structs")]
+    [DataRow("public struct P { public int X; } public static int M(List<P> a) => a.ToList().Count;", DisplayName = "a copy of a list of structs")]
+    [DataRow("public struct P { public int X; } public static int M(List<P> a) => a.Select(x => x.X).ToArray().Length;", DisplayName = "numbers of structs")]
+    [DataRow("public static int M(List<(int A, int B)> a) => a.Where(x => x.A > 0).ToList().Count;", DisplayName = "a list of tuples")]
+    [DataRow("public static int M(int[] a) => a.Select(x => (x, x)).ToList().Count;", DisplayName = "numbers to tuples")]
+    [DataRow("public static int M(int[] a) => a.Skip(1).ToArray().Length;")]
+    [DataRow("public static int M(int[] a) => a.ToHashSet().Count;")]
+    public void OtherQueriesStayUnknown(string members)
+    {
+        var image = Compile(members, "using System.Collections.Generic; using System.Linq; " + Types);
+        var extraction = ProgramExtractor.Extract(image, TestImage.Method(image), []);
+        StringAssert.Contains(extraction.Unsupported ?? extraction.Uncovered, "outside the profile");
+    }
+
+    /// <summary>An empty result of ToArray is the array that Array.Empty gives: one row for both.</summary>
+    [TestMethod] // issue 569
+    public void TheEmptyArrayOfAQueryIsTheOneOfTheProgram()
+    {
+        foreach (var (members, token) in new[] { ("public static bool M(int[] a) => a.Where(x => x > 0).ToArray() == Array.Empty<int>();", 0x2B), ("public static bool M(int[] a) => Array.Empty<long>() == null && a.Where(x => x > 0).ToArray() == a;", 0x74) })
+        {
+            var image = Compile(members, "using System; using System.Collections.Generic; using System.Linq; " + Types);
+            var program = ProgramExtractor.Extract(image, TestImage.Method(image), []).Image!;
+            var empty = program.Statics.Single(s => s.Empty is { Shape: ProgramShape.Int32 });
+            Assert.AreEqual(token, empty.Token >> 24);
+            Assert.AreEqual(empty.Token, (int)program.Methods.Single(m => m.Name.EndsWith("::ToArray", StringComparison.Ordinal)).Code.Instructions.Single(i => i.Op == ProgramOp.Ldsfld).Operand);
+        }
     }
 
     private const string Shown = """
