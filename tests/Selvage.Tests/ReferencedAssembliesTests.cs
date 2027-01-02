@@ -109,7 +109,7 @@ public sealed partial class ReferencedAssembliesTests
         // The offset is that of the instruction in the DLL of the test.
         var image = Subject(code);
 
-        Assert.IsNull(Reason(image, Lib()), Reason(image, Lib()));
+        Expect.Accepted(Reason(image, Lib()));
         Assert.AreEqual("True", Run(image, Lib()));
         Assert.AreEqual(reason, Reason(image, library));
         Assert.AreEqual(thrown, Run(image, library));
@@ -132,7 +132,7 @@ public sealed partial class ReferencedAssembliesTests
         var call = thrown is null ? "if (K.Of(null)) throw new Exception(\"\");" : "if (K.Has()) throw new Exception(\"\");";
         var image = Subject(call, $"public class {type} public static bool Has() => true; }} public class Box<P> {{ }}");
 
-        Assert.IsNull(Reason(image, Lib()), Reason(image, Lib()));
+        Expect.Accepted(Reason(image, Lib()));
         Assert.AreEqual("True", Run(image, Lib()));
         Assert.AreEqual($"T::M needs {reason}; that is outside the profile.", Reason(image, Lib(from, to)));
         Assert.AreEqual(thrown ?? "True", Run(image, Lib(from, to)));
@@ -160,8 +160,8 @@ public sealed partial class ReferencedAssembliesTests
             public class Box<P> where P : allows ref struct { }
             public ref struct Held { Its.S s; public static bool Of() => true; }
             """, references: Lib(before, any + before));
-        Assert.IsNull(Reason(image, Lib(before, any + before)), Reason(image, Lib(before, any + before)));
-        Assert.IsNull(Reason(image, Lib(before, any + "public ref struct S {")), Reason(image, Lib(before, any + "public ref struct S {")));
+        Expect.Accepted(Reason(image, Lib(before, any + before)));
+        Expect.Accepted(Reason(image, Lib(before, any + "public ref struct S {")));
         Assert.AreEqual("True", Run(image, Lib(before, any + "public ref struct S {")));
     }
 
@@ -171,7 +171,7 @@ public sealed partial class ReferencedAssembliesTests
     {
         Assert.AreEqual("T::M uses System.TimeSpan::.ctor, but its type is a struct in .NET (IL offset 6); that is outside the profile.", Reason(Subject("_ = new TimeSpan(5); throw new Exception(\"\");")));
         var described = Subject("K.Of(a);", "public static class K { public static void Of(int? a) { if (a.HasValue) throw new Exception(\"\"); } }");
-        Assert.IsNull(Reason(described), "The model describes Nullable: " + Reason(described));
+        Expect.Accepted(Reason(described), "The model describes Nullable:");
     }
 
     /// <summary>The runtime finds all of these.</summary>
@@ -187,7 +187,7 @@ public sealed partial class ReferencedAssembliesTests
     public void ALibraryThatHasItInAnotherPlaceIsAccepted(string code, string from, string to)
     {
         var image = Subject(code);
-        Assert.IsNull(Reason(image, Lib(from, to)), Reason(image, Lib(from, to)));
+        Expect.Accepted(Reason(image, Lib(from, to)));
         Assert.AreEqual("True", Run(image, Lib(from, to)));
     }
 
@@ -209,7 +209,7 @@ public sealed partial class ReferencedAssembliesTests
     public void AGenericMethodHasToBeThere()
     {
         var described = TestAssemblies.Compile("App", "using System.Linq; public static class T { public static bool M(int[] a) => Enumerable.SequenceEqual(Enumerable.Reverse(a), Enumerable.Reverse(a)); }");
-        Assert.IsNull(Reason(described), Reason(described));
+        Expect.Accepted(Reason(described));
         Assert.AreEqual("T::M uses System.Linq.Enumerable::Reverse, which System.Linq.dll does not have (IL offset 1); the runtime throws there.",
             Reason(described, TestAssemblies.Compile("System.Linq", "[assembly: System.Reflection.AssemblyVersion(\"99.0.0.0\")] namespace System.Linq { public static class Enumerable { } }")));
 
@@ -244,7 +244,7 @@ public sealed partial class ReferencedAssembliesTests
         using var directory = new TempDirectory();
         var file = Path.Combine(directory.Path, "lib.dll");
         File.WriteAllBytes(file, Lib());
-        Assert.IsNull(Reason(image, directory.Path), "The name counts without upper and lower case.");
+        Expect.Accepted(Reason(image, directory.Path), "The name counts without upper and lower case.");
 
         File.WriteAllBytes(file, TestAssemblies.Compile("Other", Library));
         Assert.AreEqual("T::M uses Its.L::F, but Lib.dll is the assembly Other (IL offset 4); that is outside the profile.", Reason(image, directory.Path));
@@ -302,8 +302,8 @@ public sealed partial class ReferencedAssembliesTests
 
         // If the DLL itself is built for a platform, the process is one of that.
         var foreigner = TestAssemblies.Compile("App", code, other, references: Lib());
-        Assert.IsNull(Reason(foreigner, Built(other)), Reason(foreigner, Built(other)));
-        Assert.IsNull(Reason(foreigner, Lib()));
+        Expect.Accepted(Reason(foreigner, Built(other)));
+        Expect.Accepted(Reason(foreigner, Lib()));
         Assert.AreEqual(foreign, Reason(foreigner, Built(own)));
     }
 
@@ -349,7 +349,7 @@ public sealed partial class ReferencedAssembliesTests
         var image = Subject("throw new Exception(Its.L.F());");
         var there = TestAssemblies.Compile("There", version + "namespace Its { public class L { public static string F() => \"\"; } }");
         var forwarding = TestAssemblies.Compile("Lib", version.Replace("]", "][assembly: System.Runtime.CompilerServices.TypeForwardedTo(typeof(Its.L))]", StringComparison.Ordinal), references: there);
-        Assert.IsNull(Reason(image, forwarding, there));
+        Expect.Accepted(Reason(image, forwarding, there));
         Assert.AreEqual("True", Run(image, forwarding, there));
 
         var without = TestAssemblies.Compile("There", version + "namespace Its { public class L { } }");
@@ -389,13 +389,13 @@ public sealed partial class ReferencedAssembliesTests
         var version = installed.GetName().Version!.ToString();
         var image = TestAssemblies.Compile("App", $"using System; using {Immutable}; public static class T {{ public static bool M(int a) {{ if (a < 0) throw new Exception(((ImmutableList<int>)null).Clear().ToString()); return true; }} }}",
             references: File.ReadAllBytes(installed.Location));
-        Assert.IsNull(Reason(image));
+        Expect.Accepted(Reason(image));
         const string gone = $"T::M uses {Immutable}.ImmutableList`1::Clear, which {Immutable}.dll does not have (IL offset 5); the runtime throws there.";
         Assert.AreEqual(gone, Reason(image, OwnImmutable("99.0.0.0", "1.0.0.0")));
         Assert.AreEqual(gone, Reason(image, OwnImmutable(version, "99.0.0.0")), "The same version of the assembly, a higher one of the file.");
-        Assert.IsNull(Reason(image, OwnImmutable(version, file)), "Both are the same.");
-        Assert.IsNull(Reason(image, OwnImmutable(version, "1.0.0.0")));
-        Assert.IsNull(Reason(image, OwnImmutable("1.0.0.0", "99.0.0.0")));
+        Expect.Accepted(Reason(image, OwnImmutable(version, file)), "Both are the same.");
+        Expect.Accepted(Reason(image, OwnImmutable(version, "1.0.0.0")));
+        Expect.Accepted(Reason(image, OwnImmutable("1.0.0.0", "99.0.0.0")));
 
         using var directory = new TempDirectory();
         File.WriteAllText(Path.Combine(directory.Path, Immutable + ".dll"), "no assembly");
@@ -412,7 +412,7 @@ public sealed partial class ReferencedAssembliesTests
             references: OwnImmutable(asked, asked, "public static string New() => null;"));
         var beside = OwnImmutable("99.0.0.0", "99.0.0.0", "public static string New() => null;");
         Assert.AreEqual($"T::M uses {Immutable}.ImmutableList`1::New, which .NET does not have (IL offset 4); the runtime throws there.", Reason(App("1.0.0.0"), beside));
-        Assert.IsNull(Reason(App("99.0.0.0"), beside), Reason(App("99.0.0.0"), beside));
+        Expect.Accepted(Reason(App("99.0.0.0"), beside));
     }
 
     /// <summary>ASP.NET Core comes with .NET, but in a directory of its own. Whether it or a file of the name next to the DLL runs is up to the application, so both have to have the member.</summary>
@@ -423,7 +423,7 @@ public sealed partial class ReferencedAssembliesTests
         var core = new DirectoryInfo(System.Runtime.InteropServices.RuntimeEnvironment.GetRuntimeDirectory());
         var file = Path.Combine(core.Parent!.Parent!.FullName, "Microsoft.AspNetCore.App", core.Name, name + ".dll");
         var image = TestAssemblies.Compile("App", $"using System; public static class T {{ public static bool M(int a) {{ if (a < 0) throw new Exception({name}.ReasonPhrases.GetReasonPhrase(a)); return true; }} }}", references: File.ReadAllBytes(file));
-        Assert.IsNull(Reason(image));
+        Expect.Accepted(Reason(image));
         Assert.AreEqual($"T::M uses {name}.ReasonPhrases::GetReasonPhrase, which {name}.dll does not have (IL offset 5); the runtime throws there.",
             Reason(image, TestAssemblies.Compile(name, "[assembly: System.Reflection.AssemblyVersion(\"99.0.0.0\")] public class Other { }")));
     }
@@ -454,7 +454,7 @@ public sealed partial class ReferencedAssembliesTests
         var image = Signed("App", "using System; public static class T { public static bool M(int a) { if (a < 0) throw new Exception(Its.L.F()); return true; } }", key, Lib());
         byte[] Friend(string of) => TestAssemblies.Compile("Lib", $"[assembly: System.Runtime.CompilerServices.InternalsVisibleTo(\"{of}\")] {Library.Replace("public static string F()", "internal static string F()", StringComparison.Ordinal)}");
         var own = "App, PublicKey=" + Convert.ToHexString(key);
-        Assert.IsNull(Reason(image, Friend(own)), Reason(image, Friend(own)));
+        Expect.Accepted(Reason(image, Friend(own)));
         Assert.AreEqual("True", Run(image, Friend(own)));
 
         const string closed = "T::M uses Its.L::F, to which Lib.dll gives no access (IL offset 4); the runtime throws there.";
@@ -481,8 +481,8 @@ public sealed partial class ReferencedAssembliesTests
             Reason(image, TestAssemblies.Compile("Lib", friend + Library.Replace("public static string F() =>", "private static string F() =>", StringComparison.Ordinal))));
 
         var derived = Subject("Mine.Has();", "public class Mine : Its.L { public static void Has() => throw new Exception(Kept()); }");
-        Assert.IsNull(Reason(derived, Lib()), Reason(derived, Lib()));
-        Assert.IsNull(Reason(derived, Lib("protected internal static string Kept", "protected static string Kept")));
+        Expect.Accepted(Reason(derived, Lib()));
+        Expect.Accepted(Reason(derived, Lib("protected internal static string Kept", "protected static string Kept")));
         Assert.AreEqual("True", Run(derived, Lib("protected internal static string Kept", "protected static string Kept")));
     }
 
@@ -499,7 +499,7 @@ public sealed partial class ReferencedAssembliesTests
     public void AMemberOfNetWithAnotherSignatureIsRefused(string code, string signature, string changed, string member)
     {
         var image = Subject(code);
-        Assert.IsNull(Reason(image), Reason(image));
+        Expect.Accepted(Reason(image));
         Convert.FromHexString(changed).CopyTo(image, image.AsSpan().IndexOf(Convert.FromHexString(signature.Replace(" ", "", StringComparison.Ordinal))));
         StringAssert.StartsWith(Reason(image), $"T::M uses {member} with parameters or a result that ");
         Assert.AreEqual("MissingMethodException", Run(image));
@@ -510,7 +510,7 @@ public sealed partial class ReferencedAssembliesTests
     public void ASignatureWithMoreBehindItsParametersIsRefused()
     {
         var image = Subject("string s = null; throw new ArgumentException(s.Trim('x'));");
-        Assert.IsNull(Reason(image), Reason(image));
+        Expect.Accepted(Reason(image));
         Convert.FromHexString("0420000E03").CopyTo(image, image.AsSpan().IndexOf(Convert.FromHexString("0420010E03")));
         StringAssert.StartsWith(Reason(image), "T::M uses System.String::Trim with parameters or a result that .NET does not have there (IL offset ");
     }
@@ -523,7 +523,7 @@ public sealed partial class ReferencedAssembliesTests
     public void AMemberOfAnArrayWithTwoDimensionsHasTheTypesOfTheArray(string code, string signature, string changed, string member)
     {
         var image = Subject(code);
-        Assert.IsNull(Reason(image), Reason(image));
+        Expect.Accepted(Reason(image));
         Assert.AreEqual("True", Run(image));
         Convert.FromHexString(changed).CopyTo(image, image.AsSpan().IndexOf(Convert.FromHexString(signature)));
         StringAssert.StartsWith(Reason(image), $"T::M uses an array with several dimensions::{member} with parameters or a result that such an array does not have there (IL offset ");
@@ -546,7 +546,7 @@ public sealed partial class ReferencedAssembliesTests
     public void AMemberThatAnArrayDoesNotHaveIsRefused()
     {
         var image = Subject("throw new Exception(((string[,])null)[0, 1]);");
-        Assert.IsNull(Reason(image), Reason(image));
+        Expect.Accepted(Reason(image));
         image[image.AsSpan().IndexOf("\0Get\0"u8) + 2] = (byte)'u';
         StringAssert.StartsWith(Reason(image), "T::M uses an array with several dimensions::Gut with parameters or a result that such an array does not have there (IL offset ");
         Assert.AreEqual("MissingMethodException", Run(image));
@@ -563,7 +563,7 @@ public sealed partial class ReferencedAssembliesTests
         var method = MetadataTokens.GetToken(md.MethodDefinitions.Single(m => md.StringComparer.Equals(md.GetMethodDefinition(m).Name, "M")));
         var member = Convert.ToHexString(BitConverter.GetBytes(MetadataTokens.GetToken(md.MemberReferences.Single(m => md.StringComparer.Equals(md.GetMemberReference(m).Name, "F")))));
         var changed = TestAssemblies.WithCode(image, method, from + member, to + member);
-        Assert.IsNull(Reason(image, Lib()), Reason(image, Lib()));
+        Expect.Accepted(Reason(image, Lib()));
         Assert.AreEqual(reason, Reason(changed, Lib()));
         Assert.AreEqual(thrown, Run(changed, Lib()));
     }
@@ -587,7 +587,7 @@ public sealed partial class ReferencedAssembliesTests
             return ProgramExtractor.Extract(image, has, [], beside: directory.Path).Unsupported;
         }
 
-        Assert.IsNull(Has(full), Has(full));
+        Expect.Accepted(Has(full));
         Assert.AreEqual("True", Run(image, full));
         Assert.AreEqual("K::Has uses Its.Base::Go, which is abstract in Lib.dll (IL offset 5); the runtime throws there.", Has(changed));
         Assert.AreEqual("BadImageFormatException", Run(image, changed));
@@ -598,7 +598,7 @@ public sealed partial class ReferencedAssembliesTests
     public void AnExplicitImplementationOfAMethodThatIsGoneIsRefused()
     {
         var image = TestAssemblies.Compile("App", "public class K : Its.I { public int N; string Its.I.Go() => null; } public static class T { public static bool M(int a) => new K().N == 0; }", references: Lib());
-        Assert.IsNull(Reason(image, Lib()), Reason(image, Lib()));
+        Expect.Accepted(Reason(image, Lib()));
         Assert.AreEqual("True", Run(image, Lib()));
         var changed = Lib("string Go();", "string Went() => null;");
         Assert.AreEqual("T::M needs K, a type that may not load; that is outside the profile.", Reason(image, changed));
@@ -612,7 +612,7 @@ public sealed partial class ReferencedAssembliesTests
         var two = TestAssemblies.Compile("Lib", "namespace Its { public class Pair<A, B> { } }");
         var one = TestAssemblies.Compile("Lib", "namespace Its { public class Pair<A> { } }");
         var image = TestAssemblies.Compile("App", "using System; public static class T { public static bool M(int a) { if (a < 0) throw new Exception(new Its.Pair<int, int>().ToString()); return true; } }", references: two);
-        Assert.IsNull(Reason(image, two), Reason(image, two));
+        Expect.Accepted(Reason(image, two));
         image[image.AsSpan().IndexOf("Pair`2"u8) + 5] = (byte)'1';
         Assert.AreEqual("T::M needs Its.Pair`1, which has another number of type parameters in Lib.dll; that is outside the profile.", Reason(image, one));
         Assert.AreEqual("TypeLoadException", Run(image, one));
