@@ -109,22 +109,34 @@ public sealed class HintTests
     {
         var directory = E2E.NewDirectory("asked");
         var asked = Path.Combine(directory, "asked.lean");
-        if (OperatingSystem.IsWindows())
-        {
-            var command = Path.Combine(directory, "keep.cmd");
-            File.WriteAllText(Path.Combine(directory, "lean.cmd"), "@echo off\r\nset /p real=<\"%~dp0real\"\r\necho %*| findstr hints.lean >nul || goto lean\r\nfor %%a in (%*) do set last=%%~a\r\ncopy /y \"%last%\" \"%~dp0asked.lean\" >nul\r\n:lean\r\n\"%real%\" %*\r\n");
-            File.WriteAllText(command, "@echo off\r\nif not \"%*\"==\"env\" (lake %* & exit /b)\r\nfor /f \"tokens=1* delims==\" %%a in ('lake env') do if \"%%a\"==\"LEAN\" (>\"%~dp0real\" echo %%b& echo LEAN=%~dp0lean.cmd) else echo %%a=%%b\r\n");
-            return (command, asked);
-        }
+        StandIn.Write(directory, "lean", """
+            for last; do :; done
+            case "$last" in
+            *hints.lean) cp "$last" "$(dirname "$0")/asked.lean" ;;
+            esac
+            exec "$(cat "$(dirname "$0")/real")" "$@"
 
-        var (script, lean) = (Path.Combine(directory, "keep"), Path.Combine(directory, "lean"));
-        File.WriteAllText(lean, "#!/bin/sh\nfor last; do :; done\ncase \"$last\" in\n*hints.lean) cp \"$last\" \"$(dirname \"$0\")/asked.lean\" ;;\nesac\nexec \"$(cat \"$(dirname \"$0\")/real\")\" \"$@\"\n");
-        File.WriteAllText(script, "#!/bin/sh\n[ \"$*\" = env ] || exec lake \"$@\"\nhere=$(dirname \"$0\")\nlake env > \"$here/env\" || exit\nsed -n 's/^LEAN=//p' \"$here/env\" > \"$here/real\"\nsed \"s|^LEAN=.*|LEAN=$here/lean|\" \"$here/env\"\n");
-        foreach (var file in new[] { script, lean })
-        {
-            File.SetUnixFileMode(file, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-        }
+            """, """
+            set /p real=<"%~dp0real"
+            echo %*| findstr hints.lean >nul || goto lean
+            for %%a in (%*) do set last=%%~a
+            copy /y "%last%" "%~dp0asked.lean" >nul
+            :lean
+            "%real%" %*
 
+            """);
+        var script = StandIn.Write(directory, "keep", """
+            [ "$*" = env ] || exec lake "$@"
+            here=$(dirname "$0")
+            lake env > "$here/env" || exit
+            sed -n 's/^LEAN=//p' "$here/env" > "$here/real"
+            sed "s|^LEAN=.*|LEAN=$here/lean|" "$here/env"
+
+            """, """
+            if not "%*"=="env" (lake %* & exit /b)
+            for /f "tokens=1* delims==" %%a in ('lake env') do if "%%a"=="LEAN" (>"%~dp0real" echo %%b& echo LEAN=%~dp0lean.cmd) else echo %%a=%%b
+
+            """);
         return (script, asked);
     }
 

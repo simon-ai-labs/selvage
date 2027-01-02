@@ -197,7 +197,14 @@ public sealed record Counterexample
 
     /// <summary>What the DLL does, as a verb with its object: it returns a value or throws an exception.</summary>
     public static string Does(string actual)
-        => actual.StartsWith(Throw, StringComparison.Ordinal) ? "throws " + actual[Throw.Length..] : "returns " + actual;
+    {
+        var (verb, value) = Outcome(actual);
+        return $"{verb} {value}";
+    }
+
+    /// <summary>The verb and its object, for a report that marks the object.</summary>
+    public static (string Verb, string Value) Outcome(string actual)
+        => actual.StartsWith(Throw, StringComparison.Ordinal) ? ("throws", actual[Throw.Length..]) : ("returns", actual);
 }
 
 /// <summary>

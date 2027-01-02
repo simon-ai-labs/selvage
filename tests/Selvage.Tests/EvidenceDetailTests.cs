@@ -1106,12 +1106,12 @@ public sealed class ReportFormatTests
     {
         var doc = Document(
             Result("I01", ResultStatus.Proven, "SEL0000", EvidenceLevel.Cil),
-            Result("I02", ResultStatus.Refuted, Codes.Refuted) with { SourceFile = "Amounts.cs", SourceLine = 16 },
-            Result("I03", ResultStatus.Unsupported, Codes.UnsupportedExtraction) with { SourceFile = "Amounts.cs" },
+            Result("I02", ResultStatus.Refuted, Codes.Refuted),
+            Result("I03", ResultStatus.Unsupported, Codes.UnsupportedExtraction),
             Result("I04", ResultStatus.Error, Codes.MissingResult),
             Result("I05", ResultStatus.Refuted, Codes.Refuted),
             Result("I06", ResultStatus.Unknown, Codes.ProofOpen));
-        var sarif = Reports.Sarif(doc, "9.9.9");
+        var sarif = Reports.Sarif(doc, "9.9.9", where: r => r.Rule == "I02" ? new SourcePlace("Amounts.cs", 16, 9, "") : null);
         Assert.IsFalse(sarif.Contains('\r'));
         using var parsed = System.Text.Json.JsonDocument.Parse(sarif);
         Assert.AreEqual("2.1.0", parsed.RootElement.GetProperty("version").GetString());
@@ -1131,9 +1131,80 @@ public sealed class ReportFormatTests
         var located = results[0].GetProperty("locations")[0].GetProperty("physicalLocation");
         Assert.AreEqual("Amounts.cs", located.GetProperty("artifactLocation").GetProperty("uri").GetString());
         Assert.AreEqual(16, located.GetProperty("region").GetProperty("startLine").GetInt32());
-        Assert.AreEqual(1, results[1].GetProperty("locations")[0].GetProperty("physicalLocation").GetProperty("region").GetProperty("startLine").GetInt32(),
-            "Without a line the result points to the start of the file.");
-        Assert.IsFalse(results[2].TryGetProperty("locations", out _));
+        Assert.AreEqual(9, located.GetProperty("region").GetProperty("startColumn").GetInt32());
+        Assert.IsFalse(results[1].TryGetProperty("locations", out _), "Nobody knows the place.");
+    }
+
+    /// <summary>The evaluator gives a refuted rule no place, and an open one only the name of the file. Both reports name the place that the message of the build has (issue 475).</summary>
+    // issue 475
+    [TestMethod]
+    [DataRow("/home/a/Price List/C#/100%/%20/My Prices.cs", "file:///home/a/Price%20List/C%23/100%25/%2520/My%20Prices.cs")]
+    [DataRow(@"C:\Price List\C#\100%\My Prices.cs", "file:///C:/Price%20List/C%23/100%25/My%20Prices.cs")]
+    [DataRow(@"\\server\Price List\A.cs", "file://server/Price%20List/A.cs")]
+    [DataRow("Price List/A:B.cs", "Price%20List/A%3AB.cs")]
+    public void ReportsNameThePlaceOfARefutedAndOfAnOpenRule(string file, string uri)
+    {
+        var refuted = Bundle("I01");
+        var document = ReleaseEvaluator.Evaluate(Catalog("I01", "I02", "I03"), "p", Expectations(ids: ["I01", "I02", "I03"]),
+            [refuted with { Evidence = refuted.Evidence with { Observations = new Observations { Counterexample = new Counterexample { Args = ["0"], Actual = "-1", Source = "boundary-search" } } } },
+                Bundle("I02", Raw("I02", failureKind: "unsolved-goal")), Bundle("I03")], Decision.DecodeRaw);
+        CollectionAssert.AreEqual(new[] { ResultStatus.Refuted, ResultStatus.Unknown, ResultStatus.Proven }, document.Results.Select(r => r.Status).ToArray());
+        SourcePlace? Where(RuleResult r) => new(file, r.Rule == "I01" ? 1234 : 7, 3, "");
+
+        var places = System.Text.Json.Nodes.JsonNode.Parse(Reports.Sarif(document, "1", null, Where))!["runs"]![0]!["results"]!.AsArray().Select(r => r!["locations"]!.AsArray().Single()!["physicalLocation"]!).ToList();
+        CollectionAssert.AreEqual(new[] { (uri, 1234, 3), (uri, 7, 3) },
+            places.Select(p => ((string)p["artifactLocation"]!["uri"]!, (int)p["region"]!["startLine"]!, (int)p["region"]!["startColumn"]!)).ToArray());
+        Assert.IsTrue(Uri.IsWellFormedUriString(uri, UriKind.RelativeOrAbsolute));
+
+        var markdown = Reports.Markdown(document, Where);
+        StringAssert.Contains(markdown, $"- Location: `{file}:1234:3`\n");
+        Assert.AreEqual(2, markdown.Split("- Location: ").Length - 1, "A proven rule needs none.");
+    }
+
+    /// <summary>A name, a value, a cause and a note come from the code. Each code span holds the whole text, and nothing else is markup (issue 475).</summary>
+    // issue 475
+    [TestMethod]
+    public void TextFromTheCodeIsNoMarkupInTheReport()
+    {
+        const string signature = "System.Int32 Amounts::OrZero(System.Nullable`1<System.Int32>)";
+        var rule = Result("I_1", ResultStatus.Refuted, Codes.Refuted) with
+        {
+            Title = "Of<Foo>(a|b)\u001b[2J",
+            Reason = "Cause <b>*x*</b>\r\n# y ``z`` \\|",
+            Subject = Bundle().Evidence!.Subject! with { Signature = signature },
+            Counterexample = new Counterexample { Args = ["\"a`b``c\"", "\"x\ny\""], Actual = "\"hello world\"", Expected = "", Source = "boundary-search" },
+        };
+        var other = Result("I02", ResultStatus.Refuted, Codes.Refuted) with { Counterexample = new Counterexample { Args = ["1"], Actual = "10, afterwards this._total = 1", Expected = " a ", Source = "s" } };
+        var document = Document(rule, other);
+        document.Notes.Add("See <Foo> and [x](y)\nz");
+        document.Problems.Add("SEL4002: ~~a~~ &amp; `b`");
+        var text = Reports.Markdown(document);
+
+        StringAssert.Contains(text, @"| I\_1 | Of\<Foo\>(a\|b) \[2J | Refuted | none | SEL2001 | Cause \<b\>\*x\*\</b\> # y \`\`z\`\` \\\| |" + "\n");
+        StringAssert.Contains(text, @"Note: See \<Foo\> and \[x\](y) z" + "\n");
+        StringAssert.Contains(text, @"**Error:** SEL4002: \~\~a\~\~ \&amp; \`b\`" + "\n");
+        StringAssert.Contains(text, $"- Method: `` {signature} ``\n");
+        StringAssert.Contains(text, "- Counterexample: input ``` (\"a`b``c\", \"x y\") ```, the DLL returns `\"hello world\"`, expected `  ` (source: boundary-search)\n");
+        StringAssert.Contains(text, "- Counterexample: input `(1)`, the DLL returns `10, afterwards this._total = 1`, expected `  a  ` (source: s)\n");
+        Assert.DoesNotContain("\u001b", text);
+    }
+
+    // issue 475
+    [TestMethod]
+    public void HintCounterexampleAndNextStepAreInTheConsoleInTheAnswerAndInTheReport()
+    {
+        var rule = Result("I01", ResultStatus.Refuted, Codes.Refuted) with
+        {
+            Hints = [new Hint("SEL2002", new SourcePlace("Amounts.cs", 1234, 5, "a == b"), "a is never negative")],
+            Counterexample = new Counterexample { Args = ["100", "30"], Expected = "70", Actual = "throw System.OverflowException", Source = "catalog-example" },
+        };
+        foreach (var text in new[] { Reports.Console(Document(rule)), Reports.One(rule), Reports.Markdown(Document(rule)) })
+        {
+            StringAssert.Contains(text, "Hint SEL2002: Amounts.cs:1234: a is never negative\n");
+            StringAssert.Contains(text, "(100, 30)");
+            StringAssert.Contains(text, "System.OverflowException");
+            StringAssert.Contains(text, "Next step: Correct the implementation or the contract;");
+        }
     }
 
     [TestMethod]

@@ -3084,15 +3084,20 @@ public sealed class BuildTests
         var check = await Cli.InToolEnvironmentAsync(() => ProcessRunner.RunAsync("dotnet", [Path.Combine(package, "tools", "selvage.dll"), "check", "--out", OutDir(first), .. by], first.Directory, TimeSpan.FromMinutes(10), empty));
         Assert.AreEqual(0, check.ExitCode, check.StandardOutput + check.StandardError);
 
-        if (OperatingSystem.IsWindows())
-        {
-            return; // The stand-in below is a script for a shell.
-        }
+        // Robocopy ends with 1 if it copied something, and with 8 or more if it could not.
+        environment["SELVAGE_LAKE"] = StandIn.Write(E2E.NewDirectory("lake"), "lake", $"""
+            if [ "$1" = build ]; then cp -R "{saved}/.lake" . ; else exec lake "$@"; fi
 
-        var lake = Path.Combine(E2E.NewDirectory("lake"), "lake");
-        File.WriteAllText(lake, $"#!/bin/sh\nif [ \"$1\" = build ]; then cp -R \"{saved}/.lake\" . ; else exec lake \"$@\"; fi\n");
-        File.SetUnixFileMode(lake, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-        environment["SELVAGE_LAKE"] = lake;
+            """, $"""
+            if "%1"=="build" goto build
+            lake %*
+            exit /b
+            :build
+            robocopy "{saved}\.lake" .lake /e /njh /njs /nfl /ndl /np >nul
+            if errorlevel 8 exit /b 1
+            exit /b 0
+
+            """);
         const string olean = ".lake/build/lib/lean/Selvage/Binding.olean";
         var module = Path.Combine(entry, olean);
 
