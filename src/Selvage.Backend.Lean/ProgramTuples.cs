@@ -159,7 +159,7 @@ public static partial class ProgramExtractor
         {
             if (code.Instructions.FirstOrDefault(i => i.Op == ProgramOp.Ldflda && parts.ContainsValue((int)i.Operand)) is { } through)
             {
-                throw new Refused($"{from} calls a member of a part of a tuple on its address (IL offset {through.Offset}); put the part into a variable of its own first, as in var part = t.Item2.");
+                throw new Refused($"{from} calls a member of a part of a tuple on its address (IL offset {through.Offset}); put the part into a variable of its own first, as in var part = t.Item2.", through.Offset);
             }
         }
 

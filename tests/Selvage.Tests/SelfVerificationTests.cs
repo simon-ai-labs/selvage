@@ -110,6 +110,8 @@ public sealed class SelfVerificationTests
         ["IrValue.get_Overflow/0"] = OfAStruct,
         ["JobSlots.Enter/1"] = "makes an object and counts",
         ["LeanEmitter.Read/1"] = "returns a literal or what a method with a rule returns, so a rule would repeat the body",
+        ["OutsideWords.Behind/1"] = "chooses a sentence, so a rule would repeat the body", // issue 473
+        ["ProgramExtraction.get_Unsupported/0"] = "returns a field of a field, so a rule would repeat the body", // issue 473
         ["ProgramBigInteger.Comparison/1"] = "a table from one name to another, so a rule would repeat the body",
         ["ObjectTranslator.get_Observations/0"] = "returns a field, so a rule would repeat the body",
         ["ObjectTranslator.get_ReadsOld/0"] = "returns a field, so a rule would repeat the body",

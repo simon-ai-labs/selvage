@@ -469,6 +469,24 @@ public sealed class ProcessRunnerTests
         Assert.AreEqual(-1, run.ExitCode);
     }
 
+    /// <summary>Only a tool that ran to its end is asked what it says; the other ends have a text of their own.</summary>
+    [TestMethod] // issue 487
+    [DataRow(true, false, 0, null)]
+    [DataRow(true, false, 3, "failed with 3")]
+    [DataRow(true, true, -1, "Timeout after 7200 s in lake build; the process tree was terminated.")]
+    [DataRow(false, false, -1, "lake build could not be started: no such file")]
+    public void EveryEndOfARunHasATextOfItsOwn(bool started, bool timedOut, int exitCode, string? problem)
+    {
+        var run = new ProcessResult(exitCode, "", " no such file\n", timedOut, TimeSpan.FromHours(2), "lake build") { Started = started };
+        var asked = 0;
+        Assert.AreEqual(problem, run.Problem("lake build", r =>
+        {
+            asked++;
+            return $"failed with {r.ExitCode}";
+        }));
+        Assert.AreEqual(run.Outcome == ToolOutcome.Failed ? 1 : 0, asked);
+    }
+
     [TestMethod] // issue 485
     public async Task ACancelledRunStartsNothing()
     {
@@ -482,6 +500,70 @@ public sealed class ProcessRunnerTests
 
         await ProcessRunner.RunAsync(tool.Executable, [], null, TimeSpan.FromMinutes(1), FakeTool.ExitCode(0), CancellationToken.None);
         Assert.AreEqual(before + 1, ProcessRunner.Starts(name), "The search finds the start.");
+    }
+
+    /// <summary>One line with its end has exactly as many characters as are kept.</summary>
+    [TestMethod] // issue 486
+    [DataRow(0, false, DisplayName = "The output, as much as is kept")]
+    [DataRow(1, false, DisplayName = "The output, one character more")]
+    [DataRow(1, true, DisplayName = "The error output, one character more")]
+    public async Task AToolThatWritesMoreThanIsKeptIsEnded(int more, bool complains)
+    {
+        var text = new string('x', ProcessRunner.MostCharacters - 1 + more) + "\n";
+        using var tool = complains ? new FakeTool().Prints("before\n").Complains(text) : new FakeTool().Prints(text);
+
+        var run = await ProcessRunner.RunAsync(tool.Executable, [], null, TimeSpan.FromMinutes(5), FakeTool.ExitCode(0), CancellationToken.None);
+
+        Assert.IsFalse(run.TimedOut);
+        Assert.AreEqual(more > 0, run.WroteTooMuch);
+        Assert.AreEqual(more > 0 ? ToolOutcome.Failed : ToolOutcome.Ok, run.Outcome);
+        Assert.AreEqual(more > 0 ? "" : text, run.StandardOutput);
+        Assert.AreEqual(more > 0 ? $"'{tool.Executable}' wrote more than 16 million characters and was ended." : "", run.StandardError);
+    }
+
+    /// <summary>A line feed, a carriage return and both are one end of a line, and the last line gets one. Other characters that Unicode calls an end stay.</summary>
+    [TestMethod] // issue 486
+    [DataRow("a\r\nb\rc\nd", "a\nb\nc\nd\n")]
+    [DataRow("a\u2028b\u0085c\n\n", "a\u2028b\u0085c\n\n")]
+    public async Task EndsOfLinesAreLineFeeds(string written, string kept)
+    {
+        using var tool = new FakeTool().Prints(written);
+        Assert.AreEqual(kept, (await ProcessRunner.RunAsync(tool.Executable, [], null, TimeSpan.FromMinutes(1), FakeTool.ExitCode(0), CancellationToken.None)).StandardOutput);
+    }
+
+    /// <summary>The output is in the file and nowhere else, and what was in the file before is gone.</summary>
+    [TestMethod] // issue 486
+    public async Task AToolWritesItsFileItself()
+    {
+        using var tool = new FakeTool().Prints("a\r\nb").Complains("error\n");
+        var file = Path.Combine(tool.Home, "written.txt");
+        File.WriteAllText(file, "a longer text from before");
+
+        var run = await ProcessRunner.RunToFileAsync(file, tool.Executable, [], null, TimeSpan.FromMinutes(1), FakeTool.ExitCode(3), CancellationToken.None);
+
+        Assert.AreEqual((3, "", "error\n"), (run.ExitCode, run.StandardOutput, run.StandardError));
+        Assert.AreEqual("a\r\nb", File.ReadAllText(file));
+    }
+
+    /// <summary>The count of <c>selvage live status</c> missed the shared search processes.</summary>
+    [TestMethod] // issue 486
+    public void AnOpenProcessIsCountedToo()
+    {
+        using var tool = new FakeTool();
+        var name = Path.GetFileNameWithoutExtension(tool.Executable);
+        var before = ProcessRunner.Starts(name);
+
+        using (var process = ProcessRunner.StartOpen(tool.Executable, [], tool.Home, FakeTool.ExitCode(5)))
+        {
+            Assert.IsNotNull(process);
+            process.StandardInput.Close();
+            process.WaitForExit();
+            Assert.AreEqual(5, process.ExitCode);
+        }
+
+        Assert.AreEqual(before + 1, ProcessRunner.Starts(name));
+        Assert.IsNull(ProcessRunner.StartOpen(tool.Executable, [], Path.Combine(tool.Home, "does-not-exist")));
+        Assert.AreEqual(before + 1, ProcessRunner.Starts(name), "What could not be started is not counted.");
     }
 
     /// <summary>The system ends a child with its parent. macOS cannot, and only the live service goes on.</summary>

@@ -4,8 +4,8 @@ namespace Selvage.Cli.Pipeline;
 /// The compiled Lean library, one for each toolchain and content on a machine (ADR-55). Every proof is checked against it where it lies; a project has no copy. Before Lean loads it, every
 /// compiled file is compared with the list that came with the release (<see cref="ReleaseList"/>). What differs is compiled again, and what still differs then is never used.
 /// </summary>
-/// <param name="build">Compiles the library in the directory it is given.</param>
-public sealed class SharedLibrary(string leanToolchain, Func<string, CancellationToken, Task<ProcessResult>> build, TextWriter output)
+/// <param name="build">Compiles the library in the directory it is given. It returns null, or what went wrong, with the code.</param>
+public sealed class SharedLibrary(string leanToolchain, Func<string, CancellationToken, Task<string?>> build, TextWriter output)
 {
     /// <summary>Lake takes the name of the package into the compiled files, so only a package of this name has the ones of the list.</summary>
     public const string PackageName = "selvage_proofs";
@@ -77,11 +77,9 @@ public sealed class SharedLibrary(string leanToolchain, Func<string, Cancellatio
 
         output.WriteLine($"Selvage: compiling the Lean library in {directory} (once for this machine) ...");
         await WriteSourcesAsync(work, library, leanToolchain, ct).ConfigureAwait(false);
-        var built = await build(work, ct).ConfigureAwait(false);
-        if (built.ExitCode != 0)
+        if (await build(work, ct).ConfigureAwait(false) is { } problem)
         {
-            output.WriteLine(built.StandardOutput);
-            return $"{Codes.ToolFailure}: lake build Selvage failed. {built.StandardError.Trim()}";
+            return problem;
         }
 
         await ProofWorkspace.WriteAsync(Path.Combine(work, OwnList), string.Concat(LoadedFiles(work).Order(StringComparer.Ordinal).Select(f => $"{Hashing.Sha256File(f)} {Relative(work, f)}\n"))).ConfigureAwait(false);

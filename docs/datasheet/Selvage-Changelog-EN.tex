@@ -102,6 +102,9 @@ stack trace, a wrong line or silence came before, a diagnostic says what is wron
 \change{470}{No Verify is left out without a message}
 {A method with a type that Selvage does not support was not proven and not reported if it had a clause at a loop, and \code{[method: Verify]} at a primary constructor or an event was ignored. Both are now \code{SEL1009}, so a project with such a method no longer passes.}
 
+\change{473}{selvage candidates names the right line and the right reason}
+{For a method outside the model the line could be that of another instruction, and the reason a call that is allowed or a sentence about code that no compiler writes. Line and reason are now those of the instruction that stands in the way, and \code{SEL1101} names the right method of \code{string} as well.}
+
 \change{563}{The editor shows what the calls of a rule mean}
 {The packages now contain the descriptions of \code{Spec.Requires}, \code{Spec.Ensures} and the rest beside the DLL, where an editor looks for them. A project with \code{Selvage.Sdk} no longer copies the contracts into its output, as it always was with \code{Selvage.Build}.}
 
@@ -146,6 +149,14 @@ stack trace, a wrong line or silence came before, a diagnostic says what is wron
 
 \change{485}{Lean and the search end with Selvage}
 {If \code{selvage} was ended by a signal, Lean and a method under test went on, with up to 4\,GB or a core until somebody ended them. Ctrl+C and \code{kill} now end the tools first, and the command says \code{SEL4035}; if Selvage ends in any other way, Windows and Linux end its tools.}
+
+\change{486}{The time limit of a tool holds, and its output has a limit}
+{Selvage waited for the end of the output and not for the end of the tool. A process that a tool had left behind could hold it up for longer than allowed, and a success was reported as a used-up time limit. Now the end of the tool counts. A tool that writes more than 16 million characters is ended and named, and
+\code{leanexport} writes the 112\,MB for the second kernel into the file itself. A method under test has an empty console during the search, so what it logs no longer hides why the search failed.}
+
+\change{487}{A tool that used up its time limit is named as such}
+{When compiling the Lean library or a step of \code{selvage start} used up its time limit, the message said only that it had failed, or that the reason was above, where nothing stood. Now it names the time limit, or that the tool could not be started. If Lake cannot compile the library, \code{selvage init} says the
+exit code and the line of Lean that failed, always with \code{SEL4010}, as \code{selvage verify} did already.}
 
 \subsection{Damaged and unusual input}
 

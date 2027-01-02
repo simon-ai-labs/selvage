@@ -12,6 +12,9 @@ internal sealed class FakeTool : IDisposable
     private const string ExitVariable = "SELVAGE_FAKE_EXIT";
     public const string EnvironmentExitVariable = "SELVAGE_FAKE_ENVIRONMENT_EXIT";
 
+    /// <summary>How <c>lake build</c> ends, if not as every other call.</summary>
+    public const string BuildExitVariable = "SELVAGE_FAKE_BUILD_EXIT";
+
     private const string WindowsScript = """
         @echo off
         if not "%1"=="env" goto other
@@ -34,6 +37,7 @@ internal sealed class FakeTool : IDisposable
         if "%1"=="build" if exist "%~dp0target.txt" for /f "usebackq delims=" %%f in ("%~dp0target.txt") do echo -- built>> "%%f"
         if "%1"=="build" if exist "%~dp0compiles.txt" mkdir .lake\build\lib\lean
         if "%1"=="build" if exist "%~dp0compiles.txt" copy /y Selvage.lean .lake\build\lib\lean\Selvage.olean > nul
+        if "%1"=="build" if defined SELVAGE_FAKE_BUILD_EXIT exit %SELVAGE_FAKE_BUILD_EXIT%
         exit %SELVAGE_FAKE_EXIT%
         """;
 
@@ -55,6 +59,7 @@ internal sealed class FakeTool : IDisposable
         if [ "$1" = build ] && [ -f "$dir/target.txt" ]; then echo "-- built" >> "$(cat "$dir/target.txt")"; fi
         if [ "$1" = build ] && [ -f "$dir/link.txt" ]; then ln -s gone "$(cat "$dir/link.txt")"; fi
         if [ "$1" = build ] && [ -f "$dir/compiles.txt" ]; then mkdir -p .lake/build/lib/lean; cp Selvage.lean .lake/build/lib/lean/Selvage.olean; fi
+        if [ "$1" = build ]; then exit "${SELVAGE_FAKE_BUILD_EXIT:-${SELVAGE_FAKE_EXIT:-0}}"; fi
         exit "${SELVAGE_FAKE_EXIT:-0}"
         """;
 
