@@ -154,9 +154,7 @@ public sealed class HintsTests
 
     private static (IrRule Rule, ProgramImage Program, IReadOnlyList<ObjectProber.Candidate> Tried) Searched(string name, bool instance, IrSlot result, int number, IrSlot[] parameters)
     {
-        using var pe = new PEReader(new MemoryStream(Subject));
-        var md = pe.GetMetadataReader();
-        var token = MetadataTokens.GetToken(md.MethodDefinitions.Single(m => md.GetString(md.GetMethodDefinition(m).Name) == name));
+        var token = TestImage.Method(Subject, name, name.Contains("With", StringComparison.Ordinal) ? "Held" : "Asked");
         var program = ProgramExtractor.Extract(Subject, token, [], texts: IrText.Number).Image!;
         var target = new IrTarget("Asked", "Asked", name, instance, parameters, result);
         var type = number < 0 ? default : target.Arguments[number].Scalar!.Value;

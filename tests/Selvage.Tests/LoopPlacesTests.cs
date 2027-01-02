@@ -20,9 +20,7 @@ public sealed class LoopPlacesTests
     private static ProgramMethod Method(string dll)
     {
         var image = File.ReadAllBytes(dll);
-        using var pe = new PEReader(new MemoryStream(image, writable: false));
-        var md = pe.GetMetadataReader();
-        var token = MetadataTokens.GetToken(md.MethodDefinitions.Single(m => md.GetString(md.GetMethodDefinition(m).Name) == "M"));
+        var token = TestImage.Method(image);
         return ProgramExtractor.Extract(image, token, [], loops: true).Image!.Methods[0];
     }
 
