@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Selvage;
 
 namespace Programs;
@@ -113,6 +114,34 @@ public static class Loops
 
         survey.Dearest = dearest == null ? 0 : dearest.Price;
         return survey;
+    }
+
+    // 75 · The first entry that meets a condition: the one returned does, none before it does, and -1 comes only if none does.
+    [Verify]
+    public static int FirstWithin(IReadOnlyList<Ware> wares, int limit)
+    {
+        Spec.Requires(wares != null);
+        Spec.Ensures((int r) => r >= -1 && r < wares.Count);
+        Spec.Ensures((int r) => r == -1 || wares[r] != null && wares[r].Price <= limit);
+        Spec.Ensures((int r) => !wares.Take(r).Any(w => w != null && w.Price <= limit));
+        Spec.Ensures((int r) => r != -1 || !wares.Any(w => w != null && w.Price <= limit));
+
+        for (var i = 0; i < wares.Count; i++)
+        {
+            Spec.Invariant(() => 0 <= i && i <= wares.Count && !wares.Take(i).Any(w => w != null && w.Price <= limit));
+            Spec.Decreases(() => (long)wares.Count - i);
+
+            var ware = wares[i];
+#if REFUTED
+            // Broken variant: a ware at exactly the limit is passed over.
+            if (ware != null && ware.Price < limit)
+#else
+            if (ware != null && ware.Price <= limit)
+#endif
+                return i;
+        }
+
+        return -1;
     }
 }
 

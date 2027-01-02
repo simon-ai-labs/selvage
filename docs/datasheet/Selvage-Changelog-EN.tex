@@ -15,7 +15,7 @@
 \doceyebrow{C\# contracts proved with Lean 4}
 \docshort{Selvage Change Log}
 \docversion{1.7.0-dev}
-\docdate{1\,Jan\,2027}
+\docdate{2\,Jan\,2027}
 \docclassification{Public}
 
 \renewcommand\labsdisclaimer{%
@@ -47,7 +47,7 @@
 \labscover
   {Every version of Selvage with the functions, corrections and safeguards it brought. Each entry
    names the change in one line and explains in a few words what it does and why it was made.}
-  {\covermeta{State}{Toolchain 1.7.0-dev}{Date}{1 January 2027}
+  {\covermeta{State}{Toolchain 1.7.0-dev}{Date}{2 January 2027}
    \covermeta{Repository}{\coverurl{github.com/simon-ai-labs/selvage}}{Classification}{Public}}
 
 \tableofcontents
@@ -55,12 +55,12 @@
 % =============================================================================
 \section{Version 1.8.0 (in development)}
 
-Not published yet. No rule means anything else than before. The trusted definition of a clause has one reading more, an entry at a position that a place says, and the proof library changed, so every kept proof is made again once.
+Not published yet. No rule means anything else than before. The trusted definition of a clause has one reading more, an entry at a position that a place says; the trusted model knows the enumerator that C\# writes for \code{foreach} over a list; and the proof library changed, so every kept proof is made again once.
 
 \subsection{What can be proven}
 
 \change{580}{Loops that read arrays and lists}
-{A loop with \code{Spec.Invariant} can read the entries of an array or a list with an index, keep references in local variables and change an object that the method made before the loop. Its clauses can say what holds for the entries passed so far, \code{xs.Take(i).All(x => x != k)}, and a rule can name the entry at the returned position, \code{xs[r] == k}. Before, such a rule stayed open or was refused, so a search of a list could not be proven. An entry at a position that is no constant is proven outside of a loop too. A rule with a type outside the profile in its signature and a clause at a loop, which was left out without a word, is now reported as \code{SEL1009}.}
+{A loop with \code{Spec.Invariant} can read the entries of an array or a list with an index, keep references in local variables and change an object that the method made before the loop. Its clauses can say what holds for the entries passed so far, \code{xs.Take(i).All(x => x != k)}, and a rule can name the entry at the returned position, \code{xs[r] == k}. Before, such a rule stayed open or was refused, so a search of a list could not be proven. An entry at a position that is no constant is proven outside of a loop too. Still open is a loop that changes an object of the caller, or that comes after such a change.}
 
 \change{572}{foreach with an invariant}
 {A rule about a method with \code{foreach} over an array, a \code{List<T>} or an \code{IReadOnlyList<T>} is proven with \code{Spec.Invariant((int passed) => ...)}, where \code{passed} is the number of entries gone through. With \code{xs.Take(passed).All(...)} it says what holds for them, so ``all entries meet the condition'', a search and the largest entry are proven too. Before, such a loop had to be written with an index. A program that goes through a list and can change one is refused, because .NET ends such a loop in an exception.}
@@ -108,6 +108,21 @@ stack trace, a wrong line or silence came before, a diagnostic says what is wron
 
 \change{467}{A rule about a set or dictionary that may be null is checked}
 {A rule that only asks whether a field with a set or dictionary is there ended in \code{SEL4010} if the keys were texts, a \code{Guid} or another type without a number. It is now proven or refuted like one about any other field.}
+
+\change{465}{A short method with an empty Nullable or an array is proven}
+{For a method with at most 256 inputs Selvage runs every case. It chose that also where the method uses an empty \code{Nullable} or reads an array, which the proof library refuses, and a true rule stayed open. Such a method now gets the ordinary proof, or a message that says what is missing.}
+
+\change{466}{The search of a method on long texts fits into its memory}
+{Every input of the search carried all texts of all inputs. For a limit such as 255 characters the process ran out of memory, and the rule ended in \code{SEL4010}. An input now has only the texts it uses, and none is tried twice.}
+
+\change{469}{An int? beside a double or a decimal gets a message}
+{A clause such as \code{q > 0.5} for an \code{int?} ended the tool with a stack trace, and in the editor all messages of the project were missing. It now gets \code{SEL1006} or \code{SEL1001} at its place, as the same comparison with an \code{int} does.}
+
+\change{476}{The last result is that of the project you ask for, also after a build that changed nothing}
+{\code{selvage result} kept calling a result outdated after a checkout, and could say that everything is proven about another project in the same directory or about a file saved while the verifier ran. The next build now settles the first, the others get no verdict, and \code{selvage status} follows \code{SelvageOutput} and \code{SelvageRequired} as the build does.}
+
+\change{468}{A violation stays known if a later input ends the process}
+{If a method overflowed the stack or ended the process at one input, the search forgot what it had found before, and the message was only that a tool failed. The inputs before that one now run again: a violation is \code{SEL2001} with its input, and otherwise \code{SEL4010} names the input at which the process ended.}
 
 \subsection{Damaged and unusual input}
 

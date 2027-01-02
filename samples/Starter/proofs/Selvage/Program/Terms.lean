@@ -17,7 +17,8 @@ holds gives the obligation.
 namespace Selvage.Program
 open Selvage
 
-/-- A reference that exists before the call. -/
+/-- A reference that exists before the call. An entry can stand at a position that is no constant, so the same type names the numbers that say
+    which entry it is, and neither this type nor `Term` is a mutual one. `Env.loc` reads a reference, `Env.position` a number. -/
 inductive Loc where
   | arg (index : Nat)
   | field (of : Loc) (field : Nat)
@@ -25,6 +26,18 @@ inductive Loc where
   | target (static : Nat)
   /-- The entry of an array at the current position of a loop. -/
   | item (of : Loc)
+  /-- The entry of an array or a list at a position. -/
+  | entry (of position : Loc)
+  /-- Only numbers: a constant, the length of an array or a list, and what is computed from others. -/
+  | lit (n : Int)
+  | len (of : Loc)
+  | plus (a b : Loc)
+  | minus (a b : Loc)
+  /-- Division and remainder by a constant, rounded down. -/
+  | over (a : Loc) (by_ : Int)
+  | rest (a : Loc) (by_ : Int)
+  /-- Division truncated toward zero, as `/` of C#. -/
+  | cut (a : Loc) (by_ : Int)
   deriving DecidableEq, Repr, Lean.ToExpr
 
 /-- Integers and propositions in one type; `Env.int` and `Env.prop` read them. -/
@@ -42,6 +55,10 @@ inductive Term where
   /-- The current position of a loop, and the number in an array there. -/
   | index
   | item (of : Loc)
+  /-- The number in an array or a list at a position. -/
+  | entry (of position : Loc)
+  /-- Whether `body` holds at every position of the array or the list that is smaller than `below` (issue 580). `body` reads the entry there as `item`. -/
+  | every (of : Loc) (below body : Term)
   /-- 1 if the comparison of arrays at this position of the rule yields `true` on the start, otherwise 0. -/
   | same (comparison : Nat)
   | add (a b : Term)
@@ -151,6 +168,7 @@ def Env.items (E : Env) (r : Option Nat) : List Value :=
     | _ => []
   | none => []
 
+mutual
 def Env.loc (E : Env) : Loc → Option Nat
   | .arg i => (E.args[i]?.map Value.address).join
   | .field l f => (E.slot (E.loc l) f).address
@@ -161,6 +179,23 @@ def Env.loc (E : Env) : Loc → Option Nat
       | _ => none
     | none => none
   | .item l => ((E.items (E.loc l))[E.index]?.map Value.address).join
+  | .entry l p => ((E.items (E.loc l))[(E.position p).toNat]?.map Value.address).join
+  | _ => none
+/-- The number a position names. -/
+def Env.position (E : Env) : Loc → Int
+  | .lit n => n
+  | .arg i => (E.args[i]?.map Value.int).getD 0
+  | .field l f => (E.slot (E.loc l) f).int
+  | .len l => (E.items (E.loc l)).length
+  | .item l => ((E.items (E.loc l))[E.index]?.map Value.int).getD 0
+  | .entry l p => ((E.items (E.loc l))[(E.position p).toNat]?.map Value.int).getD 0
+  | .plus a b => E.position a + E.position b
+  | .minus a b => E.position a - E.position b
+  | .over a k => E.position a / k
+  | .rest a k => E.position a % k
+  | .cut a k => (E.position a).tdiv k
+  | _ => 0
+end
 
 /-- The first character and the length of the decimal text of a `long`. Both stay names for `omega`; what is used of them is their range. -/
 def leadInt (n : Int) : Int := (decimalUnits (BitVec.ofInt 64 n).toInt).headD 0
@@ -201,48 +236,50 @@ def number : Option Nat → Int
 
 open Classical in
 mutual
-noncomputable def Env.int (E : Env) : Term → Int
-  | .lit n => n
-  | .arg i => (E.args[i]?.map Value.int).getD 0
-  | .field l f => (E.slot (E.loc l) f).int
-  | .addr l => number (E.loc l)
-  | .len l => (E.items (E.loc l)).length
-  | .count l l' => (E.items (E.loc l)).countP (E.equal · (((E.items (E.loc l'))[E.index]?).getD (.code 0)))
-  | .tally => ((E.items (E.loc (.arg 0))).take E.index).countP (E.equal · (E.args[1]?.getD (.code 0)))
-  | .index => E.index
-  | .same n => if E.same n then 1 else 0
-  | .item l => ((E.items (E.loc l))[E.index]?.map Value.int).getD 0
-  | .add a b => E.int a + E.int b
-  | .sub a b => E.int a - E.int b
-  | .mul a b => E.int a * E.int b
-  | .div a k => E.int a / k
-  | .mod a k => E.int a % k
-  | .quot a b => (E.int a).tdiv (E.int b)
-  | .band a b => bitAnd (E.int a) (E.int b)
-  | .join a la b lb => (E.world.texts.joined (E.int a, .ofInt 32 (E.int la)) (E.int b, .ofInt 32 (E.int lb))).1
-  | .char a i => (E.world.texts.char (E.int a) i).toNat
-  | .ask q a k => (E.world.texts.ask q (E.int a).toNat (E.int k)).toInt
-  | .cap a => min (E.int a) 2147483647
-  | .written length a => if length then digitsInt (E.int a) else leadInt (E.int a)
-  | .wrap32 a => (E.int a + 2147483648) % 4294967296 - 2147483648
-  | .wrap64 a => (E.int a + 9223372036854775808) % 18446744073709551616 - 9223372036854775808
-  | .uns32 a => E.int a % 4294967296
-  | .uns64 a => E.int a % 18446744073709551616
-  | .dec a => Dec.round (E.int a)
-  | .flag p => if E.prop p then 1 else 0
-  | .ite p a b => if E.prop p then E.int a else E.int b
-  | _ => 0
-noncomputable def Env.prop (E : Env) : Term → Prop
-  | .tt => True
-  | .ff => False
-  | .eq a b => E.int a = E.int b
-  | .lt a b => E.int a < E.int b
-  | .le a b => E.int a ≤ E.int b
-  | .iff p q => E.prop p ↔ E.prop q
-  | .not p => ¬ E.prop p
-  | .and p q => E.prop p ∧ E.prop q
-  | .or p q => E.prop p ∨ E.prop q
-  | _ => False
+noncomputable def Env.int : Env → Term → Int
+  | _, .lit n => n
+  | E, .arg i => (E.args[i]?.map Value.int).getD 0
+  | E, .field l f => (E.slot (E.loc l) f).int
+  | E, .addr l => number (E.loc l)
+  | E, .len l => (E.items (E.loc l)).length
+  | E, .count l l' => (E.items (E.loc l)).countP (E.equal · (((E.items (E.loc l'))[E.index]?).getD (.code 0)))
+  | E, .tally => ((E.items (E.loc (.arg 0))).take E.index).countP (E.equal · (E.args[1]?.getD (.code 0)))
+  | E, .index => E.index
+  | E, .same n => if E.same n then 1 else 0
+  | E, .item l => ((E.items (E.loc l))[E.index]?.map Value.int).getD 0
+  | E, .entry l p => ((E.items (E.loc l))[(E.position p).toNat]?.map Value.int).getD 0
+  | E, .add a b => E.int a + E.int b
+  | E, .sub a b => E.int a - E.int b
+  | E, .mul a b => E.int a * E.int b
+  | E, .div a k => E.int a / k
+  | E, .mod a k => E.int a % k
+  | E, .quot a b => (E.int a).tdiv (E.int b)
+  | E, .band a b => bitAnd (E.int a) (E.int b)
+  | E, .join a la b lb => (E.world.texts.joined (E.int a, .ofInt 32 (E.int la)) (E.int b, .ofInt 32 (E.int lb))).1
+  | E, .char a i => (E.world.texts.char (E.int a) i).toNat
+  | E, .ask q a k => (E.world.texts.ask q (E.int a).toNat (E.int k)).toInt
+  | E, .cap a => min (E.int a) 2147483647
+  | E, .written length a => if length then digitsInt (E.int a) else leadInt (E.int a)
+  | E, .wrap32 a => (E.int a + 2147483648) % 4294967296 - 2147483648
+  | E, .wrap64 a => (E.int a + 9223372036854775808) % 18446744073709551616 - 9223372036854775808
+  | E, .uns32 a => E.int a % 4294967296
+  | E, .uns64 a => E.int a % 18446744073709551616
+  | E, .dec a => Dec.round (E.int a)
+  | E, .flag p => if E.prop p then 1 else 0
+  | E, .ite p a b => if E.prop p then E.int a else E.int b
+  | _, _ => 0
+noncomputable def Env.prop : Env → Term → Prop
+  | _, .tt => True
+  | _, .ff => False
+  | E, .eq a b => E.int a = E.int b
+  | E, .lt a b => E.int a < E.int b
+  | E, .le a b => E.int a ≤ E.int b
+  | E, .iff p q => E.prop p ↔ E.prop q
+  | E, .not p => ¬ E.prop p
+  | E, .and p q => E.prop p ∧ E.prop q
+  | E, .or p q => E.prop p ∨ E.prop q
+  | E, .every l n p => ∀ i : Nat, i < (E.items (E.loc l)).length → (i : Int) < E.int n → Env.prop { E with index := i } p
+  | _, _ => False
 end
 
 /-- The same start at another position of a loop. -/

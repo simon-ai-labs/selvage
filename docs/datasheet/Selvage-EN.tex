@@ -10,7 +10,7 @@
 \doceyebrow{C\# contracts proved with Lean 4}
 \docshort{Selvage}
 \docversion{0.1}
-\docdate{1\,Jan\,2027, revision 81}
+\docdate{2\,Jan\,2027, revision 83}
 \docclassification{Public}
 
 % The documents under docs/ are only in the repository; a reader of this PDF gets there by the link.
@@ -44,7 +44,7 @@
    assembly for all inputs, and a refuted, open or missing proof is a build error at the
    source line. The project contains no proof file, and there is no handwritten proof as a
    fallback.}
-  {\covermeta{Document version}{0.1 \textperiodcentered\ Toolchain 1.7.0-dev}{Date}{1 January 2027}
+  {\covermeta{Document version}{0.1 \textperiodcentered\ Toolchain 1.7.0-dev}{Date}{2 January 2027}
    \covermeta{Repository}{\coverurl{github.com/simon-ai-labs/selvage}}{Classification}{Public}}
 
 % -----------------------------------------------------------------------------
@@ -389,8 +389,9 @@ public static int Count(int n)
 Where a condition of \code{Spec.Throws} holds before the call, the method has to throw exactly this exception; where none holds
 it has to return. The clauses in the loop only help the proof and are no part of the contract: a wrong one leaves the rule open.
 A loop can read the entries of an array or a list with an index, keep references in local variables and change an object that the method itself made
-before the loop. That everything else in memory stays as it was is proven, not assumed. An object made in a pass and a change to an object of the caller are not covered.
-A clause can say what holds for the entries passed so far: \code{xs.Take(i).All(x => x <= best)}, and in a \code{foreach} \code{xs.Take(passed).All(x => x <= best)}.
+before the loop. That everything else in memory stays as it was is proven, not assumed. Its clauses can say what holds for the
+entries passed so far: \code{xs.Take(i).All(x => x != k)}, and in a \code{foreach} \code{xs.Take(passed).All(x => x != k)}.
+An object made in a pass, and a change to an object of the caller in the loop or before it, are not covered.
 Limits are in \repodoc{adr/ADR-12-exceptions-and-loops.md}.
 
 \subsection{Not part of the shipped assembly}
@@ -451,7 +452,7 @@ Selvage chooses a strategy by signature and body. The names are the identifiers 
   \labsheadrow\thc{Strategy} & \thc{For} & \thc{How}\\
   \code{bool-cases} & \code{bool} parameters only, \code{bool} return & Evaluates the compiled method for every assignment. Any body within the CIL model.\\
   \code{transition-cases} & \code{[Transition]} & One lemma per pair of state and action, at most 64 times 64. Any body within the CIL model.\\
-  \code{small-range} & Static methods on numbers and \code{bool} whose types and precondition leave at most 256 inputs, without access to objects & Runs the compiled method in the kernel for every input, also through loops and products.\\
+  \code{small-range} & Static methods on numbers and \code{bool} whose types and precondition leave at most 256 inputs, without objects, arrays and \code{Nullable} & Runs the compiled method in the kernel for every input, also through loops and products.\\
   \code{program} & Everything else: numbers, enums and classes as parameters or result, instance methods, branches, local variables, \code{switch}, calls within the assembly, \code{new}, lambdas made in the method, new arrays of a constant length up to 256 (added since \code{1.1.0}), two arrays or lists compared with \code{Spec.SameValues} or \code{Spec.SameValuesInAnyOrder}, exceptions named with \code{Spec.Throws}, loops with \code{Spec.Invariant}, also over the entries of an array or a list with an index or with \code{foreach} (\repodoc{adr/ADR-80-foreach.md}), with clauses about those passed so far & Runs the method with every method it reaches symbolically, over all heaps and at most 512 paths; a branch whose sides only compute numbers counts once (versions after 1.1.1). What is left is linear arithmetic.\\
 \end{labstable}
 
@@ -494,7 +495,7 @@ The nearest \code{selvage.config} beside the project or above it sets \code{debu
 
 The sample projects are subjects for demonstration. All of them are proven without a Lean file
 in the project: \code{samples/Discounts} (one method), \code{samples/Examples} (ten methods), \code{samples/Objects} (thirty), \code{samples/Enums}
-(six), \code{samples/Programs} (91), \code{samples/Native} (five), \code{samples/Payments} (three), \code{samples/Reconciliation} (eight),
+(six), \code{samples/Programs} (92), \code{samples/Native} (five), \code{samples/Payments} (three), \code{samples/Reconciliation} (eight),
 \code{samples/Invoice}, \code{samples/Filing} and \code{samples/Starter}.
 
 % =============================================================================

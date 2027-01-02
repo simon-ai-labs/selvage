@@ -862,6 +862,84 @@ public sealed class LoopRuleTests
         return text.Contains(from, StringComparison.Ordinal) ? text.Replace($" {own}(", $" {name}(", StringComparison.Ordinal).Replace(from, to, StringComparison.Ordinal) : throw new InvalidOperationException(from);
     }
 
+    /// <summary>At a loop every object of the caller has to be as it was before the call, also for a clause that says nothing about it. One that the method made can be changed before.</summary>
+    [TestMethod] // issue 580
+    public async Task AChangeToAnObjectOfTheCallerBeforeALoopLeavesTheRuleOpen()
+    {
+        static string Every(string name, string parameters, string before, string after) => $$"""
+                [Verify] public static bool {{name}}(int[] xs{{parameters}})
+                {
+                    Spec.Requires(xs != null{{(parameters == "" ? "" : " && box != null")}});
+                    Spec.Ensures((bool r) => r == xs.All(x => x > 0));
+                    {{before}}
+                    var every = true;
+                    for (var i = 0; i < xs.Length && every; i++)
+                    {
+                        Spec.Invariant(() => 0 <= i && i <= xs.Length && every == xs.Take(i).All(x => x > 0));
+                        Spec.Decreases(() => (long)xs.Length - i);
+                        if (xs[i] <= 0) every = false;
+                    }
+
+                    {{after}}
+                    return every;
+                }
+            """;
+        // issue 572: the same with foreach.
+        static string Each(string name, string before, string pass, string after) => $$"""
+                [Verify] public static bool {{name}}(List<int> xs, Box box)
+                {
+                    Spec.Requires(xs != null && box != null);
+                    Spec.Ensures((bool r) => r == xs.All(x => x > 0));
+                    {{before}}
+                    var every = true;
+                    foreach (var x in xs)
+                    {
+                        Spec.Invariant((int passed) => every == xs.Take(passed).All(y => y > 0));
+                        if (x <= 0) every = false;
+                        {{pass}}
+                    }
+
+                    {{after}}
+                    return every;
+                }
+            """;
+        var (run, results, _, _) = await VerifyAsync("""
+                public sealed class Box { public int N; }
+
+                [Verify] public static int Counted(Box box, int n)
+                {
+                    Spec.Requires(box != null && n >= 0);
+                    Spec.Ensures((int r) => r == n);
+                    box.N = 1;
+                    var i = 0;
+                    while (i < n) { Spec.Invariant(() => 0 <= i && i <= n); Spec.Decreases(() => (long)n - i); i++; }
+                    return i;
+                }
+
+                [Verify] public static int CountedFirst(Box box, int n)
+                {
+                    Spec.Requires(box != null && n >= 0);
+                    Spec.Ensures((int r) => r == n && box.N == 1);
+                    var i = 0;
+                    while (i < n) { Spec.Invariant(() => 0 <= i && i <= n); Spec.Decreases(() => (long)n - i); i++; }
+                    box.N = 1;
+                    return i;
+                }
+
+            """ + Every("OfTheCaller", ", Box box", "box.N = 1;", "") + Every("OfItsOwn", "", "var box = new Box(); box.N = 1;", "")
+            + Each("EachAfter", "box.N = 1;", "", "") + Each("EachInside", "", "box.N = x;", "") + Each("EachFirst", "", "", "box.N = 1;") + Each("EachOfItsOwn", "var own = new Box(); own.N = 1;", "own.N = x;", ""));
+
+        foreach (var open in new[] { "Counted", "OfTheCaller", "EachAfter", "EachInside" })
+        {
+            Assert.AreEqual(Codes.ProofOpen, results[open].Code, open + run);
+        }
+
+        foreach (var proven in new[] { "CountedFirst", "OfItsOwn" })
+        {
+            Assert.AreEqual(ResultStatus.Proven, results[proven].Status, proven + run);
+        }
+    }
+
     /// <summary>A position that a parameter or a field says, also where the method changes the field: each clause says which one it means.</summary>
     [TestMethod] // issue 580
     public async Task AnEntryAtAPositionIsReadBeforeOrAfterTheCallAsTheClauseSays()
