@@ -116,6 +116,10 @@ public sealed class SelfVerificationTests
         ["ProgramKind.get_Element/0"] = OfAStruct,
         ["Signed.IsSame/1"] = OfAStruct,
         ["ProofPlan.get_Asked/0"] = "returns the first of two fields that is there, so a rule would repeat the body",
+        // issue 517
+        ["ReleaseEvaluator.OriginOf/1"] = "a table from two fields to a name, so a rule would repeat the body",
+        ["ReleaseEvaluator.LevelOf/1"] = "chooses between two levels by one comparison, so a rule would repeat the body",
+        ["Case.get_Evidence/0"] = "returns a field of a field, so a rule would repeat the body",
         ["ContractComparison.Required/1"] = "takes and returns an object of .NET, and a rule can only name classes of its own assembly (SEL1009)",
     };
 
