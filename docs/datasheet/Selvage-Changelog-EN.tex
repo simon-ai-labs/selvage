@@ -99,6 +99,10 @@ stack trace, a wrong line or silence came before, a diagnostic says what is wron
 \change{485}{Lean and the search end with Selvage}
 {If \code{selvage} was ended by a signal, Lean and a method under test went on, with up to 4\,GB or a core until somebody ended them. Ctrl+C and \code{kill} now end the tools first, and the command says \code{SEL4035}; if Selvage ends in any other way, Windows and Linux end its tools.}
 
+\change{486}{The time limit of a tool holds, and its output has a limit}
+{Selvage waited for the end of the output and not for the end of the tool. A process that a tool had left behind could hold it up for longer than allowed, and a success was reported as a used-up time limit. Now the end of the tool counts. A tool that writes more than 16 million characters is ended and named, and
+\code{leanexport} writes the 112\,MB for the second kernel into the file itself. A method under test has an empty console during the search, so what it logs no longer hides why the search failed.}
+
 \subsection{Damaged and unusual input}
 
 \change{479}{Damaged code in a class no longer ends the run}

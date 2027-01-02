@@ -33,7 +33,7 @@ language (Rust), which shares no code with Lean's kernel.
 - An error must now be in both kernels, or in what they share: the exporter, the statement, the extraction and the library's meaning. The
   exporter is trusted to write what the compiled file holds; the names in the answer are those of the export.
 - `nanoda` computes with its own built-in arithmetic for `Nat` and compares texts itself, as Lean does. Without that the proofs would not end in useful time.
-- The export of one rule is about 30 MB, that of five rules together 97 MB. It is deleted after the check.
+- The export of one rule has about 112 MB (1 January 2027; it was 30 MB when this was decided). It is deleted after the check.
 - The formats became `selvage.evidence/5` and `selvage.result/5`.
 
 ## Addition of 31 December 2026: one call for all rules of a run
@@ -65,7 +65,8 @@ Measured on 4 cores, 15 GB, Linux x64, Lean 4.37.1, with the packages before and
 The largest processes at 200 rules were `leanexport` with 1.3 GB and `nanoda` and `con-leche` with 0.3 GB each, for `samples/Programs` all three between 1.2 GB and 1.4 GB. So the 2 GB for a place of [ADR-15](ADR-15-build-time.md) hold for them too. The time on Windows was not measured.
 
 **The export goes to its file byte for byte** (1 January 2027, [issue 564](https://github.com/simon-ai-labs/selvage/issues/564)). The tool used to read it line by line into a string and to write that to the file. For a method of one line with one rule the text has 112 MB at this state of the library, a good deal
-more than the 30 MB above. Nothing on the way decodes it any more, so both kernels read exactly what `leanexport` wrote.
+more than the 30 MB of the first version. Nothing on the way decodes it any more, so both kernels read exactly what `leanexport` wrote.
+Since [issue 486](https://github.com/simon-ai-labs/selvage/issues/486) `leanexport` has the file itself as its output, so the export never passes through Selvage.
 
 **Rejected.** To take a clean part of an answer that is not clean as a whole: the second kernel stops at the first error, and what it had printed until then says nothing about the rest. To keep the answer in the evidence of each rule: with 100 rules each would carry the text about all of them.
 
