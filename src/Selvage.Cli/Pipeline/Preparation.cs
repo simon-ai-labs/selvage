@@ -12,9 +12,9 @@ public static class Preparation
     public const int LibraryMissing = 7;
 
     /// <summary>The lock the proofs are made with, or why it or the .NET SDK is refused. That is said before Lean is fetched: the build would be refused in the end, also with a Lean of the caller.</summary>
-    public static async Task<(ToolchainLock? Lock, string Refused)> LockAsync(string lockPath, string? sdk)
+    public static async Task<(ToolchainLock? Lock, string Refused)> LockAsync(string lockPath, string? sdk, CancellationToken ct)
     {
-        var read = await ToolchainLockFile.ReadAsync(lockPath).ConfigureAwait(false);
+        var read = await ToolchainLockFile.ReadAsync(lockPath, ct).ConfigureAwait(false);
         return read.Lock is not { } toolLock ? (null, read.Message)
             : (InputLoader.LockProblem(toolLock) ?? (sdk is null ? null : InputLoader.SdkProblem(toolLock, sdk))) is { } refused ? (null, refused)
             : (toolLock, "");
@@ -43,16 +43,16 @@ public static class Preparation
     /// of this version, the run says.
     /// </summary>
     /// <returns>0, or the exit code after the reason was written.</returns>
-    public static async Task<int> ProvideAsync(VerifyOptions o)
+    public static async Task<int> ProvideAsync(VerifyOptions o, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(o);
-        var (toolLock, _) = await LockAsync(o.LockPath, null).ConfigureAwait(false);
+        var (toolLock, _) = await LockAsync(o.LockPath, null, ct).ConfigureAwait(false);
         if (toolLock is null || (o.Projects.FirstOrDefault() ?? o.ContractsProject) is not { } project || !ProofWorkspace.Brings(o.Library))
         {
             return 0; // The run names what is wrong with its inputs.
         }
 
-        if (!HasLean(toolLock) && await SetupCommand.InstallAsync(toolLock, null).ConfigureAwait(false) is not 0 and var failed)
+        if (!HasLean(toolLock) && await SetupCommand.InstallAsync(toolLock, null, ct).ConfigureAwait(false) is not 0 and var failed)
         {
             return failed;
         }
@@ -64,6 +64,6 @@ public static class Preparation
         }
 
         return File.Exists(Path.Combine(o.ProofRoot, "lakefile.toml")) || File.Exists(Path.Combine(o.ProofRoot, "lakefile.lean")) || File.Exists(o.ProofRoot) ? 0
-            : await InitCommand.CreateAsync(o.ProofRoot, Path.GetFileNameWithoutExtension(project), toolLock, o.Library, null).ConfigureAwait(false);
+            : await InitCommand.CreateAsync(o.ProofRoot, Path.GetFileNameWithoutExtension(project), toolLock, o.Library, null, ct).ConfigureAwait(false);
     }
 }

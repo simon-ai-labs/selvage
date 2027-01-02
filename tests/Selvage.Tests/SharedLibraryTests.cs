@@ -38,17 +38,17 @@ public sealed class SharedLibraryTests
     private async Task<(string Directory, string? Problem)> ProvideAsync(string library, int exitCode = 0, string toolchain = Toolchain, string compiled = "compiled ")
     {
         var place = SharedLibrary.Place(Home, null, library, toolchain);
-        return (place, await new SharedLibrary(toolchain, async directory =>
+        return (place, await new SharedLibrary(toolchain, async (directory, ct) =>
         {
             _builds++;
-            StringAssert.Contains(await File.ReadAllTextAsync(Path.Combine(directory, "lakefile.toml")), "name = \"selvage_proofs\"");
-            Assert.AreEqual(toolchain + "\n", await File.ReadAllTextAsync(Path.Combine(directory, "lean-toolchain")));
+            StringAssert.Contains(await File.ReadAllTextAsync(Path.Combine(directory, "lakefile.toml"), ct), "name = \"selvage_proofs\"");
+            Assert.AreEqual(toolchain + "\n", await File.ReadAllTextAsync(Path.Combine(directory, "lean-toolchain"), ct));
             var olean = Path.Combine(directory, Olean);
             Directory.CreateDirectory(Path.GetDirectoryName(olean)!);
-            await File.WriteAllTextAsync(olean, compiled + await File.ReadAllTextAsync(Path.Combine(directory, "Selvage.lean")));
-            await File.WriteAllTextAsync(olean + ".hash", "1");
+            await File.WriteAllTextAsync(olean, compiled + await File.ReadAllTextAsync(Path.Combine(directory, "Selvage.lean"), ct), ct);
+            await File.WriteAllTextAsync(olean + ".hash", "1", ct);
             return new ProcessResult(exitCode, "said", "broken", false, TimeSpan.Zero, "lake build Selvage");
-        }, _output).ProvideAsync(place, library));
+        }, _output).ProvideAsync(place, library, CancellationToken.None));
     }
 
     [TestMethod]
@@ -188,16 +188,16 @@ public sealed class SharedLibraryTests
     {
         var library = Library();
         var (directory, _) = await ProvideAsync(library);
-        Assert.AreEqual(ProofDirectory.ProofTreeDigest(directory), await SharedLibrary.SourcesDigestAsync(library, Toolchain));
+        Assert.AreEqual(ProofDirectory.ProofTreeDigest(directory), await SharedLibrary.SourcesDigestAsync(library, Toolchain, CancellationToken.None));
         Library("-- changed\n");
-        Assert.AreNotEqual(ProofDirectory.ProofTreeDigest(directory), await SharedLibrary.SourcesDigestAsync(library, Toolchain));
+        Assert.AreNotEqual(ProofDirectory.ProofTreeDigest(directory), await SharedLibrary.SourcesDigestAsync(library, Toolchain, CancellationToken.None));
     }
 
     [TestMethod]
     public async Task PackageOfItsOwnGetsACopy()
     {
         var (directory, _) = await ProvideAsync(Library());
-        await SharedLibrary.CopyAsync(directory, Path.Combine(_root, "own"));
+        await SharedLibrary.CopyAsync(directory, Path.Combine(_root, "own"), CancellationToken.None);
         Assert.AreEqual(Released, File.ReadAllText(Path.Combine(_root, "own", Olean)));
     }
 

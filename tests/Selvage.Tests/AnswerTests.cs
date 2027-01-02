@@ -276,7 +276,8 @@ public sealed class AnswerTests
     public void OutputBesideTheProjectChangesNothing()
     {
         Verified();
-        foreach (var directory in new[] { "obj", "bin", Path.Combine("sub", "obj") })
+        // issue 510: the SDK compiles what lies in sub/obj, so that is no output.
+        foreach (var directory in new[] { "obj", "bin", Path.Combine(".claude", "worktrees", "x") })
         {
             Directory.CreateDirectory(Path.Combine(root, directory));
             var file = Path.Combine(root, directory, "Made.cs");
@@ -285,6 +286,23 @@ public sealed class AnswerTests
         }
 
         Assert.IsFalse(Ask().Outdated);
+    }
+
+    /// <summary>The SDK leaves out the two directories of the project and no other with such a name.</summary>
+    // issue 510
+    [TestMethod]
+    [DataRow("Storage/bin/New.cs")]
+    [DataRow("sub/obj/New.cs")]
+    [DataRow("node_modules/New.cs")]
+    public void AFileThatTheSdkCompilesIsSeen(string file)
+    {
+        Verified();
+        var added = Path.Combine(root, file);
+        Directory.CreateDirectory(Path.GetDirectoryName(added)!);
+        // nosemgrep: csharp.lang.security.filesystem.unsafe-path-combine.unsafe-path-combine - a name given by the rows of the test, in its own directory
+        File.WriteAllText(added, "");
+        File.SetLastWriteTimeUtc(added, DateTime.UtcNow.AddHours(1));
+        Assert.AreEqual(file + " is younger than the verification", Ask().OutdatedReason);
     }
 
     [TestMethod]
@@ -560,7 +578,7 @@ public sealed class AnswerTests
         Assert.AreEqual((ExitCodes.TechnicalError, NextKind.CorrectContract), (answer.ExitCode, answer.Next!.Kind));
         Assert.AreEqual(NextKind.WriteRule, CheckAnswer.Of(contracts with { Errors = [] }, root).Next!.Kind);
 
-        var bound = ContractProject.FromCompilation(ProjectForecastTests.Project("using Selvage; public static class T { [Verify] public static int M(int a) { Spec.Ensures((int r) => r == a); return a; } }"));
+        var bound = ContractProject.FromCompilation(ProjectForecastTests.Project("using Selvage; public static class T { [Verify] public static int M(int a) { Spec.Ensures((int r) => r == a); return a; } }"), CancellationToken.None);
         var good = CheckAnswer.Of(bound, root);
         Assert.AreEqual((ExitCodes.Fulfilled, NextKind.RunBuild, 1), (good.ExitCode, good.Next!.Kind, good.Rules.Count));
         Assert.IsFalse(EvidenceJson.Write(good).Contains("\"status\"", StringComparison.Ordinal));
@@ -570,7 +588,7 @@ public sealed class AnswerTests
     [TestMethod]
     public void AnExplanationSpeaksAboutParametersByName()
     {
-        var bound = ContractProject.FromCompilation(ProjectForecastTests.Project("using Selvage; public static class T { [Verify] public static long M(long total, long paid) { Spec.Ensures((long r) => r >= 0L); return total - paid; } }"));
+        var bound = ContractProject.FromCompilation(ProjectForecastTests.Project("using Selvage; public static class T { [Verify] public static long M(long total, long paid) { Spec.Ensures((long r) => r >= 0L); return total - paid; } }"), CancellationToken.None);
         var source = bound.CodeRules.Single();
         var refuted = new RuleResult { Rule = source.Id, Status = ResultStatus.Refuted, Code = "SEL2001", Counterexample = new Counterexample { Args = ["0", "1"], Actual = "-1" } };
         var explained = RuleExplanation.Of(refuted, source, isAboutObjects: false);
