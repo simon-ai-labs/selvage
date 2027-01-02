@@ -3,23 +3,29 @@ namespace Selvage.Backend.Lean;
 /// <summary>A field a contract speaks about: the class that declares it, in metadata form, and its name.</summary>
 public readonly record struct FieldName(string Class, string Name);
 
+/// <summary>Why a method lies outside the model, and where.</summary>
+/// <param name="Reason">The reason in words. They contain names of the project and can name a place in another method, so nothing is read out of them.</param>
+/// <param name="Method">The token of the method the reason is about; it can be one that the first calls.</param>
+/// <param name="Offset">The IL offset in that method, 0 for the method as a whole.</param>
+public sealed record Refusal(string Reason, int Method, int Offset)
+{
+    /// <summary>The opcode that the model does not have, if that is the reason.</summary>
+    public int? Opcode { get; init; }
+}
+
 /// <summary>
 /// A method together with everything it can reach, read out of exactly these assembly bytes. <see cref="Unsupported"/> says what
 /// lies outside the model; then there is no image. <see cref="Uncovered"/> says what the automation does not cover.
 /// </summary>
-public sealed record ProgramExtraction(string AssemblySha256, int MethodToken, ProgramImage? Image, int Fuel, string? Unsupported, string? Uncovered)
+public sealed record ProgramExtraction(string AssemblySha256, int MethodToken, ProgramImage? Image, int Fuel, Refusal? Refusal, string? Uncovered)
 {
+    public string? Unsupported => Refusal?.Reason;
+
     /// <summary>The enums of other assemblies whose underlying type the tables take over.</summary>
     public IReadOnlyCollection<string> ForeignEnums { get; init; } = [];
 
     /// <summary>The program the path check refused; there is no <see cref="Image"/> then. Lean has to refuse it as well where the reason is an invalid path.</summary>
     public ProgramImage? Rejected { get; init; }
-
-    /// <summary>
-    /// Where the code stands that <see cref="Unsupported"/> or <see cref="Uncovered"/> speaks about: the token of the method, which can be one the first calls, and the IL
-    /// offset in it, 0 if the reason is about the method as a whole. Null if there is no reason.
-    /// </summary>
-    public (int Method, int Offset)? Place { get; init; }
 
     /// <summary>The tokens of the fields the contract names.</summary>
     public IReadOnlyDictionary<FieldName, int> Named { get; init; } = new Dictionary<FieldName, int>();
@@ -56,7 +62,13 @@ public sealed class ProgramSource
 /// </summary>
 public static partial class ProgramExtractor
 {
-    private sealed class Refused(string reason) : Exception(reason);
+    /// <param name="offset">The instruction that the reason is about, where that is not the one the reader is at.</param>
+    private sealed class Refused(string reason, int? offset = null) : Exception(reason)
+    {
+        public int? Offset { get; } = offset;
+
+        public int? Opcode { get; init; }
+    }
 
     /// <param name="named">The fields the contract speaks about; they join those the code uses.</param>
     /// <param name="foreign">Enums of other assemblies and the integer behind them, as the DLLs that declare them say. Any other value type of another assembly stays unknown.</param>
@@ -82,7 +94,7 @@ public static partial class ProgramExtractor
     }
 
     private static ProgramExtraction Unreadable(string sha256, int methodToken, BadImageFormatException e)
-        => new(sha256, methodToken, null, 0, "The assembly cannot be read: " + e.Message, null) { Place = (methodToken, 0) };
+        => new(sha256, methodToken, null, 0, new Refusal("The assembly cannot be read: " + e.Message, methodToken, 0), null);
 
     /// <summary>The same for an assembly that is asked about more than one method.</summary>
     /// <param name="source">The assembly.</param>
@@ -92,7 +104,12 @@ public static partial class ProgramExtractor
         ArgumentNullException.ThrowIfNull(named);
         var empty = new ProgramExtraction(source.Image.Sha256, methodToken, null, 0, null, null);
         Reader? current = null;
-        ProgramExtraction Refuse(string reason) => empty with { Unsupported = reason, Place = At(reason, current?.At ?? (methodToken, 0)) };
+        ProgramExtraction Refuse(string reason, int? offset = null, int? opcode = null)
+        {
+            var at = current?.At ?? (methodToken, 0);
+            return empty with { Refusal = new Refusal(reason, at.Method, offset ?? at.Offset) { Opcode = opcode } };
+        }
+
         try
         {
             if (source.Disorder is { } disorder)
@@ -126,7 +143,7 @@ public static partial class ProgramExtractor
                 return Refuse("SequenceEqual without an explicit comparer requires two finite Reverse<int> calls on int arrays.");
             }
             return analysis.Invalid is { } invalid
-                ? empty with { Unsupported = reader.OfString ?? invalid, Rejected = program, Place = At(invalid, (analysis.Method, 0)) }
+                ? empty with { Refusal = new Refusal(reader.OfString.GetValueOrDefault((analysis.Method, analysis.Offset), invalid), analysis.Method, analysis.Offset), Rejected = program }
                 : empty with
                 {
                     Image = program,
@@ -134,25 +151,17 @@ public static partial class ProgramExtractor
                     Named = tokens,
                     ForeignEnums = reader.ForeignEnums,
                     Uncovered = analysis.Uncovered,
-                    Place = analysis.Uncovered is { } uncovered ? At(uncovered, (analysis.Method, 0)) : null,
                 };
         }
         catch (Refused e)
         {
-            return Refuse(e.Message);
+            return Refuse(e.Message, e.Offset, e.Opcode);
         }
         catch (BadImageFormatException e)
         {
             return Unreadable(source.Image.Sha256, methodToken, e);
         }
     }
-
-    /// <summary>The place of a reason. One about a single instruction names its offset; any other one is where the reader was.</summary>
-    private static (int Method, int Offset) At(string reason, (int Method, int Offset) reader)
-        => OffsetInReason().Match(reason) is { Success: true } match && int.TryParse(match.Groups[1].Value, CultureInfo.InvariantCulture, out var offset) ? (reader.Method, offset) : reader;
-
-    [GeneratedRegex("IL offset ([0-9]+)", RegexOptions.CultureInvariant)]
-    private static partial Regex OffsetInReason();
 
     /// <summary>Whether the reference names a type of the core library of .NET, and not one that another library declares under the same name.</summary>
     public static bool IsOfCoreLibrary(MetadataReader md, TypeReferenceHandle type)
@@ -229,8 +238,8 @@ public static partial class ProgramExtractor
         /// <summary>Whether the code compares strings, or the method takes or returns one, and the strings were not described.</summary>
         public bool AsksForTexts { get; private set; }
 
-        /// <summary>The first method of a described string that the model does not describe.</summary>
-        public string? OfString { get; private set; }
+        /// <summary>A reason for each call of a method of a described string that the model does not describe, by the method and the offset of the call. It counts only if the path check refuses that call.</summary>
+        public Dictionary<(int Method, int Offset), string> OfString { get; } = [];
 
         /// <summary>Whether the code joins strings. That alone asks for no description: before a <c>throw</c> it makes the message of an exception, about which nothing has to be known.</summary>
         public bool JoinsTexts { get; private set; }
@@ -359,11 +368,11 @@ public static partial class ProgramExtractor
 
         /// <summary>What the instruction names. The runtime does not run one that names nothing.</summary>
         private EntityHandle Handle(ProgramInstruction i, string from) => Entity((int)i.Operand) is { IsNil: false } handle ? handle
-            : throw new Refused($"{from} uses the token {ProgramText.Token((int)i.Operand)} (IL offset {i.Offset}), which names nothing in the assembly; that is not valid code.");
+            : throw new Refused($"{from} uses the token {ProgramText.Token((int)i.Operand)} (IL offset {i.Offset}), which names nothing in the assembly; that is not valid code.", i.Offset);
 
         /// <summary>The type the instruction names.</summary>
         private EntityHandle Type(ProgramInstruction i, string from) => Handle(i, from) is { Kind: HandleKind.TypeDefinition or HandleKind.TypeReference or HandleKind.TypeSpecification } type ? type
-            : throw new Refused($"{from} uses the token {ProgramText.Token((int)i.Operand)} (IL offset {i.Offset}), which names no type; that is not valid code.");
+            : throw new Refused($"{from} uses the token {ProgramText.Token((int)i.Operand)} (IL offset {i.Offset}), which names no type; that is not valid code.", i.Offset);
 
         /// <summary>
         /// Whether the token names a string. The first byte of the heap is not one, and neither is a place inside another string where the length is even: every
@@ -471,17 +480,17 @@ public static partial class ProgramExtractor
 
             ImmutableArray<ProgramKind> locals = localsToken == 0 ? [] : md.GetStandaloneSignature((StandaloneSignatureHandle)MetadataTokens.EntityHandle(localsToken)).DecodeLocalSignature(kinds, []);
             locals = [.. locals.Select(k => k == KindProvider.Handler ? ProgramBuilder.Kind : k)];
-            var (code, reason) = ProgramDecoder.Decode(body, locals.Length > 0);
-            if (code is null)
+            var decoded = ProgramDecoder.Decode(body, locals.Length > 0);
+            if (decoded.Code is not { } code)
             {
-                throw new Refused($"{name}: {reason}");
+                throw new Refused($"{name}: {decoded.Reason}", decoded.Offset) { Opcode = decoded.Opcode };
             }
 
             // Concrete execution accepts floating loads. Keep them outside extraction until symbolic execution supports them.
             if (!floatingPoint && code.Instructions.FirstOrDefault(i => i.Op is ProgramOp.LdcR4 or ProgramOp.LdcR8) is { } literal)
             {
-                var opcode = literal.Op == ProgramOp.LdcR4 ? "22" : "23";
-                throw new Refused($"{name}: The opcode 0x{opcode} at IL offset {literal.Offset.ToString(CultureInfo.InvariantCulture)} is outside the profile.");
+                var opcode = literal.Op == ProgramOp.LdcR4 ? 0x22 : 0x23;
+                throw new Refused($"{name}: The opcode 0x{opcode.ToString("X2", CultureInfo.InvariantCulture)} at IL offset {literal.Offset.ToString(CultureInfo.InvariantCulture)} is outside the profile.", literal.Offset) { Opcode = opcode };
             }
 
             if (ProgramFilters.Types(code.Instructions, code.Regions) is not { } typed)
@@ -500,8 +509,8 @@ public static partial class ProgramExtractor
                 caught[named] = Caught(named, name);
             }
 
-            (var filtered, reason) = ProgramFilters.Mark(code);
-            code = filtered ?? throw new Refused($"{name}: {reason}");
+            var marked = ProgramFilters.Mark(code);
+            code = marked.Code ?? throw new Refused($"{name}: {marked.Reason}", marked.Offset);
             // After the types of the clauses: what a filter asks for has to be a class.
             foreach (var asked in code.Regions.Where(r => r.Filter is not null).Select(r => r.Catches!.Value).Concat(code.Instructions.Where(i => i.Op == ProgramOp.CaughtIs).Select(i => (int)i.Operand)).Distinct())
             {
@@ -562,7 +571,7 @@ public static partial class ProgramExtractor
             code = ProgramRegions.Locks(code, monitors[ExternalKind.MonitorEnter].ToHashSet(), monitors[ExternalKind.MonitorExit].ToHashSet());
             if (code.Instructions.FirstOrDefault(i => i.Op == ProgramOp.Call && externals.TryGetValue((int)i.Operand, out var e) && e.Kind is ExternalKind.MonitorEnter or ExternalKind.MonitorExit) is { } open)
             {
-                throw new Refused($"{name} calls {externals[(int)open.Operand].Name} otherwise than lock does (IL offset {open.Offset}); that is outside the profile.");
+                throw new Refused($"{name} calls {externals[(int)open.Operand].Name} otherwise than lock does (IL offset {open.Offset}); that is outside the profile.", open.Offset);
             }
 
             var described = methods.Values.Where(m => ProgramOptional.IsClass(m.Owner)).ToLookup(m => m.Returns is null, m => m.Token);
@@ -572,7 +581,7 @@ public static partial class ProgramExtractor
             var written = ProgramWritten.Resolve(code, externals);
             if (ProgramWritten.Left(code, written, externals) is { } text)
             {
-                throw new Refused($"{name} asks for the text of a value (IL offset {text.Offset}) in a way that is outside the profile. Described are ToString(CultureInfo.InvariantCulture) of an int and ToString() of an enum of the assembly, on a variable or a field.");
+                throw new Refused($"{name} asks for the text of a value (IL offset {text.Offset}) in a way that is outside the profile. Described are ToString(CultureInfo.InvariantCulture) of an int and ToString() of an enum of the assembly, on a variable or a field.", text.Offset);
             }
 
             code = written;
@@ -581,7 +590,7 @@ public static partial class ProgramExtractor
                 described[false].Where(t => methods[t].Parameters.Count == 2).ToHashSet());
             if (left is not null)
             {
-                throw new Refused($"{name} uses the address of a variable or a field for something else than reading a struct of the assembly or a Nullable<T> of an integer type, bool or an enum, asking a BigInteger for IsZero or IsOne, or making a decimal (IL offset {left.Offset}); that is outside the profile.");
+                throw new Refused($"{name} uses the address of a variable or a field for something else than reading a struct of the assembly or a Nullable<T> of an integer type, bool or an enum, asking a BigInteger for IsZero or IsOne, or making a decimal (IL offset {left.Offset}); that is outside the profile.", left.Offset);
             }
 
             // The constants of decimal are members of the table. The one store to a constant field is in the static constructor, which is never read as a method.
@@ -660,12 +669,12 @@ public static partial class ProgramExtractor
                 };
                 if (held == ProgramBuilder.Kind)
                 {
-                    throw new Refused($"{method.Name} starts to build a text without the constructor (IL offset {init.Offset}), as default does; that is outside the profile.");
+                    throw new Refused($"{method.Name} starts to build a text without the constructor (IL offset {init.Offset}), as default does; that is outside the profile.", init.Offset);
                 }
 
                 if (held is { } kind && kind != kinds.Cleared(Type(init, method.Name)))
                 {
-                    throw new Refused($"{method.Name} clears a variable with an initobj for another type (IL offset {init.Offset}); that is outside the profile.");
+                    throw new Refused($"{method.Name} clears a variable with an initobj for another type (IL offset {init.Offset}); that is outside the profile.", init.Offset);
                 }
             }
         }
@@ -1061,7 +1070,7 @@ public static partial class ProgramExtractor
             // A string is no object for the check of the stack. Before a throw the call may stand; elsewhere the path is invalid, and this says why.
             if (texts is not null && type == ProgramStrings.Name && kinds.IsCollections(member.Parent) && i.Op != ProgramOp.Newobj && signature.Header.IsInstance)
             {
-                OfString ??= $"The method {from} uses {type}::{name}, which is not part of the assembly (IL offset {i.Offset}).";
+                OfString[At] = $"The method {from} uses {type}::{name}, which is not part of the assembly (IL offset {i.Offset}).";
             }
 
             ProgramKind[] self = signature.Header.IsInstance && i.Op != ProgramOp.Newobj ? [ProgramKind.Object] : [];
