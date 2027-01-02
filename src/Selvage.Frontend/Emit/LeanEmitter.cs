@@ -402,8 +402,8 @@ namespace Selvage.Frontend.Emit
         /// </summary>
         public static string ProgramHull(IrRule rule, string extracted, string contract, int fuel, string? satisfiable = null, bool cases = false, bool loops = false, bool catches = false, bool calls = false, IReadOnlyList<int>? independent = null, PortablePart? portable = null, bool carried = false)
         {
-            // Only this tactic knows how to count the entries before a position (ADR-12).
-            var outcomes = Asks(rule) || loops || catches || rule.Observed.Any(o => o.UpTo != null);
+            // Only this tactic knows the entries before a position (ADR-12), and one at a position beside a condition for all (ADR-79).
+            var outcomes = Asks(rule) || loops || catches || rule.Observed.Any(o => o.UpTo != null) || (rule.Observed.Any(o => o.Kind == IrObservationKind.Entry) && rule.Observed.Any(o => o.Kind == IrObservationKind.Items));
             var limit = fuel.ToString(System.Globalization.CultureInfo.InvariantCulture);
             string Complete(string imports, string proof)
             {

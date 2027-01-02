@@ -912,7 +912,7 @@ private partial def termPlaces : Term → List Loc
   | .field l f => [.field l f]
   | .addr l | .len l | .item l _ => [l]
   | .entry l p => [.entry l p]
-  | .every l n p => l :: termPlaces n ++ termPlaces p
+  | .every l n p | .amount l n p => l :: termPlaces n ++ termPlaces p
   | .count a b => [a, b]
   | .add a b | .sub a b | .mul a b | .quot a b | .band a b | .ask _ a b | .eq a b | .lt a b | .le a b | .iff a b | .and a b | .or a b => termPlaces a ++ termPlaces b
   | .div a _ | .mod a _ | .char a _ | .cap a | .written _ a | .wrap32 a | .wrap64 a | .uns32 a | .uns64 a | .dec a | .flag a | .not a => termPlaces a
@@ -944,11 +944,21 @@ private def VC.terms : VC → List Term
   | .fork p a b => p :: (a.terms ++ b.terms)
   | .all a b => a.terms ++ b.terms
 
+/-- Every number of entries in a term. -/
+private partial def amountsIn : Term → List Every
+  | .amount l n p => [⟨l, n, p⟩]
+  | .add a b | .sub a b | .mul a b | .quot a b | .band a b | .ask _ a b | .eq a b | .lt a b | .le a b | .iff a b | .and a b | .or a b => amountsIn a ++ amountsIn b
+  | .div a _ | .mod a _ | .char a _ | .cap a | .written _ a | .wrap32 a | .wrap64 a | .uns32 a | .uns64 a | .dec a | .flag a | .not a => amountsIn a
+  | .join a b c d => amountsIn a ++ amountsIn b ++ amountsIn c ++ amountsIn d
+  | .ite a b c => amountsIn a ++ amountsIn b ++ amountsIn c
+  | _ => []
+
 /-- The condition as the steps below can read it, with a proof that it is enough, and what is left to show. The positions are those at which the run reads an
     entry of the same array or list, and those that refute the other conditions about it. -/
 def withInstances (vc : VC) : MetaM (Lean.Expr × MVarId) := do
   let used := vc.every.eraseDups
-  let qs := (used.map (·.1)).eraseDups
+  let amounts := (vc.terms.flatMap amountsIn).eraseDups
+  let qs := (used.map (·.1) ++ amounts).eraseDups
   let open_ (vc : Lean.Expr) : MetaM Lean.Expr := do mkFreshExprSyntheticOpaqueMVar (← (← holdsGoal vc).mvarId!.getType)
   if qs.isEmpty then
     let goal ← open_ (toExpr vc)
@@ -960,7 +970,9 @@ def withInstances (vc : VC) : MetaM (Lean.Expr × MVarId) := do
     let here := read.filterMap fun (l, p) => if l = q.of then some p else none
     let refuting := qs.zipIdx.filterMap fun (r, m) => if m ≠ j ∧ r.of = q.of ∧ used.contains (r, false) then some (Loc.arg (n + m)) else none
     (if used.contains (q, true) then (here ++ refuting).map (Fact.held j) else []) ++
-      (if used.contains (q, false) then .refuted j :: here.map (Fact.apart j) else [])
+      (if used.contains (q, false) then .refuted j :: here.map (Fact.apart j) else []) ++
+      if !amounts.contains q then [] else .size j :: qs.zipIdx.flatMap fun (r, m) =>
+        if m = j ∨ !amounts.contains r ∨ r.of ≠ q.of ∨ r.body ≠ q.body then [] else (if j < m then [.level j m] else []) ++ here.map (Fact.next j m)
   let (n', qs', facts') := (mkRawNatLit n, toExpr qs, toExpr facts)
   let found := toExpr (vc.instances n qs facts)
   let goal ← open_ found
@@ -1241,13 +1253,16 @@ elab "sel_omega" : tactic => withMainContext do
            | sel_linear)))
   else evalTactic (← `(tactic| sel_linear))
 
-/-- Whether an assumption is one that `VC.instances` gives: that a condition about every entry holds, or something else. -/
-private def saysOfEvery (type : Lean.Expr) : Bool :=
+/-- Whether an assumption is one that `VC.instances` gives: that a condition about every entry holds, or something else; or that a number of entries is not above its bound, or zero. -/
+private partial def saysOfEvery (type : Lean.Expr) : Bool :=
   let named (e : Lean.Expr) := match e.getAppFnArgs with
     | (``Eq, #[_, a, b]) => a.isFVar && b.int? == some 1
     | _ => false
   match type.getAppFnArgs with
-  | (``Or, #[a, _]) => named a || a.isAppOfArity ``Not 1 && named a.appArg!
+  | (``Or, #[a, b]) => named a || a.isAppOfArity ``Not 1 && named a.appArg! || (match a.getAppFnArgs, b.getAppFnArgs with
+    | (``LE.le, #[_, _, c, _]), (``Eq, #[_, c', zero]) => c.isFVar && c == c' && zero.int? == some 0
+    | _, _ => false)
+  | (``And, #[_, b]) => saysOfEvery b
   | _ => false
 
 /-- One path with conditions about every entry. They leave many choices, and `lia` looks at a choice only when it matters. `omega` would go through all combinations. -/

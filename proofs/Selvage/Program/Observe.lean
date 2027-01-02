@@ -1252,7 +1252,7 @@ theorem term_fixed (t : Term) (h : t.fixed = true) : (E.at i junk).int t = E.int
   | field l f => exact ⟨by simp only [Env.int, Env.slot, loc_fixed E i junk h]; rfl, by simp [Env.prop]⟩
   | addr l => exact ⟨by simp only [Env.int, loc_fixed E i junk h], by simp [Env.prop]⟩
   | len l => exact ⟨by simp only [Env.int, Env.items, loc_fixed E i junk h]; rfl, by simp [Env.prop]⟩
-  | index | tally | count | every => cases h
+  | index | tally | count | every | amount => cases h
   | item l q =>
     simp only [Term.fixed, Bool.and_eq_true] at h
     obtain ⟨n, rfl⟩ := Option.isSome_iff_exists.mp h.1
@@ -1328,7 +1328,7 @@ theorem term_placed {t : Term} (h : t.simple = true) : E.int (t.placed q) = E'.i
     simp only [Term.simple, Bool.and_eq_true, Option.isNone_iff_eq_none] at h
     obtain ⟨rfl, h⟩ := h
     exact ⟨by simp only [Term.placed, Env.int, Env.items, loc_placed hi ha hw hq h, hw, Env.spot, Option.elim_none, hq], by simp [Term.placed, Env.prop]⟩
-  | index | tally | count | number | total | same | entry | every => cases h
+  | index | tally | count | number | total | same | entry | every | amount => cases h
   | lit | tt | ff => constructor <;> simp [Term.placed, Env.int, Env.prop]
   | arg => constructor <;> simp [Term.placed, Env.int, Env.prop, ha]
   | flag a ih =>

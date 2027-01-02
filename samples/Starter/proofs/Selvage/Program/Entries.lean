@@ -258,15 +258,17 @@ def belowVC (args : List SVal) (result : Option SVal) (l : Loc) (w : SWorld) (k 
 
 /-- `Items.read` for a condition about the entries of one array or list. -/
 def clauseVC (args : List SVal) (result : Option SVal) (it : Items) (w : SWorld) (k : Ty × Option (Term × Term) → SWorld → VC) : VC :=
-  if it.anyOrder = true ∨ it.count = true ∨ it.left ≠ it.right ∨ w.writes ≠ [] then .fail else
+  if it.anyOrder = true ∨ it.left ≠ it.right ∨ w.writes ≠ [] then .fail else
   placeVC params p args result it.left w fun v w => match v with
-    | none => k (.bool, none) w
-    | some .null => k (.bool, some (.tt, .tt)) w
+    | none => k (if it.count then .int32 else .bool, none) w
+    | some .null => k (if it.count then (.int32, none) else (.bool, some (.tt, .tt))) w
     | some (.loc l) => match (locItems p.image params l).bind fun e => itemValue l e.2 with
       | some (x, _) => if l.fixed = true then belowVC params p args result l w (fun below w =>
           observeAll params p args result (it.observe.filterMap Observation.outer) w fun env w =>
             match (conditionEnv p.image params x it.observe env).bind fun env => translate env none it.same with
-            | some (.bool, d, v) => match below with
+            | some (.bool, d, v) => if it.count then (match below with
+              | some (ok, n) => k (.int32, some ((isNull l).mkNot.mkAnd ok, .amount l n (d.mkAnd v))) w
+              | none => k (.int32, none) w) else match below with
               | some (ok, n) => k (.bool, some ((isNull l).mkOr ok, (isNull l).mkOr (.every l n (d.mkAnd v)))) w
               | none => k (.bool, some (isNull l, .tt)) w
             | _ => .fail) it.upTo else .fail
@@ -289,6 +291,18 @@ theorem zip_self_all {α : Type} (f : α → α → Bool) (xs : List α) : ((xs.
   induction xs with
   | nil => rfl
   | cons x xs ih => simp only [List.zip_cons_cons, List.all_cons, ih]
+
+theorem zip_self_count {α : Type} (f : α → α → Bool) (xs : List α) : ((xs.zip xs).countP fun e => f e.1 e.2) = xs.countP fun x => f x x := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih => simp only [List.zip_cons_cons, List.countP_cons, ih]
+
+theorem take_count {α : Type} {f : α → Bool} : ∀ (xs : List α) (m : Nat), (xs.take m).countP f = (List.range xs.length).countP fun i => decide (i < m) && xs[i]?.any f
+  | [], m => by simp
+  | x :: xs, 0 => by simp
+  | x :: xs, m + 1 => by
+    rw [List.take_succ_cons, List.countP_cons, take_count xs m, List.length_cons, List.range_succ_eq_map, List.countP_cons, List.countP_map]
+    simp [Function.comp_def]
 
 /-- The condition says true exactly if its term holds. -/
 theorem truth_of {F : Env} {env : List (Ty × Option (Term × Term))} {v : View} {it : Items} {i : Image} {x y : Value} {d t : Term}
@@ -359,14 +373,18 @@ theorem clauseVC_sound {it : Items} {w : SWorld} {W : World} {k : Ty × Option (
   · exact h.elim
   rename_i hc
   simp only [not_or, Bool.not_eq_true, Classical.not_not] at hc
-  obtain ⟨ho, hcount, hsame, hw⟩ := hc
+  obtain ⟨ho, hsame, hw⟩ := hc
   obtain ⟨r, w1, hs1, hr1, hok, h, hat⟩ := place_sound hi hE hr ha hres h
   have hat' := hsame ▸ hat
   unfold Items.read
-  rw [hat, hat', ho, hcount]
+  rw [hat, hat', ho]
   split at h
-  · exact ⟨_, w1, hs1, hr1, h, by simp [ObsRep, missing, Val.ty]⟩
-  · exact ⟨_, w1, hs1, hr1, h, by simp only [Option.map_some, SVal.den]; exact .sure ⟨true, rfl, by simp [Env.prop]⟩⟩
+  · exact ⟨_, w1, hs1, hr1, h, by cases it.count <;> simp [ObsRep, missing, Val.ty]⟩
+  · refine ⟨_, w1, hs1, hr1, h, ?_⟩
+    simp only [Option.map_some, SVal.den]
+    cases it.count
+    · exact .sure ⟨true, rfl, by simp [Env.prop]⟩
+    · simp [ObsRep, missing, Val.ty]
   case h_4 => exact h.elim
   rename_i l
   split at h
@@ -394,9 +412,11 @@ theorem clauseVC_sound {it : Items} {w : SWorld} {W : World} {k : Ty × Option (
   cases hl : E.loc l with
   | none =>
     have hnull : E.prop (isNull l) := (isNull_iff l).mpr hl
-    split at h
+    cases hcount : it.count <;> simp only [hcount, Bool.false_eq_true, ite_true, ite_false] at h ⊢ <;> split at h
     · exact ⟨_, w3, hs, hr3, h, ⟨fun _ => ⟨true, rfl, by simp [hnull]⟩, fun h => (h (by simp [hnull])).elim⟩⟩
     · exact ⟨_, w3, hs, hr3, h, ⟨fun _ => ⟨true, rfl, by simp [Env.prop]⟩, fun h => (h hnull).elim⟩⟩
+    · exact ⟨_, w3, hs, hr3, h, ⟨fun hd => by simp [hnull] at hd, fun _ => by simp [missing, Val.ty]⟩⟩
+    · exact ⟨_, w3, hs, hr3, h, by simp [ObsRep, missing, Val.ty]⟩
   | some a =>
     obtain ⟨xs, hxs⟩ := hkn.2 _ _ hitems a hl
     have hxs' : W.heap[a]? = some (.items lb e xs) := hr1.arrays a _ _ _ hxs
@@ -407,33 +427,55 @@ theorem clauseVC_sound {it : Items} {w : SWorld} {W : World} {k : Ty × Option (
       cases q
       · exact hxs'
       · exact hxs
+    have cond (i : Nat) (hi' : i < xs.length) : Env.prop { E with index := i } (d.mkAnd v) ↔ it.entries E.image (viewOf E args W result) xs[i] xs[i] = true := by
+      have hl' : (E.at i E.junk).loc l = some a := by rw [loc_fixed E i E.junk hfix]; exact hl
+      obtain ⟨hx1, hx2, _⟩ := itemValue_sound (E := E.at i E.junk) (q := none) hE hl' hitems hxs hi' hx
+      have hx1 : x.den (E.at i E.junk) = xs[i] := by rw [show (E.at i E.junk).spot none = i from rfl, List.getElem?_eq_getElem hi'] at hx1; exact (Option.some.inj hx1).symm
+      have henv' := conditionEnv_sound (i := i) (junk := E.junk) hE keeps hx2 henv hcond
+      rw [hx1] at henv'
+      exact (truth_of henv' htr).symm
     simp only [hget, ← hsame]
     cases b with
     | some b =>
       obtain ⟨ok, n⟩ := b
-      refine ⟨_, w3, hs, hr3, h, fun hd => ?_, fun hd => ?_⟩
-      · have hok : E.prop ok := by rw [prop_mkOr] at hd; exact hd.resolve_left hnull
-        obtain ⟨m, hcut, hm⟩ := hb.2 hok
-        simp only [hcut]
-        refine ⟨_, rfl, ?_⟩
-        simp only [beq_self_eq_true, Bool.true_and, Bool.false_eq_true, ite_false, zip_self_all, prop_mkOr, hnull, false_or, take_all, Env.prop, hlist]
-        have cond (i : Nat) (hi' : i < xs.length) : Env.prop { E with index := i } (d.mkAnd v) ↔ it.entries E.image (viewOf E args W result) xs[i] xs[i] = true := by
-          have hl' : (E.at i E.junk).loc l = some a := by rw [loc_fixed E i E.junk hfix]; exact hl
-          obtain ⟨hx1, hx2, _⟩ := itemValue_sound (E := E.at i E.junk) (q := none) hE hl' hitems hxs hi' hx
-          have hx1 : x.den (E.at i E.junk) = xs[i] := by rw [show (E.at i E.junk).spot none = i from rfl, List.getElem?_eq_getElem hi'] at hx1; exact (Option.some.inj hx1).symm
-          have henv' := conditionEnv_sound (i := i) (junk := E.junk) hE keeps hx2 henv hcond
-          rw [hx1] at henv'
-          exact (truth_of henv' htr).symm
-        constructor
-        · intro h i hlt hbelow
-          rw [cond i hlt]; exact h i _ ((hm i hlt).mpr hbelow) (List.getElem?_eq_getElem hlt)
-        · intro h i y hlt hy
-          obtain ⟨hlen, rfl⟩ := List.getElem?_eq_some_iff.mp hy
-          exact (cond i hlen).mp (h i hlen ((hm i hlen).mp hlt))
-      · simp only [hb.1 (fun hok => hd (by rw [prop_mkOr]; exact .inr hok))]; simp [missing, Val.ty]
+      cases hcount : it.count <;> simp only [hcount, Bool.false_eq_true, ite_true, ite_false] at h ⊢
+      · refine ⟨_, w3, hs, hr3, h, fun hd => ?_, fun hd => ?_⟩
+        · have hok : E.prop ok := by rw [prop_mkOr] at hd; exact hd.resolve_left hnull
+          obtain ⟨m, hcut, hm⟩ := hb.2 hok
+          simp only [hcut]
+          refine ⟨_, rfl, ?_⟩
+          simp only [beq_self_eq_true, Bool.true_and, zip_self_all, prop_mkOr, hnull, false_or, take_all, Env.prop, hlist]
+          constructor
+          · intro h i hlt hbelow
+            rw [cond i hlt]; exact h i _ ((hm i hlt).mpr hbelow) (List.getElem?_eq_getElem hlt)
+          · intro h i y hlt hy
+            obtain ⟨hlen, rfl⟩ := List.getElem?_eq_some_iff.mp hy
+            exact (cond i hlen).mp (h i hlen ((hm i hlen).mp hlt))
+        · simp only [hb.1 (fun hok => hd (by rw [prop_mkOr]; exact .inr hok))]; simp [missing, Val.ty]
+      · refine ⟨_, w3, hs, hr3, h, fun hd => ?_, fun hd => ?_⟩
+        · have hok : E.prop ok := by rw [prop_mkAnd] at hd; exact hd.2
+          obtain ⟨m, hcut, hm⟩ := hb.2 hok
+          simp only [hcut]
+          refine ⟨_, rfl, ?_⟩
+          have hlen := (hE.arrays a lb e xs hxs).1
+          have hle := List.countP_le_length (p := fun x => it.entries E.image (viewOf E args W result) x x) (l := xs.take m)
+          rw [List.length_take] at hle
+          rw [zip_self_count (fun x y => it.entries E.image (viewOf E args W result) x y), BitVec.toInt_eq_toNat_of_lt (by rw [BitVec.toNat_ofNat]; omega), BitVec.toNat_ofNat,
+            Nat.mod_eq_of_lt (by omega), take_count]
+          simp only [Env.int, hlist]
+          congr 1
+          refine List.countP_congr fun i hi => ?_
+          have hi : i < xs.length := List.mem_range.mp hi
+          simp only [decide_eq_true_eq, Bool.and_eq_true, List.getElem?_eq_getElem hi, Option.any_some, cond i hi, hm i hi]
+        · have hok : ¬ E.prop ok := fun hok => hd (by rw [prop_mkAnd, prop_mkNot]; exact ⟨hnull, hok⟩)
+          simp only [hb.1 hok]; simp [missing, Val.ty]
     | none =>
-      refine ⟨_, w3, hs, hr3, h, fun hd => (hnull hd).elim, fun _ => ?_⟩
-      simp only at hb; simp only [hb]; simp [missing, Val.ty]
+      simp only at hb
+      cases hcount : it.count <;> simp only [hcount, Bool.false_eq_true, ite_true, ite_false] at h ⊢
+      · refine ⟨_, w3, hs, hr3, h, fun hd => (hnull hd).elim, fun _ => ?_⟩
+        simp only [hb]; simp [missing, Val.ty]
+      · refine ⟨_, w3, hs, hr3, h, ?_⟩
+        simp only [hb]; simp [ObsRep, missing, Val.ty]
 
 include hi hE in
 theorem clausesVC_sound : ∀ {its : List Items} {w : SWorld} {W : World} {k : List (Ty × Option (Term × Term)) → SWorld → VC},

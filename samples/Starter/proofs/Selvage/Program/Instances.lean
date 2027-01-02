@@ -9,6 +9,9 @@ Which positions these are is a guess of the tactic. `instances_sound` proves for
 
 With a loop that goes from `i` to `i + 1` this is what ADR-70 asks for: that all entries below `i + 1` meet the condition if those below `i` and the one at `i` do
 (`below_next`), and that an entry below the bound meets it (`below_entry`).
+
+A number of entries (`Term.amount`, `xs.Take(i).Count(p)`) becomes a name too. What is assumed of it: it lies between 0 and the length and is not above the bound; with a bound that is one
+greater it is greater by one exactly if the entry in between meets the condition; and for two bounds that reach the same entries it is the same.
 -/
 
 namespace Selvage.Program
@@ -29,8 +32,8 @@ def Loc.number : Loc → Term
   | .item l q => .item l q
   | .static _ | .target _ => .lit 0
 
-/-- The same term about other places, and with `q` in the place of each `every`. -/
-def Term.remap (g : Loc → Option Loc) (q : Loc → Term → Term → Option Term) : Term → Option Term
+/-- The same term about other places, and with `q` in the place of each `every`, and for `true` of each `amount`. -/
+def Term.remap (g : Loc → Option Loc) (q : Bool → Loc → Term → Term → Option Term) : Term → Option Term
   | .lit n => some (.lit n)
   | .tt => some .tt
   | .ff => some .ff
@@ -42,7 +45,8 @@ def Term.remap (g : Loc → Option Loc) (q : Loc → Term → Term → Option Te
   | .entry l p => match g l, g p with
     | some l, some p => some (.entry l p)
     | _, _ => none
-  | .every l n p => q l n p
+  | .every l n p => q false l n p
+  | .amount l n p => q true l n p
   | .index | .same _ | .count _ _ | .tally | .total _ | .number _ => none
   | .div a k => (a.remap g q).map (.div · k)
   | .mod a k => (a.remap g q).map (.mod · k)
@@ -102,10 +106,10 @@ def Loc.put : Loc → Loc → Loc → Loc
 def Loc.under (n : Nat) : Loc → Bool
   | .arg i => Nat.blt i n
   | .field l _ | .len l | .over l _ | .rest l _ | .cut l _ | .item l none => l.under n
-  -- The place of a scan (ADR-74) has no name here.
-  | .item _ (some _) => false
   | .entry a b | .plus a b | .minus a b => a.under n && b.under n
   | .static _ | .target _ | .lit _ => true
+  -- The place of a scan (ADR-74) has no name here.
+  | .item _ (some _) => false
 
 def Loc.kept (n : Nat) (l : Loc) : Option Loc := if l.under n = true then some l else none
 
@@ -116,14 +120,15 @@ structure Every where
   body : Term
   deriving Repr, DecidableEq, Lean.ToExpr
 
-def noEvery : Loc → Term → Term → Option Term := fun _ _ _ => none
+def noEvery : Bool → Loc → Term → Term → Option Term := fun _ _ _ _ => none
 
 def positionOf (l : Loc) (n b : Term) : Nat → List Every → Option Nat
   | _, [] => none
   | j, q :: qs => if l = q.of ∧ n = q.below ∧ b = q.body then some j else positionOf l n b (j + 1) qs
 
-/-- The names: argument `n + j` is the position that refutes the `j`-th condition, `Term.same j` whether it holds. -/
-def Term.named (n : Nat) (qs : List Every) (t : Term) : Option Term := t.remap (Loc.kept n) fun l b p => (positionOf l b p 0 qs).map sameTrue
+/-- The names: argument `n + j` is the position that refutes the `j`-th condition, `Term.same j` whether it holds. If the `j`-th stands in an `amount`, argument `n + length + j` is the number. -/
+def Term.named (n : Nat) (qs : List Every) (t : Term) : Option Term := t.remap (Loc.kept n) fun c l b p =>
+  (positionOf l b p 0 qs).map fun j => if c then .arg (n + qs.length + j) else sameTrue j
 
 def VC.named (n : Nat) (qs : List Every) : VC → VC
   | .done p => match p.named n qs with | some p => .done p | none => .fail
@@ -142,6 +147,12 @@ inductive Fact where
   | held (j : Nat) (p : Loc)
   /-- It holds, or the position that refutes it is another one than `p`, or the entry at `p` does not meet it. -/
   | apart (j : Nat) (p : Loc)
+  /-- The number of entries that meet it is not negative, and not above the length and the bound. -/
+  | size (j : Nat)
+  /-- The `k`-th is the same with a bound that is one greater than `p`, the bound of the `j`-th: the numbers differ by the entry at `p`. -/
+  | next (j k : Nat) (p : Loc)
+  /-- The `k`-th is the same with a bound that reaches the same entries: the numbers are the same. -/
+  | level (j k : Nat)
   deriving Repr, DecidableEq, Lean.ToExpr
 
 /-- The list, the bound and the condition for the entry at `p`. -/
@@ -154,6 +165,25 @@ def Fact.term (n : Nat) (qs : List Every) : Fact → Option Term
   | .refuted j => (qs[j]?.bind (·.at n (.arg (n + j)))).map fun (l, b, t) => .or (sameTrue j) (.and (l.within b (.arg (n + j))) (.not t))
   | .held j p => (qs[j]?.bind (·.at n p)).map fun (l, b, t) => .or (.not (sameTrue j)) (.or (.not (l.within b p)) t)
   | .apart j p => (qs[j]?.bind (·.at n p)).map fun (_, _, t) => .or (sameTrue j) (.or (.not (.eq (.arg (n + j)) p.number)) (.not t))
+  | .size j => (qs[j]?.bind (·.at n (.lit 0))).map fun (l, b, _) =>
+      let c := amountName n qs j
+      .and (.le (.lit 0) c) (.and (.le c (.len l)) (.or (.le c b) (.eq c (.lit 0))))
+  | .next j k p => match qs[j]?, qs[k]? with
+    | some q, some r => if q.of = r.of ∧ q.body = r.body then match q.at n p, r.at n p with
+        | some (l, b, t), some (_, b', _) =>
+          let c := amountName n qs j
+          let c' := amountName n qs k
+          some (.or (.not (.and (.eq b p.number) (.and (.eq b' (.add p.number (.lit 1))) (.and (.le (.lit 0) p.number) (.lt p.number (.len l)))))) (.or (.and t (.eq c' (.add c (.lit 1)))) (.and (.not t) (.eq c' c))))
+        | _, _ => none
+      else none
+    | _, _ => none
+  | .level j k => match qs[j]?, qs[k]? with
+    | some q, some r => if q.of = r.of ∧ q.body = r.body then match q.at n (.lit 0), r.at n (.lit 0) with
+        | some (l, b, _), some (_, b', _) => some (.or (.eq (amountName n qs k) (amountName n qs j)) (.and (.not (.eq b b')) (.or (.lt b (.len l)) (.lt b' (.len l)))))
+        | _, _ => none
+      else none
+    | _, _ => none
+where amountName (n : Nat) (qs : List Every) (j : Nat) : Term := .arg (n + qs.length + j)
 
 /-- The condition without `every`. `n`: more than every argument it names. `qs`: what stands below each `every`. -/
 def VC.instances (n : Nat) (qs : List Every) (facts : List Fact) (v : VC) : VC := assumeAll (facts.filterMap (·.term n qs)) (v.named n qs)
@@ -187,9 +217,9 @@ theorem both_spec {α β γ : Type} {f : α → β → γ} {a : Option α} {b : 
   · cases h; exact ⟨_, _, rfl, rfl, rfl⟩
   · cases h
 
-theorem remap_sound (hl : E.Like F) {g : Loc → Option Loc} {q : Loc → Term → Term → Option Term}
+theorem remap_sound (hl : E.Like F) {g : Loc → Option Loc} {q : Bool → Loc → Term → Term → Option Term}
     (hg : ∀ l l', g l = some l' → F.loc l' = E.loc l ∧ F.position l' = E.position l)
-    (hq : ∀ l n b t, q l n b = some t → F.int t = 0 ∧ (F.prop t ↔ E.prop (.every l n b))) {t : Term} : ∀ {t' : Term}, t.remap g q = some t' →
+    (hq : ∀ c l n b t, q c l n b = some t → F.int t = E.int (if c then .amount l n b else .every l n b) ∧ (F.prop t ↔ E.prop (if c then .amount l n b else .every l n b))) {t : Term} : ∀ {t' : Term}, t.remap g q = some t' →
     F.int t' = E.int t ∧ (F.prop t' ↔ E.prop t) := by
   induction t with
   | index | same | count | tally | total | number => intro t' h; cases h
@@ -217,8 +247,10 @@ theorem remap_sound (hl : E.Like F) {g : Loc → Option Loc} {q : Loc → Term �
     · cases h
   | every l n b =>
     intro t' h
-    obtain ⟨h1, h2⟩ := hq _ _ _ _ h
-    exact ⟨by rw [h1]; simp [Env.int], h2⟩
+    exact hq false _ _ _ _ h
+  | amount l n b =>
+    intro t' h
+    exact hq true _ _ _ _ h
   | div a k ih | mod a k ih | cap a ih | written _ a ih | wrap32 a ih | wrap64 a ih | uns32 a ih | uns64 a ih | dec a ih | not a ih =>
     intro t' h; obtain ⟨a', h1, rfl⟩ := Option.map_eq_some_iff.mp h
     obtain ⟨h2, h3⟩ := ih h1
@@ -308,6 +340,7 @@ structure Named (n : Nat) (qs : List Every) (E F : Env) : Prop where
   same : ∀ j q, qs[j]? = some q → (F.same j = true ↔ E.prop (.every q.of q.below q.body))
   witness : ∀ j q, qs[j]? = some q → ¬ E.prop (.every q.of q.below q.body) →
     ∃ i : Nat, F.int (.arg (n + j)) = i ∧ i < (E.items (E.loc q.of)).length ∧ (i : Int) < E.int q.below ∧ ¬ Env.prop { E with index := i } q.body
+  amount : ∀ j q, qs[j]? = some q → F.int (.arg (n + qs.length + j)) = E.int (.amount q.of q.below q.body)
 
 theorem before_sound {n : Nat} (hl : E.Like F) (hi : F.index = E.index)
     (ha : ∀ i, i < n → (F.args[i]?.map Value.int).getD 0 = (E.args[i]?.map Value.int).getD 0 ∧ (F.args[i]?.map Value.address).join = (E.args[i]?.map Value.address).join)
@@ -349,10 +382,12 @@ theorem positionOf_spec {l : Loc} {b p : Term} : ∀ {qs : List Every} {j m : Na
       exact ⟨by omega, by rw [show m - j = (m - (j + 1)) + 1 by omega]; simpa using h2⟩
 
 theorem names_sound {n : Nat} {qs : List Every} (h : Named n qs E F) {t t' : Term} (ht : t.named n qs = some t') : F.int t' = E.int t ∧ (F.prop t' ↔ E.prop t) := by
-  refine remap_sound h.like (kept_sound h.like h.index h.args) (fun l b p t hq => ?_) ht
+  refine remap_sound h.like (kept_sound h.like h.index h.args) (fun c l b p t hq => ?_) ht
   obtain ⟨j, hj, rfl⟩ := Option.map_eq_some_iff.mp hq
   obtain ⟨_, hj⟩ := positionOf_spec hj
-  exact ⟨by simp [sameTrue, Env.int], by rw [prop_same.1]; exact h.same _ _ (by simpa using hj)⟩
+  cases c
+  · exact ⟨by simp [sameTrue, Env.int], by simp only [Bool.false_eq_true, ite_false]; rw [prop_same.1]; exact h.same _ _ (by simpa using hj)⟩
+  · exact ⟨by simp only [ite_true]; exact h.amount _ _ (by simpa using hj), by simp [Env.prop]⟩
 
 theorem named_holds {n : Nat} {qs : List Every} (h : Named n qs E F) : ∀ {v : VC}, (v.named n qs).holds F → v.holds E
   | .fail, hv => hv
@@ -379,15 +414,15 @@ theorem named_holds {n : Nat} {qs : List Every} (h : Named n qs E F) : ∀ {v : 
 theorem body_sound {n : Nat} {qs : List Every} (h : Named n qs E F) {t t' : Term} {of p : Loc} {k : Nat} (hk : (F.position p).toNat = k) (hof : F.Reaches of p)
     (ht : (t.remap (Loc.kept n) noEvery).bind (·.remap (fun l => some (l.put of p)) noEvery) = some t') : F.prop t' ↔ Env.prop { E with index := k } t := by
   obtain ⟨u, h1, h2⟩ := Option.bind_eq_some_iff.mp ht
-  rw [(remap_sound (E := { F with index := k }) (F := F) ⟨rfl, rfl⟩ (fun l l' e => by cases e; exact put_sound hk hof l) (by intro _ _ _ _ h; cases h) h2).2]
+  rw [(remap_sound (E := { F with index := k }) (F := F) ⟨rfl, rfl⟩ (fun l l' e => by cases e; exact put_sound hk hof l) (by intro _ _ _ _ _ h; cases h) h2).2]
   exact (remap_sound (E := { E with index := k }) (F := { F with index := k }) ⟨h.like.image, h.like.world⟩
-    (kept_sound ⟨h.like.image, h.like.world⟩ rfl h.args) (by intro _ _ _ _ h; cases h) h1).2
+    (kept_sound ⟨h.like.image, h.like.world⟩ rfl h.args) (by intro _ _ _ _ _ h; cases h) h1).2
 
 theorem inside_prop {l : Loc} {b : Term} {p : Loc} : F.prop (l.within b p) ↔ 0 ≤ F.position p ∧ F.position p < (F.items (F.loc l)).length ∧ F.position p < F.int b := by
   simp only [Loc.within, Env.prop, number_sound]; simp only [Env.int]
 
 theorem bound_sound {n : Nat} {qs : List Every} (h : Named n qs E F) {b b' : Term} (hb : b.remap (Loc.kept n) noEvery = some b') : F.int b' = E.int b :=
-  (remap_sound h.like (kept_sound h.like h.index h.args) (by intro _ _ _ _ h; cases h) hb).1
+  (remap_sound h.like (kept_sound h.like h.index h.args) (by intro _ _ _ _ _ h; cases h) hb).1
 
 theorem at_sound {n : Nat} {qs : List Every} (h : Named n qs E F) {q : Every} {p l : Loc} {b t : Term} (ht : q.at n p = some (l, b, t)) :
     (F.prop (l.within b p) ↔ 0 ≤ F.position p ∧ F.position p < (E.items (E.loc q.of)).length ∧ F.position p < E.int q.below)
@@ -401,6 +436,55 @@ theorem at_sound {n : Nat} {qs : List Every} (h : Named n qs E F) {q : Every} {p
   have he : l = q.of := by unfold Loc.kept at h1; split at h1 <;> cases h1; rfl
   subst he
   exact ⟨by rw [inside_prop, hl, h.like.items, bound_sound h h2], fun hr => body_sound h rfl (fun n hn h0 => by rw [h.like.items, hl]; exact hr n hn h0) h3⟩
+
+/-- The list and the bound in it are those of the condition. -/
+theorem at_parts {n : Nat} {qs : List Every} (h : Named n qs E F) {q : Every} {p l : Loc} {b t : Term} (ht : q.at n p = some (l, b, t)) : F.loc l = E.loc q.of ∧ F.int b = E.int q.below := by
+  unfold Every.at at ht
+  split at ht
+  case h_2 => cases ht
+  rename_i l b t h1 h2 h3
+  cases ht
+  exact ⟨(kept_sound h.like h.index h.args _ _ h1).1, bound_sound h h2⟩
+
+/-- With a bound below the length, the number is counted over the positions before it. -/
+theorem amount_upTo {E : Env} {l : Loc} {b t : Term} {m : Nat} (hb : E.int b = m) (hm : m ≤ (E.items (E.loc l)).length) :
+    E.int (.amount l b t) = ((List.range m).countP fun i : Nat => @decide (Env.prop { E with index := i } t) (Classical.propDecidable _) : Nat) := by
+  simp only [Env.int]
+  obtain ⟨r, hr⟩ := Nat.exists_eq_add_of_le hm
+  rw [hr, List.range_add, List.countP_append, List.countP_map]
+  refine congrArg _ (Eq.trans (congr (congrArg HAdd.hAdd (List.countP_congr fun i hi => ?_)) (List.countP_eq_zero.mpr fun i _ => ?_)) (Nat.add_zero _))
+  · have := List.mem_range.mp hi
+    simp only [decide_eq_true_eq]; exact ⟨fun h => h.2, fun h => ⟨by omega, h⟩⟩
+  · simp only [Function.comp, decide_eq_true_eq]; omega
+
+theorem amount_next {E : Env} {l : Loc} {b b' t : Term} {k : Nat} (hb : E.int b = k) (hb' : E.int b' = k + 1) (hk : k < (E.items (E.loc l)).length) [Decidable (Env.prop { E with index := k } t)] :
+    E.int (.amount l b' t) = E.int (.amount l b t) + if Env.prop { E with index := k } t then 1 else 0 := by
+  rw [amount_upTo hb (by omega), amount_upTo (m := k + 1) (by rw [hb']; rfl) (by omega), List.range_succ, List.countP_append]
+  by_cases h : Env.prop { E with index := k } t <;> simp [h]
+
+theorem amount_level {E : Env} {l : Loc} {b b' t : Term} (h : E.int b = E.int b' ∨ (((E.items (E.loc l)).length : Int) ≤ E.int b ∧ ((E.items (E.loc l)).length : Int) ≤ E.int b')) :
+    E.int (.amount l b' t) = E.int (.amount l b t) := by
+  simp only [Env.int]
+  congr 1
+  refine List.countP_congr fun i hi => ?_
+  have := List.mem_range.mp hi
+  simp only [decide_eq_true_eq]
+  exact and_congr_left fun _ => by omega
+
+theorem amount_size {E : Env} {l : Loc} {b t : Term} :
+    0 ≤ E.int (.amount l b t) ∧ E.int (.amount l b t) ≤ (E.items (E.loc l)).length ∧ (E.int (.amount l b t) ≤ E.int b ∨ E.int (.amount l b t) = 0) := by
+  have h1 : E.int (.amount l b t) ≤ (E.items (E.loc l)).length := by
+    simp only [Env.int]; exact_mod_cast Nat.le_trans List.countP_le_length (by simp)
+  refine ⟨by simp only [Env.int]; exact Int.natCast_nonneg _, h1, ?_⟩
+  by_cases hb : E.int b ≤ 0
+  · right
+    simp only [Env.int]; rw [List.countP_eq_zero.mpr (fun i _ => by simp only [decide_eq_true_eq]; omega)]; rfl
+  · left
+    by_cases hl : ((E.items (E.loc l)).length : Int) ≤ E.int b
+    · omega
+    · obtain ⟨m, hm⟩ := Int.eq_ofNat_of_zero_le (show 0 ≤ E.int b by omega)
+      rw [amount_upTo hm (by omega), hm]
+      exact_mod_cast Nat.le_trans List.countP_le_length (by simp)
 
 theorem fact_sound {n : Nat} {qs : List Every} (h : Named n qs E F) {f : Fact} {t : Term} (ht : f.term n qs = some t) : F.prop t := by
   cases f with
@@ -436,22 +520,80 @@ theorem fact_sound {n : Nat} {qs : List Every} (h : Named n qs E F) {f : Fact} {
     by_cases hk : (i : Int) = F.position p
     · exact .inr (.inr (by rw [(at_sound h ha).2 fun n hn _ => by rw [hn] at hk; simp only [Env.position] at hk; omega, ← hk]; exact hp))
     · exact .inr (.inl hk)
+  | size j =>
+    obtain ⟨⟨l, b, t⟩, h0, rfl⟩ := Option.map_eq_some_iff.mp ht
+    obtain ⟨q, hq, ha⟩ := Option.bind_eq_some_iff.mp h0
+    obtain ⟨hl, hb⟩ := at_parts h ha
+    have := amount_size (E := E) (l := q.of) (b := q.below) (t := q.body)
+    simp only [Fact.term.amountName, Env.prop]
+    rw [h.amount j q hq, hb, show F.int (.lit 0) = 0 by simp [Env.int], show F.int (.len l) = (E.items (E.loc q.of)).length by simp only [Env.int, hl, h.like.items]]
+    exact this
+  | next j k p =>
+    simp only [Fact.term] at ht
+    split at ht
+    case h_2 => cases ht
+    rename_i q r hq hr
+    split at ht
+    case isFalse => cases ht
+    rename_i hsame
+    split at ht
+    case h_2 => cases ht
+    rename_i l b t _ b' _ ha ha'
+    cases ht
+    obtain ⟨hl, hb⟩ := at_parts h ha
+    obtain ⟨_, hb'⟩ := at_parts h ha'
+    by_cases hw : E.int q.below = F.position p ∧ E.int r.below = F.position p + 1 ∧ 0 ≤ F.position p ∧ F.position p < (E.items (E.loc q.of)).length
+    · refine .inr ?_
+      obtain ⟨h1, h2, h3, h4⟩ := hw
+      have body := (at_sound h ha).2 fun n hn _ => by rw [hn] at h4; simpa only [Env.position] using h4
+      obtain ⟨m, hm⟩ := Int.eq_ofNat_of_zero_le h3
+      rw [hm] at h1 h2 h4
+      rw [hm, show ((m : Int)).toNat = m from rfl] at body
+      have := @amount_next E q.of q.below r.below q.body m h1 h2 (by omega) (Classical.propDecidable _)
+      simp only [Fact.term.amountName, Env.prop, body]
+      rw [show F.int (.add (.arg (n + qs.length + j)) (.lit 1)) = F.int (.arg (n + qs.length + j)) + 1 by simp [Env.int], h.amount j q hq, h.amount k r hr, ← hsame.1, ← hsame.2, this]
+      by_cases hp : Env.prop { E with index := m } q.body <;> simp [hp]
+    · refine .inl ?_
+      simp only [Env.prop, number_sound]
+      rw [show F.int (.add p.number (.lit 1)) = F.position p + 1 by simp [Env.int, number_sound], show F.int (.lit 0) = 0 by simp [Env.int],
+        show F.int (.len l) = (E.items (E.loc q.of)).length by simp only [Env.int, hl, h.like.items], hb, hb']
+      exact hw
+  | level j k =>
+    simp only [Fact.term] at ht
+    split at ht
+    case h_2 => cases ht
+    rename_i q r hq hr
+    split at ht
+    case isFalse => cases ht
+    rename_i hsame
+    split at ht
+    case h_2 => cases ht
+    rename_i l b t _ b' _ ha ha'
+    cases ht
+    obtain ⟨hl, hb⟩ := at_parts h ha
+    obtain ⟨_, hb'⟩ := at_parts h ha'
+    simp only [Fact.term.amountName, Env.prop]
+    rw [h.amount j q hq, h.amount k r hr, hb, hb', show F.int (.len l) = (E.items (E.loc q.of)).length by simp only [Env.int, hl, h.like.items], ← hsame.1, ← hsame.2]
+    by_cases hw : E.int q.below = E.int r.below ∨ (((E.items (E.loc q.of)).length : Int) ≤ E.int q.below ∧ ((E.items (E.loc q.of)).length : Int) ≤ E.int r.below)
+    · exact .inl (amount_level hw)
+    · exact .inr ⟨by omega, by omega⟩
 
 open Classical in
 /-- The names exist. -/
 theorem named_exists (E : Env) (n : Nat) (qs : List Every) : ∃ F, Named n qs E F := by
   let refutes (j i : Nat) : Prop := ∃ q, qs[j]? = some q ∧ i < (E.items (E.loc q.of)).length ∧ (i : Int) < E.int q.below ∧ ¬ Env.prop { E with index := i } q.body
   let at_ (j : Nat) : Nat := if h : ∃ i, refutes j i then Classical.choose h else 0
-  let args : List Value := (List.range n).map (fun i => E.args[i]?.getD (.code 0)) ++ (List.range qs.length).map fun j => .big (at_ j)
-  refine ⟨{ E with args, same := fun j => decide (∃ q, qs[j]? = some q ∧ E.prop (.every q.of q.below q.body)) }, ⟨rfl, rfl⟩, rfl, fun i hi => ?_, fun j q hq => ?_, fun j q hq hn => ?_⟩
+  let args : List Value := (List.range n).map (fun i => E.args[i]?.getD (.code 0)) ++ (List.range qs.length).map (fun j => .big (at_ j)) ++
+    (List.range qs.length).map fun j => .big ((qs[j]?.map fun q => E.int (.amount q.of q.below q.body)).getD 0)
+  refine ⟨{ E with args, same := fun j => decide (∃ q, qs[j]? = some q ∧ E.prop (.every q.of q.below q.body)) }, ⟨rfl, rfl⟩, rfl, fun i hi => ?_, fun j q hq => ?_, fun j q hq hn => ?_, fun j q hq => ?_⟩
   · have : args[i]? = some (E.args[i]?.getD (.code 0)) := by
-      simp only [args]; rw [List.getElem?_append_left (by simpa using hi)]; simp [List.getElem?_range hi]
+      simp only [args]; rw [List.append_assoc, List.getElem?_append_left (by simpa using hi)]; simp [List.getElem?_range hi]
     simp only [this]
     cases E.args[i]? <;> simp [Value.int, Value.address]
   · simp only [decide_eq_true_eq, hq, Option.some.injEq, exists_eq_left']
   · have hj : j < qs.length := (List.getElem?_eq_some_iff.mp hq).1
     have : args[n + j]? = some (.big (at_ j)) := by
-      simp only [args]; rw [List.getElem?_append_right (by simp)]; simp [List.getElem?_range hj]
+      simp only [args]; rw [List.append_assoc, List.getElem?_append_right (by simp), List.getElem?_append_left (by simpa using hj)]; simp [List.getElem?_range hj]
     have hex : ∃ i, refutes j i := by
       simp only [Env.prop, Classical.not_forall] at hn
       obtain ⟨i, h1, h2, h3⟩ := hn
@@ -461,6 +603,10 @@ theorem named_exists (E : Env) (n : Nat) (qs : List Every) : ∃ F, Named n qs E
     rw [hq] at hq'; cases hq'
     refine ⟨Classical.choose hex, ?_, h1, h2, h3⟩
     simp only [Env.int, this, hat, Option.map_some, Option.getD_some, Value.int]
+  · have hj : j < qs.length := (List.getElem?_eq_some_iff.mp hq).1
+    have : args[n + qs.length + j]? = some (.big (E.int (.amount q.of q.below q.body))) := by
+      simp only [args]; rw [List.getElem?_append_right (by simp)]; simp [List.getElem?_range hj, hq]
+    simp only [Env.int, this, Option.map_some, Option.getD_some, Value.int]
 
 theorem instances_sound {n : Nat} {qs : List Every} {facts : List Fact} {v : VC} (h : ∀ F, (v.instances n qs facts).holds F) (E : Env) : v.holds E := by
   obtain ⟨F, hF⟩ := named_exists E n qs

@@ -63,6 +63,8 @@ inductive Term where
   | entry (of position : Loc)
   /-- Whether `body` holds at every position of the array or the list that is smaller than `below` (issue 580). `body` reads the entry there as `item`. -/
   | every (of : Loc) (below body : Term)
+  /-- At how many of these positions it holds: what `xs.Take(n).Count(p)` says. -/
+  | amount (of : Loc) (below body : Term)
   /-- 1 if the comparison of arrays at this position of the rule yields `true` on the start, otherwise 0. -/
   | same (comparison : Nat)
   | add (a b : Term)
@@ -138,7 +140,7 @@ def Term.simple : Term → Bool
   | .lit _ | .arg _ | .tt | .ff => true
   | .field l _ | .addr l | .len l => l.simple
   | .item l q => q.isNone && l.simple
-  | .count _ _ | .tally | .index | .number _ | .total _ | .same _ | .entry _ _ | .every _ _ _ => false
+  | .count _ _ | .tally | .index | .number _ | .total _ | .same _ | .entry _ _ | .every _ _ _ | .amount _ _ _ => false
   | .add a b | .sub a b | .mul a b | .quot a b | .band a b | .eq a b | .lt a b | .le a b | .iff a b | .and a b | .or a b | .ask _ a b => a.simple && b.simple
   | .join a b c d => a.simple && b.simple && c.simple && d.simple
   | .ite a b c => a.simple && b.simple && c.simple
@@ -327,6 +329,7 @@ noncomputable def Env.int : Env → Term → Int
   | E, .same n => if E.same n then 1 else 0
   | E, .item l q => ((E.items (E.loc l))[E.spot q]?.map Value.int).getD 0
   | E, .entry l p => ((E.items (E.loc l))[(E.position p).toNat]?.map Value.int).getD 0
+  | E, .amount l n p => (List.range (E.items (E.loc l)).length).countP fun i : Nat => decide ((i : Int) < E.int n ∧ Env.prop { E with index := i } p)
   | E, .number n => E.hits n
   | E, .total n => E.total n
   | E, .add a b => E.int a + E.int b

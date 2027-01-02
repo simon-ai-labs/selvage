@@ -72,7 +72,7 @@ def Loc.fixed : Loc → Bool
 def Term.fixed : Term → Bool
   | .lit _ | .arg _ | .tt | .ff | .same _ | .total _ | .number _ => true
   | .item l q => q.isSome && l.fixed
-  | .index | .tally | .count _ _ | .every _ _ _ => false
+  | .index | .tally | .count _ _ | .every _ _ _ | .amount _ _ _ => false
   | .field l _ | .addr l | .len l => l.fixed
   | .entry l p => l.fixed && p.fixed
   | .wrap32 a | .wrap64 a | .uns32 a | .uns64 a | .dec a | .flag a | .not a | .div a _ | .mod a _ => a.fixed
@@ -174,7 +174,7 @@ def Term.alike : Term → Term → Bool
   | .item l q, .item l' q' => bif together q q' then l.alike l' else false
   | .count l m, .count l' m' | .entry l m, .entry l' m' => bif l.alike l' then m.alike m' else false
   | .same n, .same m | .total n, .total m | .number n, .number m => Nat.beq n m
-  | .every l a b, .every l' a' b' => bif l.alike l' then bif a.alike a' then b.alike b' else false else false
+  | .every l a b, .every l' a' b' | .amount l a b, .amount l' a' b' => bif l.alike l' then bif a.alike a' then b.alike b' else false else false
   | .tally, .tally | .index, .index | .tt, .tt | .ff, .ff => true
   | .add a b, .add a' b' | .sub a b, .sub a' b' | .mul a b, .mul a' b' | .quot a b, .quot a' b' | .band a b, .band a' b'
   | .eq a b, .eq a' b' | .lt a b, .lt a' b' | .le a b, .le a' b' | .iff a b, .iff a' b' | .and a b, .and a' b' | .or a b, .or a' b' =>
