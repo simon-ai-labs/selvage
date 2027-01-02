@@ -102,5 +102,9 @@ public sealed record ExplainedRun
 
     [JsonRequired] public string Schema { get; init; } = SchemaId;
     [JsonRequired] public string Run { get; init; } = "";
+
+    /// <summary>The projects whose rules were verified, so that a result is not taken for that of another project in the same directory (issue 476). Null if an earlier version wrote it.</summary>
+    public IReadOnlyList<string>? Projects { get; init; }
+
     [JsonRequired] public IReadOnlyList<RuleExplanation> Rules { get; init; } = [];
 }

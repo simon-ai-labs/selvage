@@ -56,6 +56,7 @@ The child process reports the entries of a returned array, `List<T>` and of what
 - **A method cannot make a list yet.** `new List<T>()` and `Add` are [#573](https://github.com/simon-ai-labs/selvage/issues/573), `ToList` is [#569](https://github.com/simon-ai-labs/selvage/issues/569). Until then the result is a parameter, a field, null, or a new array behind an interface.
 - `r.All(…)` and `r.Any(…)` stay open for a list from a field, and for a method that changes an object that was there before (ADR-10).
 - `Spec.SameValues` of the result stays `SEL1001`; an entry at an index that is no constant is [#580](https://github.com/simon-ai-labs/selvage/issues/580).
+- A method that returns an array behind an interface can carry a rule; one that reads `Count` or an entry of what such a method returned stays open, as before: the model reads an array behind an interface only in a clause (A44).
 - Structs and other entries belong to [#571](https://github.com/simon-ai-labs/selvage/issues/571).
 
 ## How it is checked

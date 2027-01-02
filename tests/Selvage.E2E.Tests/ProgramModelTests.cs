@@ -1735,9 +1735,8 @@ public sealed class ProgramModelTests
             public static int Count(List<int> a, List<int> b, int i) => Given(a).Count;
             public static int First(List<int> a, List<int> b, int i) => Given(a)[0];
             public static int KeptCount(List<int> a, List<int> b, int i) => Kept(a) == null ? -1 : Kept(a).Count;
-            public static int PairCount(List<int> a, List<int> b, int i) => Pair(i).Count;
-            public static int PairAt(List<int> a, List<int> b, int i) => Pair(i)[0];
-            public static int NoneCount(List<int> a, List<int> b, int i) => None().Count;
+            public static bool PairThere(List<int> a, List<int> b, int i) => Pair(i) != null;
+            public static bool NoneThere(List<int> a, List<int> b, int i) => None() != null;
             public static int ReadCount(List<Item> a, List<Item> b, int i) => Read(a) == null ? -1 : Read(a).Count;
         }
         """;
@@ -1750,7 +1749,7 @@ public sealed class ProgramModelTests
     {
         var expected = await ItemsAgreeAsync(ReturnedMethods, optimization, ProgramShape.List);
 
-        foreach (var answer in new[] { "Same: 1", "Other: 0", "Count: 0", "Count: threw nullReference", "First: threw argumentRange", "KeptCount: -1", "KeptCount: 0", "KeptCount: threw argumentNull", "PairCount: 2", "NoneCount: 0", "ReadCount: threw nullReference" })
+        foreach (var answer in new[] { "Same: 1", "Other: 0", "Count: 0", "Count: threw nullReference", "First: threw argumentRange", "KeptCount: -1", "KeptCount: 0", "KeptCount: threw argumentNull", "PairThere: 1", "NoneThere: 1", "ReadCount: threw nullReference" })
         {
             Assert.Contains(answer, expected, string.Join("\n", expected.Distinct()));
         }
@@ -1772,7 +1771,7 @@ public sealed class ProgramModelTests
 
     /// <summary>
     /// What a clause about a returned list means in <c>Rule.lean</c> against what the same expression yields on the runtime, compiled with and without optimization (ADR-76): null, no entries, the list of the
-    /// caller that the method has changed, and another one. Where C# throws, the clause has no value.
+    /// caller that the method has changed, and another one, which is an array where the result is an interface. Where C# throws, the clause has no value.
     /// </summary>
     [TestMethod]
     [DataRow(OptimizationLevel.Release, "List<int>")]
@@ -1809,10 +1808,11 @@ public sealed class ProgramModelTests
                             continue;
                         }
 
-                        string List(int[]? entries) => $".list .int32 [{string.Join(", ", (entries ?? []).Select(x => Lean(x)))}]";
+                        var array = type[0] == 'I';
+                        string List(int[]? entries, string kind = "list") => $".{kind} .int32 [{string.Join(", ", (entries ?? []).Select(x => Lean(x)))}]";
                         List<int>? Of(int[]? entries) => entries is null ? null : [.. entries];
                         var xs = Of(after);
-                        rows.Add(([xs, Of(was), k, same ? xs : Of(made)], $"⟨[.ref {(was is null ? "none" : "(some 0)")}, {Lean(k)}], [{List(was)}], [{List(after)}, {List(made)}], "
+                        rows.Add(([xs, Of(was), k, same ? xs : array ? made : Of(made)], $"⟨[.ref {(was is null ? "none" : "(some 0)")}, {Lean(k)}], [{List(was)}], [{List(after)}, {List(made, array ? "array" : "list")}], "
                             + $"some (.ref {(same ? (was is null ? "none" : "(some 0)") : made is null ? "none" : "(some 1)")}), .base⟩"));
                     }
                 }

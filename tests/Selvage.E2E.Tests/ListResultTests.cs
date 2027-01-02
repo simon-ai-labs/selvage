@@ -42,7 +42,7 @@ public sealed class ListResultTests // issue 570
             // The list of the caller comes back: the same object, read after the call.
             [Verify] public static List<int> Same(List<int> xs) { Spec.Requires(xs != null && xs.Count > 0); Spec.Ensures((List<int> r) => r == xs && r.Count == Spec.Old(xs.Count) && r[0] == Spec.Old(xs[0])); return xs; }
             [Verify] public static IReadOnlyList<Line> Read(Basket b) { Spec.Requires(b != null && b.Lines != null); Spec.Ensures((IReadOnlyList<Line> r) => r != null && r.Count == b.Lines.Count); return b.Lines; }
-            [Verify] public static List<string> Chosen(List<string> a, List<string> b, bool first) { Spec.Ensures((List<string> r) => r == (first ? a : b)); return first ? a : b; }
+            [Verify] public static List<string> Chosen(List<string> a, List<string> b, bool first) { Spec.Ensures((List<string> r) => first ? r == a : r == b); return first ? a : b; }
 
             // Null, and no entries.
             [Verify] public static List<int> Nothing(int a) { Spec.Ensures((List<int> r) => r == null); return null; }
