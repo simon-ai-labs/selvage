@@ -23,6 +23,13 @@ the proof library with both conformance targets; the unit tests (4532 of 4532 in
 and all parts of `eng/acceptance/run.sh`, with 159 of 159 methods of the small samples proven, 159 of 159 broken variants refuted in Release and in Debug, and the eleven runs of `Invoice` and `Filing` as expected.
 Fourteen methods with `foreach` were compared with the .NET runtime, with and without optimization. **Not run on this state:** the other end-to-end tests, the coverage, Windows and the Mac; they are left to the CI.
 
+**The development of 1.7.0 with issues 568 and 497 is merged:** A loop with an invariant that counts is proven against `xs.Count(p)` in the rule (`n == xs.Take(i).Count(p)`, also with `foreach`). `All`, `Any`, `Count` and `First` called in a method with such a loop stay open. What this merge adds of its own changes nothing in `Model.lean` or `Rule.lean`;
+in `Decode.lean` the two externals of the searches have the answer that they change no list. What issue 568 itself changes is below.
+Run on Linux x64 with the SDK 11.0.100 and Lean 4.37.1 on 2027-01-02 (`a058c8e3`; after it only the kept digests and this page changed): the Release build without warnings with 207 of 207 rules about Selvage itself; the proof library with both conformance targets;
+the unit tests (4750 of 4750 in `Selvage.Tests`, 1762 of 1762 in `Selvage.Frontend.Tests`, 47 of 47 in `Selvage.Filing.Tests`, 16 of 16 in `Payments.Tests`); the end-to-end tests `LoopRuleTests`, `ProgramModelTests`, `ProgramRuleTests`, `SkillTests`, `ExceptionRuleTests`, `HintTests` and `NewArrayTests` (125 of 125);
+and all parts of `eng/acceptance/run.sh`, with 161 of 161 methods of the small samples proven, 161 of 161 broken variants refuted in Release and in Debug, and the eleven runs of `Invoice` and `Filing` as expected.
+**Not run on this state:** the other end-to-end tests, the coverage, Windows and the Mac; they are left to the CI.
+
 ## In development for 1.7.0
 
 **Searches through arrays and lists ([issue 568](https://github.com/simon-ai-labs/selvage/issues/568), [ADR-74](adr/ADR-74-searches.md)):** `Any()`, `Count()`, and `Count`, `First` and `FirstOrDefault` with a condition are read in a method, and all but the last two in a clause. **This changes what is trusted:** two externals in `Model.lean` for the length and the entry of an array or a list,

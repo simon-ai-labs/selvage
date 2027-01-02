@@ -2,15 +2,15 @@
   "schema": "selvage.proofs/2",
   "selvageVersion": "1.7.0-dev",
   "leanToolchain": "leanprover/lean4:v4.37.1",
-  "proofLibrarySha256": "128a25eaa6e0d1fe9f87f249ddd0b5b294427139afddc71f26326d0e168ead7f",
+  "proofLibrarySha256": "b4c78c837007641f50a8cd380202b29927b172030172f0340e9c64ee2ac6f535",
   "lockSha256": "55dda6769704e399bf2051e7dfe94429732481d04f420f1a86da0bd0754b09c5",
   "proofs": {
-    "Enums.HttpStatus Enums.Rules::FromCode(System.Int32)": "2f8e8decd6780bb371cea0ba2e2c75e6f6dc1e9c465ca88203789c09fe2cf52d",
-    "Enums.Light Enums.Rules::Next(Enums.Light)": "45b423e5620466c6dc70c936b0fb4300d61bf293827be72599c504ec5fa5f7e4",
-    "System.Boolean Enums.Rules::MayEdit(Enums.Role,System.Boolean)": "72b794c1da8886ecf888e8b59e4643608d3a5f1e8462ec9ffa0dc229b6ecb450",
-    "System.Boolean Enums.Rules::Retry(Enums.HttpStatus,System.Int32,System.Int32)": "5a9c988cc4e73f39df239532c084f0fa0edcd9c4eafd7c5acd6e7a1f48086f7c",
-    "System.Int32 Enums.Rules::Priority(Enums.Role)": "7472984fadf05bf961f7fbb65054fe49b0263e8b95e61398544e25a7d323eb10",
-    "System.Int64 Enums.Rules::Shipping(Enums.Region,System.Int64)": "f28afcd905726db0790fc261cf5a524b28fcfe1e3eb32749cec5e7ac71dd66b9"
+    "Enums.HttpStatus Enums.Rules::FromCode(System.Int32)": "6d8e6283125855a61194392ef0777feda25c23d85d4d5fbda3217fd7877067d9",
+    "Enums.Light Enums.Rules::Next(Enums.Light)": "35ab36a8ee17b2c658d942e89b10804542e27957e1856fd3cddf01b654d7fd19",
+    "System.Boolean Enums.Rules::MayEdit(Enums.Role,System.Boolean)": "5bf3297587f1a1abda6b3ff929b80126e9031b2b473b92bb491f695ec6ea3560",
+    "System.Boolean Enums.Rules::Retry(Enums.HttpStatus,System.Int32,System.Int32)": "71c1b92e0257df09e0df8e2dbf19d8ddf5fc0f4c6c174c6d56c20c75a1914b4f",
+    "System.Int32 Enums.Rules::Priority(Enums.Role)": "1ab5ad1403ae0f8558cc4a2300bb485ea468c1dac417ac352bc5a83e456fd64b",
+    "System.Int64 Enums.Rules::Shipping(Enums.Region,System.Int64)": "1f0de616258000120a8d58c8e4de67541e83d0df8614f6c9a88e2e5dabdb3e03"
   },
   "portable": {}
 }

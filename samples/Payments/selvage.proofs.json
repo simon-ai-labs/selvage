@@ -2,12 +2,12 @@
   "schema": "selvage.proofs/2",
   "selvageVersion": "1.7.0-dev",
   "leanToolchain": "leanprover/lean4:v4.37.1",
-  "proofLibrarySha256": "128a25eaa6e0d1fe9f87f249ddd0b5b294427139afddc71f26326d0e168ead7f",
+  "proofLibrarySha256": "b4c78c837007641f50a8cd380202b29927b172030172f0340e9c64ee2ac6f535",
   "lockSha256": "55dda6769704e399bf2051e7dfe94429732481d04f420f1a86da0bd0754b09c5",
   "proofs": {
-    "System.Boolean Payments.PaymentRules::AreValidAmounts(System.Int64,System.Int64)": "1cef3909be4433465a2e4ad3a8315e6e91bddff424fc01d0f1cd98815dd8ab3f",
-    "System.Int64 Payments.PaymentRules::Paid(System.Int64,System.Int64,System.Int64,System.Boolean)": "ba6ae5457f90e74f904c8443f934f4a7b084ebee830f9f58ed2d024e288afde6",
-    "System.Int64 Payments.PaymentRules::Remaining(System.Int64,System.Int64,System.Int64,System.Boolean)": "10315a68c2c5009eaf7df3260f3cedf81054754ea7b1f31cb6d8c0c3c6addc0e"
+    "System.Boolean Payments.PaymentRules::AreValidAmounts(System.Int64,System.Int64)": "84921abc2e0f4d10e3aa7cf3d7306ea710e865b76e8e541160973aec3ceaa859",
+    "System.Int64 Payments.PaymentRules::Paid(System.Int64,System.Int64,System.Int64,System.Boolean)": "b0c6eb29eb0cea6810e8c06d6b35598235815535b2a1aaf576a165b5aaa4acdf",
+    "System.Int64 Payments.PaymentRules::Remaining(System.Int64,System.Int64,System.Int64,System.Boolean)": "6163dc7ac7e5dc509e3c42ecf74d6803592a1f9930e7c9501be4e0847cf8900d"
   },
   "portable": {}
 }

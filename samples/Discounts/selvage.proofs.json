@@ -2,12 +2,12 @@
   "schema": "selvage.proofs/2",
   "selvageVersion": "1.7.0-dev",
   "leanToolchain": "leanprover/lean4:v4.37.1",
-  "proofLibrarySha256": "128a25eaa6e0d1fe9f87f249ddd0b5b294427139afddc71f26326d0e168ead7f",
+  "proofLibrarySha256": "b4c78c837007641f50a8cd380202b29927b172030172f0340e9c64ee2ac6f535",
   "lockSha256": "55dda6769704e399bf2051e7dfe94429732481d04f420f1a86da0bd0754b09c5",
   "proofs": {
-    "System.Int64 Shop.Discounts::DiscountCents(System.Int64,System.Boolean)": "90af94514f4390330cc7784b72817e3c4f099cf288c198455b72bf7b895df750"
+    "System.Int64 Shop.Discounts::DiscountCents(System.Int64,System.Boolean)": "4b99c9376046140466975a8d73ed58602e18b86b0c2b2592d1aa85ad9393152d"
   },
   "portable": {
-    "System.Int64 Shop.Discounts::DiscountCents(System.Int64,System.Boolean)": "23eb0b274399c48a2715731a6dd86ab6878ebc0dcb9492b9a0bc1b6907606b7c"
+    "System.Int64 Shop.Discounts::DiscountCents(System.Int64,System.Boolean)": "762681d2fbb49a56280c2bef7b2e081ffe7320775db318ab752e5859352a8a45"
   }
 }
