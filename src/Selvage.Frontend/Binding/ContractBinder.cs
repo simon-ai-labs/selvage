@@ -258,7 +258,7 @@ namespace Selvage.Frontend.Binding
         public static IrTarget? TargetOf(IMethodSymbol method, System.Action<string>? problem = null)
             => BindTarget(method, "?", Location.None, true, d => problem?.Invoke(d.GetMessage(System.Globalization.CultureInfo.InvariantCulture)), floatingPoint: true);
 
-        private static IrTarget? BindTarget(IMethodSymbol method, string id, Location location, bool objects, System.Action<Diagnostic> report, bool floatingPoint = false)
+        internal static IrTarget? BindTarget(IMethodSymbol method, string id, Location location, bool objects, System.Action<Diagnostic> report, bool floatingPoint = false)
         {
             if (SignatureProfile.Types(method, objects, floatingPoint) is { } problem)
             {
@@ -429,13 +429,8 @@ namespace Selvage.Frontend.Binding
         /// </summary>
         /// <param name="workflow">For a method with <c>[Transition]</c>; its conditions are filled in.</param>
         /// <param name="ofClass">What holds for every object of the class.</param>
-        internal static BoundRule? BindMethod(IMethodSymbol method, string id, Location location, IEnumerable<IOperation?> clauses, Workflow? workflow, System.Action<Diagnostic> report, bool floatingPoint = false, ClassRule? ofClass = null)
+        internal static BoundRule? BindMethod(IMethodSymbol method, IrTarget target, string id, Location location, IEnumerable<IOperation?> clauses, Workflow? workflow, System.Action<Diagnostic> report, bool floatingPoint = false, ClassRule? ofClass = null)
         {
-            if (BindTarget(method, method.Name, location, true, report, floatingPoint) is not { } target)
-            {
-                return null;
-            }
-
             var translator = new ObjectTranslator(method.Name, target, method, report, floatingPoint);
             if (target.IsScalar)
             {
