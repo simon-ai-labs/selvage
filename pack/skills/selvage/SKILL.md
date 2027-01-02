@@ -195,6 +195,8 @@ public static long Sum(int count, int price)
 ```
 
 A loop over an array or a list uses an index or `foreach`. With an index, say in the invariant that it is inside, and what is known about each variable that the loop changes; a variable it does not change keeps its value, if that is the same on every way to the loop (otherwise say what you need about it).
+A query result made before a loop cannot be carried through the loop; a query that leaves a field of an object unknown before the loop can also leave the rule open.
+
 It can write to an object that the method made before the loop:
 
 ```csharp

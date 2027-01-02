@@ -1,16 +1,16 @@
 {
   "schema": "selvage.proofs/2",
-  "selvageVersion": "1.7.0-dev",
+  "selvageVersion": "1.8.0",
   "leanToolchain": "leanprover/lean4:v4.37.1",
-  "proofLibrarySha256": "a9b5b6a6c64c44eeab0a679cc4f94d4751db6fda05c4c1b5ce26cb6c37af370e",
+  "proofLibrarySha256": "9be861e12bea49b82c521f5e0b0ce6db3a0e00bb0bd942c08f662c99b756e651",
   "lockSha256": "55dda6769704e399bf2051e7dfe94429732481d04f420f1a86da0bd0754b09c5",
   "proofs": {
-    "Enums.HttpStatus Enums.Rules::FromCode(System.Int32)": "7de7eb9bd4128d6de26bad4a76b9b4c339a3c39effa334bcd8ffe7f4b8502895",
-    "Enums.Light Enums.Rules::Next(Enums.Light)": "e2bd0c6d34c6c19538a5f6d4509a14863b39b45bdaa29d8199488f24109d1192",
-    "System.Boolean Enums.Rules::MayEdit(Enums.Role,System.Boolean)": "2d9dcd6746f3dc1a0b30f000c2e505725844236484c5bf3789bd55fc9ddbe503",
-    "System.Boolean Enums.Rules::Retry(Enums.HttpStatus,System.Int32,System.Int32)": "a244f0a5b0e70a79e0e1bc4652e8effb4eb99fff8d226af4ade29aada9594694",
-    "System.Int32 Enums.Rules::Priority(Enums.Role)": "89bb8b1731fc7341457d928dc96ce95a3634e6f6ed066c771f4b751ff62486e5",
-    "System.Int64 Enums.Rules::Shipping(Enums.Region,System.Int64)": "a207485fa729c746565db3944d7de465bd758c2e5d75a7f109eff54f0fd148a4"
+    "Enums.HttpStatus Enums.Rules::FromCode(System.Int32)": "8d0a5ef551ca69100115822d66e4d35067c9a6953a6e98f3003e832f66980e04",
+    "Enums.Light Enums.Rules::Next(Enums.Light)": "7f117d62282f9b9d75d8923aa9cb932fba4d338f3a79a9a72fa903f033fecb34",
+    "System.Boolean Enums.Rules::MayEdit(Enums.Role,System.Boolean)": "cd321734f69a9541c2092ad562d19bcce45201ac0027f81e5e61f2f73ffcfa45",
+    "System.Boolean Enums.Rules::Retry(Enums.HttpStatus,System.Int32,System.Int32)": "5e2f5f7c94880c90f9e9f93be1ab48d3103828fe668cb8fc46f811d9e29f26b8",
+    "System.Int32 Enums.Rules::Priority(Enums.Role)": "34360716b669d892d49c7d66b064a529db8dd052b5bdbeff1f3c20ebae96c6ba",
+    "System.Int64 Enums.Rules::Shipping(Enums.Region,System.Int64)": "f2b2a3d43ff019d89a29e94cba0ce5d3e4a263d4c7667ad6b6e92f81de436c26"
   },
   "portable": {}
 }

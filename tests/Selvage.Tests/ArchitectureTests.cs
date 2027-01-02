@@ -272,32 +272,48 @@ public sealed class ArchitectureTests
 
     private static IEnumerable<MethodBase> Methods(Type type) => type.GetMethods(Own).Concat<MethodBase>(type.GetConstructors(Own));
 
-    /// <summary>The members and types whose token stands behind such a byte of the code of a method. Too many are no harm, as in <see cref="Referenced"/>.</summary>
+    private static readonly IReadOnlyDictionary<ushort, OpCode> Opcodes = typeof(OpCodes).GetFields(BindingFlags.Public | BindingFlags.Static)
+        .Select(f => (OpCode)f.GetValue(null)!).ToDictionary(o => unchecked((ushort)o.Value));
+
+    /// <summary>The members and types named by complete instructions of the method, at their real boundaries.</summary>
     private static IEnumerable<MemberInfo> Named(MethodBase method, Func<byte, bool> behind)
     {
         var il = method.GetMethodBody()?.GetILAsByteArray() ?? [];
-        for (var i = 0; i + 4 < il.Length; i++)
+        for (var offset = 0; offset < il.Length;)
         {
-            var token = BitConverter.ToInt32(il, i + 1);
-            if (!behind(il[i]) || (token >> 24) is not (0x01 or 0x02 or 0x04 or 0x06 or 0x0A or 0x1B or 0x2B))
+            var first = il[offset++];
+            var value = first == 0xFE ? (ushort)(0xFE00 | il[offset++]) : first;
+            var opcode = Opcodes[value];
+            var size = opcode.OperandType switch
             {
-                continue;
+                OperandType.InlineNone => 0,
+                OperandType.ShortInlineBrTarget or OperandType.ShortInlineI or OperandType.ShortInlineVar => 1,
+                OperandType.InlineVar => 2,
+                OperandType.InlineI8 or OperandType.InlineR => 8,
+                OperandType.InlineSwitch => checked(4 + 4 * BitConverter.ToInt32(il, offset)),
+                _ => 4,
+            };
+            if (size == 4 && behind(first) && opcode.OperandType is OperandType.InlineField or OperandType.InlineMethod or OperandType.InlineType or OperandType.InlineTok)
+            {
+                var token = BitConverter.ToInt32(il, offset);
+                MemberInfo? named = null;
+                try
+                {
+                    named = method.Module.ResolveMember(token, method.DeclaringType!.GetGenericArguments(), method.IsGenericMethod ? method.GetGenericArguments() : []);
+                }
+                catch (ArgumentException)
+                {
+                    // A valid instruction can name a token that reflection cannot resolve.
+                }
+
+                if (named is not null)
+                {
+                    yield return named;
+                }
             }
 
-            MemberInfo? named = null;
-            try
-            {
-                named = method.Module.ResolveMember(token, method.DeclaringType!.GetGenericArguments(), method.IsGenericMethod ? method.GetGenericArguments() : []);
-            }
-            catch (ArgumentException)
-            {
-                // Four bytes that only look like a token.
-            }
-
-            if (named is not null)
-            {
-                yield return named;
-            }
+            offset += size;
         }
     }
+
 }
