@@ -94,7 +94,8 @@ for a used-up budget of Lean, `SEL4010` for a used-up budget of the probe proces
 process itself. How a recorded timeout is evaluated is tested (`EvaluatorTests.PipelineTimeoutIsUnknown`,
 `EvidenceDetailTests.ProofWithoutAnEndNamesTheClausesThatWereNotDecidedEither`). For the same reason no test shows that the questions about an open rule stop
 when their time is used up, that the clauses are asked on their own after a proof that reached its limit, that a run says every 30 seconds which rules are at work, and that the search for `SEL5001` ends when its time is used up, with the line that says so;
-what is left of the time and the text of that line are tested with given values.
+what is left of the time and the text of that line are tested with given values. Nor does one show that Selvage waits at most 5 seconds for the output once a tool has ended, which matters only if the tool left a process
+behind that holds the output open.
 
 `SEL2002`, `SEL3002`, `SEL4013`, `SEL4014`, `SEL4016` and `SEL4026` are produced from prepared evidence in component
 tests, not by a run of the real prover. For `SEL3002`, `ToolTests.LimitsOfLeanAreToldFromAFailure` runs the real Lean into each of its limits and checks how they are read, and `OracleTests.RuleThatNeedsTooMuchMemoryIsOpenAndHidesNoCounterexample` shows the whole run. `SEL4016` is also produced by a build: `BuildTests.ReleaseBuildWithoutOptimizeStops`.

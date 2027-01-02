@@ -15,7 +15,8 @@ Model and .NET runtime give the same results for the methods of `ProgramModelTes
 
 **Lists as a result ([issue 570](https://github.com/simon-ai-labs/selvage/issues/570), [ADR-76](adr/ADR-76-lists-as-a-result.md)):** A method with a rule may return `List<T>`, `IReadOnlyList<T>` or `IReadOnlyCollection<T>`, a clause names `Count`, entries at constant indices and, also for an array, a condition for every entry, and the message of a refuted rule shows what came back. Nothing that is trusted changes: the axioms, the model,
 `Rule.lean`, the assumptions and the lock are the same, and only the proof search is extended.
-RUNS570
+Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1, with #579 and `dev/1.6.0` up to #641 merged: the Release build, the proof library with both conformance targets, the unit tests (4795 and 1803), 73 end-to-end tests about results that are lists, new arrays, searches, conditions over entries, tuples and the skill, and in Release the samples
+`Programs` (93 of 93 proven) and `Refuted` (160 of 160 refuted). **Not run when this was written:** the other end-to-end tests, the other parts of `eng/acceptance/run.sh`, among them `RefutedDebug`, `Filing` and `Invoice`, and the coverage.
 
 **Searches through arrays and lists ([issue 568](https://github.com/simon-ai-labs/selvage/issues/568), [ADR-74](adr/ADR-74-searches.md)):** `Any()`, `Count()`, and `Count`, `First` and `FirstOrDefault` with a condition are read in a method, and all but the last two in a clause. **This changes what is trusted:** two externals in `Model.lean` for the length and the entry of an array or a list,
 the instructions of the five methods in the extractor, assumption A49, and A44, which also speaks of the enumerator now. The axioms, `Rule.lean` and the lock are unchanged.
@@ -497,7 +498,7 @@ with `extern alias` build now, which stopped with `SEL4010` before. The proof li
 
 **The command-line tool can wait 15 minutes for MSBuild, also in `1.1.0` (2026-12-25).** If it is started below `dotnet test` and the project has references to other projects, a worker process of MSBuild can keep the output of the build open until it ends by itself; the tool then reports
 that the project cannot be restored or built. A run of the end-to-end tests in the CI failed this way. `1.1.0` was run with the package from nuget.org on a project with eight references: it gave up after 911 seconds, and with the change the same call took 12 seconds. **In no published
-version yet:** the workers end with the build. No verdict was concerned, because such a run proves nothing. The end-to-end test `ToolDoesNotWaitForTheWorkersOfMSBuild` covers it.
+version yet:** the workers end with the build. No verdict was concerned, because such a run proves nothing. The end-to-end test `ToolDoesNotWaitForTheWorkersOfMSBuild` covers it. Since [issue 486](https://github.com/simon-ai-labs/selvage/issues/486) the end of the tool counts and no longer the end of its output, for which Selvage waits at most 5 seconds more.
 
 **A false rule can be proven if another method of the DLL writes a `static readonly` field ([issue 139](https://github.com/simon-ai-labs/selvage/issues/139), 2026-12-25).** Such a field counts as a fixed value. An instruction can still write it from outside of its initializer: `ldsflda`,
 `ldflda`, `stfld`, or a store through a reference that leads back to the same DLL. For most of them another compiler or an IL rewriter is needed; the last one C# can write itself, with `extern alias` and a type that moved out of a library which now forwards it. All published versions were

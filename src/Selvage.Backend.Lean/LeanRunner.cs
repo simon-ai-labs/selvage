@@ -151,14 +151,14 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
             return new ToolCall<T>(ToolOutcome.NotFound, default, $"Lean was not found: {p.StandardError.Trim()}. Please run 'selvage doctor'.", p);
         }
 
-        if (p.TimedOut)
-        {
-            return new ToolCall<T>(ToolOutcome.TimedOut, default, $"Timeout after {p.Elapsed.TotalSeconds:F0} s in {what}; the process tree was terminated.", p);
-        }
+        return new ToolCall<T>(p.Outcome, default, p.Problem(what, Failed)!, p);
 
         // Lake names what failed in its output and writes no more than "build failed" to standard error.
-        var said = string.Join('\n', p.StandardOutput.Split('\n').Where(l => l.StartsWith("error: ", StringComparison.Ordinal)).Append(p.StandardError));
-        return new ToolCall<T>(ToolOutcome.Failed, default, ToolText.Exited(what, p.ExitCode, string.IsNullOrWhiteSpace(said) ? p.StandardOutput : said, []), p);
+        string Failed(ProcessResult run)
+        {
+            var said = string.Join('\n', run.StandardOutput.Split('\n').Where(l => l.StartsWith("error: ", StringComparison.Ordinal)).Append(run.StandardError));
+            return ToolText.Exited(what, run.ExitCode, string.IsNullOrWhiteSpace(said) ? run.StandardOutput : said, []);
+        }
     }
 
     /// <summary>The Lean toolchain the proof package resolves to, in the notation of the toolchain lock.</summary>
