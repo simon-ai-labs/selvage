@@ -506,7 +506,7 @@ public sealed class ProgramModelTests
                 }
                 else if (optimization == OptimizationLevel.Debug)
                 {
-                    Assert.IsTrue(entry.Locals.Any(l => l.Shape == shape));
+                    Assert.Contains(l => l.Shape == shape, entry.Locals);
                 }
 
                 var run = method.CreateDelegate<Func<T, T>>();

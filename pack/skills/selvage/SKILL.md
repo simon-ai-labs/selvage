@@ -100,8 +100,11 @@ For a clamp that returns its input when both comparisons fail, NaN passes throug
 `Spec.Requires(!double.IsNaN(x));` before `Spec.Ensures((double r) => r >= 0 && r <= 1);`. Otherwise handle NaN in the method.
 
 **Bounds and null guards.** With `Math.Clamp(value, min, max)`, reversed bounds throw `ArgumentException` in a method and violate an evaluated clause.
-An integer Math call expanding to more than 4096 expression nodes is refused. Split deeply nested expressions into smaller clauses. A condition with more than 500 operations inside each other, or clauses that are more than that together, are refused too (`SEL1001`).
 Use `Spec.Throws<ArgumentNullException>(order == null)` for `ArgumentNullException.ThrowIfNull(order)`.
+
+**Size of a clause.** An expression with more than 4096 terms when it is written out is refused (`SEL1001`). Short code can reach that, because `Math.Min`, `Max` and `Clamp`, `GetValueOrDefault`, conditionals over texts and nullable values,
+and joined texts use their operands more than once: two joined enums with 14 names each are too many, and so are eight conditionals joined into one text. Below that the proof can still need too much memory (`SEL3002`): two joined enums are proven with 8 names each and not with 9. Split such a clause into smaller ones, or join the texts of fewer enums.
+A condition with more than 500 operations inside each other, or clauses that are more than that together, are refused too.
 
 **Where a loop can stand.** Except for comparing two arrays or lists: in the marked method itself, not in one it calls, and not in a `catch` or `finally`. That method has only numbers and `bool` as
 local variables, so no `lock` and no `using`, and makes no object and writes no field before or in the loop. Otherwise the rule stays open. To store the result

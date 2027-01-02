@@ -144,8 +144,8 @@ public sealed class CallPreconditionTests
         var rule = bound.Rules.Values.Single();
         var entry = rule.Entry();
 
-        Assert.IsTrue(rule.Observed.SelectMany(o => o.Places).Any(p => p.Root == IrPlace.ResultRoot), "The rule reads the result.");
-        Assert.IsFalse(entry.Observed.SelectMany(o => o.Places).Any(p => p.Root == IrPlace.ResultRoot), "At the entry there is none.");
+        Assert.Contains(p => p.Root == IrPlace.ResultRoot, rule.Observed.SelectMany(o => o.Places), "The rule reads the result.");
+        Assert.DoesNotContain(p => p.Root == IrPlace.ResultRoot, entry.Observed.SelectMany(o => o.Places), "At the entry there is none.");
         Assert.HasCount(3, entry.Observed);
         Assert.AreEqual("true", entry.Ensures.Value);
         // Each parameter node reads the same place as before.

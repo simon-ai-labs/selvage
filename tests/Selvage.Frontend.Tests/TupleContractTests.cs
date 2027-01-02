@@ -202,7 +202,7 @@ public sealed class TupleContractTests // issue 579
     {
         var rule = Bound("Spec.Requires(xs != null && xs.Count > 0); Spec.Ensures((int r) => r == xs[0].N);", "int M(" + type + " xs)");
         CollectionAssert.Contains(rule.Observed.Select(Show).ToArray(), "Value arg0.0.Item1 Int32");
-        Assert.IsFalse(rule.Observed.Any(o => o.Kind == IrObservationKind.Items));
+        Assert.DoesNotContain(o => o.Kind == IrObservationKind.Items, rule.Observed);
 
         // That the entry is there is assumed, because a tuple cannot be null, and only where the list has one.
         bool Admits(IrObject? list) => IrEvaluator.Evaluate(rule.Requires!, IrCall.Entered([list]).Read(rule), null).IsTrue;

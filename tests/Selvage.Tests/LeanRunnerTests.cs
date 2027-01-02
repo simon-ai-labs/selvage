@@ -33,15 +33,11 @@ public sealed class LeanRunnerTests
         StringAssert.StartsWith(call.Diagnostic, "The second kernel could not be run: Lean was not found: ");
     }
 
+    /// <summary>Not on Windows: the programs of the toolchain are files with the ending .exe there, which a script cannot play.</summary>
     [TestMethod]
+    [OSCondition(ConditionMode.Exclude, OperatingSystems.Windows)]
     public async Task SecondKernelThatFailsNamesNoGeneratedFile()
     {
-        // The programs of the toolchain are files with the ending .exe on Windows, which a script cannot play.
-        if (OperatingSystem.IsWindows())
-        {
-            Assert.Inconclusive("Needs a script without an ending.");
-        }
-
         using var tool = new FakeTool();
         var module = Path.Combine(tool.Home, "I01", "hull.olean");
         var bin = Directory.CreateDirectory(Path.Combine(tool.Home, "toolchain", "bin")).FullName;
@@ -57,6 +53,7 @@ public sealed class LeanRunnerTests
     /// <summary>What the comparison says is handed on as it is, and one that could not be made is never left out. Each program of the toolchain is a script with an exit code of its own.</summary>
     // issue 363
     [TestMethod]
+    [OSCondition(ConditionMode.Exclude, OperatingSystems.Windows)]
     [DataRow(0, 0, true, ToolOutcome.Ok, "")]
     [DataRow(0, 1, true, ToolOutcome.Ok, "")]
     [DataRow(0, 2, true, ToolOutcome.Ok, "")]
@@ -65,11 +62,6 @@ public sealed class LeanRunnerTests
     [DataRow(1, 0, true, ToolOutcome.Failed, "The second kernel could not be run: lean with the statement alone exited with code 1: unknown constant in the generated proof file")]
     public async Task ComparisonOfTheDefinitionsIsHandedOnUnchanged(int lean, int comparer, bool present, ToolOutcome outcome, string diagnostic)
     {
-        if (OperatingSystem.IsWindows())
-        {
-            Assert.Inconclusive("Needs a script without an ending.");
-        }
-
         using var tool = new FakeTool();
         var rule = Directory.CreateDirectory(Path.Combine(tool.Home, "I01")).FullName;
         var bin = Directory.CreateDirectory(Path.Combine(tool.Home, "toolchain", "bin")).FullName;
@@ -268,7 +260,7 @@ public sealed class LeanRunnerTests
     [TestMethod]
     public async Task CheckedTheoremIsDecodedAndLeansOutputKeptVerbatim()
     {
-        var output = Output(EvaluatorTests.Raw());
+        var output = Output(EvidenceSamples.Raw());
         using var tool = new FakeTool().Prints(output);
         var hull = Package(tool);
         var result = await tool.Runner().CheckAsync(tool.Home, hull, Theorem);
@@ -287,7 +279,7 @@ public sealed class LeanRunnerTests
     [TestMethod]
     public async Task FailedProofIsAReportDespiteTheErrorCode()
     {
-        using var tool = new FakeTool().Prints(Output(EvaluatorTests.Raw(failureKind: "unsolved-goal")));
+        using var tool = new FakeTool().Prints(Output(EvidenceSamples.Raw(failureKind: "unsolved-goal")));
         var result = await tool.Runner(exitCode: 1).CheckAsync(tool.Home, Package(tool), Theorem);
         Assert.AreEqual(ToolOutcome.Ok, result.Outcome, result.Diagnostic);
         Assert.IsFalse(result.Value!.Report.Verified);
@@ -298,7 +290,7 @@ public sealed class LeanRunnerTests
     [DataRow("unsolved-goal", 1, "unsolved-goal", DisplayName = "failed proof")]
     public async Task StandardErrorDoesNotTurnAnotherFailureIntoOneOfTheTool(string output, int exitCode, string expected)
     {
-        using var tool = new FakeTool().Prints(Output(EvaluatorTests.Raw(failureKind: output))).Complains("also something here\n");
+        using var tool = new FakeTool().Prints(Output(EvidenceSamples.Raw(failureKind: output))).Complains("also something here\n");
         var result = await tool.Runner(exitCode).CheckAsync(tool.Home, Package(tool), Theorem);
         Assert.AreEqual(ToolOutcome.Ok, result.Outcome, result.Diagnostic);
         Assert.AreEqual(expected, result.Value!.Report.FailureKind);
@@ -391,7 +383,7 @@ public sealed class LeanRunnerTests
     [TestMethod]
     public async Task ErrorCodeOverridesACompleteReport()
     {
-        using var tool = new FakeTool().Prints(Output(EvaluatorTests.Raw()));
+        using var tool = new FakeTool().Prints(Output(EvidenceSamples.Raw()));
         var result = await tool.Runner(exitCode: 1).CheckAsync(tool.Home, Package(tool), Theorem);
         Assert.AreEqual(ToolOutcome.Failed, result.Outcome);
         Assert.AreEqual("Lean exited with code 1 without an error message.", result.Diagnostic);
@@ -493,10 +485,10 @@ public sealed class LeanReportDecoderTests
     private const string Axioms = "'" + Theorem + "' depends on axioms: [propext, Classical.choice,\n Quot.sound]";
 
     private static string Report(string statement = Statement, string? digest = null, string axioms = Axioms, params string[] more)
-        => EvaluatorTests.Report(Theorem, 0,
+        => EvidenceSamples.Report(Theorem, 0,
         [
-            EvaluatorTests.Message("information", 40, statement), EvaluatorTests.Message("information", 41, digest ?? Digest),
-            EvaluatorTests.Message("information", 42, axioms), .. more,
+            EvidenceSamples.Message("information", 40, statement), EvidenceSamples.Message("information", 41, digest ?? Digest),
+            EvidenceSamples.Message("information", 42, axioms), .. more,
         ]);
 
     private static void AssertRejected(string expected, string raw)
@@ -534,7 +526,7 @@ public sealed class LeanReportDecoderTests
 
     [TestMethod]
     public void ProofWithoutAxiomsNamesNone()
-        => Assert.AreEqual(0, LeanRunner.Decode(Report(axioms: $"'{Theorem}' does not depend on any axioms")).Axioms.Count);
+        => Assert.IsEmpty(LeanRunner.Decode(Report(axioms: $"'{Theorem}' does not depend on any axioms")).Axioms);
 
     /// <summary>Such a line would throw only when somebody reads it, as something else than an unreadable report.</summary>
     [TestMethod]
@@ -555,12 +547,12 @@ public sealed class LeanReportDecoderTests
         const string gaveUp = "(deterministic) timeout at `whnf`, maximum number of heartbeats (200000) has been reached\n\nNote: Use `set_option maxHeartbeats <num>` to set the limit.";
         string[] messages =
         [
-            EvaluatorTests.Message("error", 192, gaveUp),
-            EvaluatorTests.Message("information", 195, Printed(107)),
-            EvaluatorTests.Message("information", 196, $"'{space}.unreached107' does not depend on any axioms"),
-            EvaluatorTests.Message("information", 198, Printed(112)),
-            EvaluatorTests.Message("information", 199, $"'{space}.unreached112' does not depend on any axioms"),
-            EvaluatorTests.Message("information", 200, $"The kernel holds {space}.unreached112"),
+            EvidenceSamples.Message("error", 192, gaveUp),
+            EvidenceSamples.Message("information", 195, Printed(107)),
+            EvidenceSamples.Message("information", 196, $"'{space}.unreached107' does not depend on any axioms"),
+            EvidenceSamples.Message("information", 198, Printed(112)),
+            EvidenceSamples.Message("information", 199, $"'{space}.unreached112' does not depend on any axioms"),
+            EvidenceSamples.Message("information", 200, $"The kernel holds {space}.unreached112"),
         ];
         bool Proven(int offset, string output) => LeanRunner.Proves(output, $"{space}.unreached{offset}", Asked(offset), ["propext"]);
         var printed = string.Join('\n', messages);
@@ -574,8 +566,8 @@ public sealed class LeanReportDecoderTests
     {
         static string Said(string name, bool held = true) => string.Join('\n', new[]
         {
-            EvaluatorTests.Message("information", 1, $"{name} : S {name}"), EvaluatorTests.Message("information", 2, $"'{name}' does not depend on any axioms"),
-            held ? EvaluatorTests.Message("information", 3, $"The kernel holds {name}") : EvaluatorTests.Message("error", 1, "(deterministic) timeout at `whnf`"),
+            EvidenceSamples.Message("information", 1, $"{name} : S {name}"), EvidenceSamples.Message("information", 2, $"'{name}' does not depend on any axioms"),
+            held ? EvidenceSamples.Message("information", 3, $"The kernel holds {name}") : EvidenceSamples.Message("error", 1, "(deterministic) timeout at `whnf`"),
         }) + "\n";
 
         async Task<(string Answers, string Asked)> Run(string output, int count, Func<int, string>? alone = null)
@@ -612,7 +604,7 @@ public sealed class LeanReportDecoderTests
     public void WarningsAndOtherLinesDoNotDisturbTheReport()
         => Assert.IsTrue(LeanRunner.Decode(Report(more:
         [
-            EvaluatorTests.Message("warning", 40, "unused variable"), EvaluatorTests.Message("information", 12, "Try this"), "{\"severity\": \"information\", \"data\": \"no position\"}",
+            EvidenceSamples.Message("warning", 40, "unused variable"), EvidenceSamples.Message("information", 12, "Try this"), "{\"severity\": \"information\", \"data\": \"no position\"}",
         ])).Verified);
 
     [TestMethod]
@@ -637,7 +629,7 @@ public sealed class LeanReportDecoderTests
     [TestMethod]
     public void PreconditionCanBeMetOnlyIfTheReportStatesAndProvesIt()
     {
-        static string With(string statement, string axioms) => Report(more: [EvaluatorTests.Message("information", 43, statement), EvaluatorTests.Message("information", 44, axioms)]);
+        static string With(string statement, string axioms) => Report(more: [EvidenceSamples.Message("information", 43, statement), EvidenceSamples.Message("information", 44, axioms)]);
         const string values = Space + ".satisfiable : " + Space + ".contract.Satisfiable";
         const string none = "'" + Space + ".satisfiable' does not depend on any axioms";
         Assert.IsFalse(LeanRunner.Decode(Report()).Satisfiable);
@@ -649,14 +641,14 @@ public sealed class LeanReportDecoderTests
         AssertRejected(other, With(Space + ".satisfiable : True", none));
         AssertRejected(other, With(values.Replace("I01.contract", "I02.contract"), none));
         AssertRejected("The axiom list has an unknown format or names a different theorem.", With(values, none.Replace("satisfiable", "required")));
-        AssertRejected("Lean's output names 0 axiom lists.", Report(more: EvaluatorTests.Message("information", 43, values)));
+        AssertRejected("Lean's output names 0 axiom lists.", Report(more: EvidenceSamples.Message("information", 43, values)));
     }
 
     // issue 352
     [TestMethod]
     public void RuleIsIndependentOfOtherThreadsOnlyIfTheReportStatesAndProvesIt()
     {
-        static string With(int line, params string[] more) => Report(more: [.. more.Select((m, i) => EvaluatorTests.Message("information", line + i, m))]);
+        static string With(int line, params string[] more) => Report(more: [.. more.Select((m, i) => EvidenceSamples.Message("information", line + i, m))]);
         const string values = Space + ".satisfiable : " + Space + ".contract.Satisfiable";
         const string met = "'" + Space + ".satisfiable' does not depend on any axioms";
         const string threads = Space + ".independent : Selvage.Program.Independent " + Space + ".Extracted.body";
@@ -685,11 +677,11 @@ public sealed class LeanReportDecoderTests
     [TestMethod]
     public void EachReportMessageMustOccurExactlyOnce()
     {
-        AssertRejected("Lean's output names 0 statements.", EvaluatorTests.Report(Theorem, 0));
-        AssertRejected("Lean's output names 0 proof file digests.", EvaluatorTests.Report(Theorem, 0, EvaluatorTests.Message("information", 40, Statement)));
+        AssertRejected("Lean's output names 0 statements.", EvidenceSamples.Report(Theorem, 0));
+        AssertRejected("Lean's output names 0 proof file digests.", EvidenceSamples.Report(Theorem, 0, EvidenceSamples.Message("information", 40, Statement)));
         AssertRejected("Lean's output names 0 axiom lists.",
-            EvaluatorTests.Report(Theorem, 0, EvaluatorTests.Message("information", 40, Statement), EvaluatorTests.Message("information", 41, Digest)));
-        AssertRejected("Lean's output names 2 statements.", Report(more: EvaluatorTests.Message("information", 40, Statement)));
+            EvidenceSamples.Report(Theorem, 0, EvidenceSamples.Message("information", 40, Statement), EvidenceSamples.Message("information", 41, Digest)));
+        AssertRejected("Lean's output names 2 statements.", Report(more: EvidenceSamples.Message("information", 40, Statement)));
     }
 
     [TestMethod]
@@ -704,10 +696,10 @@ public sealed class LeanReportDecoderTests
     [DataRow("[anonymous]", "Type mismatch", "elaboration-error")]
     public void FirstErrorOfLeanDecidesTheKindOfFailure(string kind, string message, string expected)
     {
-        var first = JsonNode.Parse(EvaluatorTests.Message("error", 7, message))!;
+        var first = JsonNode.Parse(EvidenceSamples.Message("error", 7, message))!;
         first["kind"] = kind;
         // The error outweighs a complete report and exit code zero; later errors do not change the kind.
-        var report = LeanRunner.Decode(Report(more: [first.ToJsonString(), EvaluatorTests.Message("error", 9, "later")]));
+        var report = LeanRunner.Decode(Report(more: [first.ToJsonString(), EvidenceSamples.Message("error", 9, "later")]));
         Assert.IsFalse(report.Verified);
         Assert.AreEqual(expected, report.FailureKind);
         Assert.AreEqual(message, report.FailureMessage);
@@ -724,7 +716,7 @@ public sealed class LeanReportDecoderTests
     public void EndWithoutAMessageIsAFailureOfTheTool(int exitCode)
     {
         // Also code 137 is none of the limits of Lean: whoever ended the process, it says nothing about the rule (issue 575).
-        var report = LeanRunner.Decode(EvaluatorTests.Report(Theorem, exitCode));
+        var report = LeanRunner.Decode(EvidenceSamples.Report(Theorem, exitCode));
         Assert.IsFalse(report.Verified);
         Assert.AreEqual("tool-error", report.FailureKind);
     }
@@ -741,14 +733,14 @@ public sealed class LeanReportDecoderTests
         }
 
         Assert.IsTrue(LeanRunner.Decode(With(Report(), LeanRunnerTests.PassedMemory)).Verified);
-        Assert.AreEqual("unsolved-goal", LeanRunner.Decode(With(EvaluatorTests.Raw(failureKind: "unsolved-goal"), LeanRunnerTests.PassedMemory)).FailureKind, "A message of Lean says more.");
-        Assert.AreEqual("tool-error", LeanRunner.Decode(With(EvaluatorTests.Raw(failureKind: "tool-error"), "something else")).FailureKind);
+        Assert.AreEqual("unsolved-goal", LeanRunner.Decode(With(EvidenceSamples.Raw(failureKind: "unsolved-goal"), LeanRunnerTests.PassedMemory)).FailureKind, "A message of Lean says more.");
+        Assert.AreEqual("tool-error", LeanRunner.Decode(With(EvidenceSamples.Raw(failureKind: "tool-error"), "something else")).FailureKind);
     }
 
     [TestMethod]
     public void ErrorWithoutDetailsIsStillAFailure()
     {
-        var report = LeanRunner.Decode(EvaluatorTests.Report(Theorem, 1, "{\"severity\": \"error\"}"));
+        var report = LeanRunner.Decode(EvidenceSamples.Report(Theorem, 1, "{\"severity\": \"error\"}"));
         Assert.IsFalse(report.Verified);
         Assert.AreEqual("elaboration-error", report.FailureKind);
         Assert.AreEqual("", report.FailureMessage);

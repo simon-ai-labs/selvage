@@ -49,7 +49,7 @@ public sealed class CallPreconditionTests
         Assert.AreEqual(ResultStatus.Refuted, book.Status);
         Assert.AreEqual("SEL2003", book.Code);
         var args = book.Counterexample!.Args;
-        Assert.IsTrue(long.Parse(args[1], CultureInfo.InvariantCulture) > long.Parse(args[0], CultureInfo.InvariantCulture));
+        Assert.IsGreaterThan(long.Parse(args[0], CultureInfo.InvariantCulture), long.Parse(args[1], CultureInfo.InvariantCulture));
         var (line, text) = (await File.ReadAllLinesAsync(fixture.SourcePath)).Index().Single(l => l.Item.Contains("return Remaining", StringComparison.Ordinal));
         StringAssert.Contains(run.All, $"{fixture.SourcePath}({line + 1},{text.IndexOf("Remaining", StringComparison.Ordinal) + 1}): error SEL2003");
         StringAssert.Contains(book.Reason, "Remaining");

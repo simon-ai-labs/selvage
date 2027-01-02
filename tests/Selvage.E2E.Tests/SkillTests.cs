@@ -79,8 +79,8 @@ public sealed partial class SkillTests
         Assert.DoesNotContain("error CS", run.All);
         foreach (var (i, entry) in rejected.Index())
         {
-            Assert.IsTrue(run.All.Split('\n').Any(line => line.Contains($"Code.cs({i + 2},", StringComparison.Ordinal)
-                && line.Contains("error SEL10", StringComparison.Ordinal)), $"{entry} expected a binding diagnostic on line {i + 2}.\n{run.All}");
+            Assert.Contains(line => line.Contains($"Code.cs({i + 2},", StringComparison.Ordinal)
+                && line.Contains("error SEL10", StringComparison.Ordinal), run.All.Split('\n'), $"{entry} expected a binding diagnostic on line {i + 2}.\n{run.All}");
         }
     }
 

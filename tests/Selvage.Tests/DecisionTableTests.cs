@@ -141,7 +141,7 @@ public sealed class DecisionTableTests
         // noValue, target and nothing in the library: an empty Nullable, the address of a variable about to be set, and null before a comparison.
         foreach (var mark in new long[] { ProgramAddresses.NoValue, ProgramAddresses.Target, 3, -1 })
         {
-            Assert.AreEqual(false, Call(typeof(RunDecisions), "IsFree", null, ProgramOp.Ldnull, CilOp.Nop, mark), $"ldnull {mark}");
+            Assert.IsFalse((bool?)Call(typeof(RunDecisions), "IsFree", null, ProgramOp.Ldnull, CilOp.Nop, mark), $"ldnull {mark}");
         }
 
         // dropTarget
@@ -150,7 +150,7 @@ public sealed class DecisionTableTests
             Assert.AreEqual(core != CilOp.Pop, Call(typeof(RunDecisions), "IsFree", null, ProgramOp.Core, core, (long)ProgramAddresses.Target), $"{core}");
         }
 
-        Assert.AreEqual(true, Call(typeof(RunDecisions), "IsFree", null, ProgramOp.Core, CilOp.Pop, 0L), "An ordinary pop.");
+        Assert.IsTrue((bool?)Call(typeof(RunDecisions), "IsFree", null, ProgramOp.Core, CilOp.Pop, 0L), "An ordinary pop.");
     }
 
     /// <summary>A pinned variable is one of an unsafe method. The model has none; the readers of names and types see through the mark.</summary>
