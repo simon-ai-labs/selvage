@@ -128,7 +128,7 @@ public sealed partial class ReferencedAssembliesTests
         ["a method that is static against its signature"] = (i => Flag(i, "Top", "Idle", MethodAttributes.Static), "K", "Its.Top, whose Idle is static against its signature", Throws),
         ["a method that is not static against its signature"] = (i => Flag(i, "Top", "Of", MethodAttributes.Static), "K", "Its.Top, whose Of is not static against its signature", Throws),
         ["a signature that is generic without type parameters"] = (i => Sign(i, "Sign", "10010001"), "K", "Its.Top, whose Sign has an access, a signature or type parameters that do not go together", Loads),
-        ["type parameters without a signature that is generic"] = (i => Sign(i, "Two", "00020108"), "K", "Its.Top, whose Two has an access, a signature or type parameters that do not go together", Loads),
+        ["type parameters without a signature that is generic"] = (i => Sign(i, "Two", "0002010808"), "K", "Its.Top, whose Two has an access, a signature or type parameters that do not go together", Loads),
         ["a variable number of arguments and type parameters"] = (i => Sign(i, "Two", "15020001"), "K", "Its.Top, whose Two has an access, a signature or type parameters that do not go together", Throws),
         ["a method with the mark of a constructor"] = (i => Flag(i, "Top", "Idle", MethodAttributes.RTSpecialName), "K", "Its.Top, whose Idle has the name of a constructor or the mark of one, but not both", Throws),
         ["a method with the mark for compilers"] = (i => Flag(i, "Top", "Idle", MethodAttributes.SpecialName), "K", null, Loads),
@@ -169,9 +169,9 @@ public sealed partial class ReferencedAssembliesTests
     [DataRow("000101 1D08", true, DisplayName = "an array")]
     [DataRow("000101 14 08 02 00 00", true, DisplayName = "an array with two dimensions")]
     [DataRow("000101 14 08 02 01 03 01 00", true, DisplayName = "one with a size and a first index")]
-    [DataRow("000101 14 08 00 00 00", false, DisplayName = "an array without dimensions")]
+    [DataRow("000101 14 08 00 00 00", false, "an array with 0 dimensions", DisplayName = "an array without dimensions")]
     [DataRow("000101 14 08 01 02 03 03 00", false, DisplayName = "more sizes than dimensions")]
-    [DataRow("000101 14 08 02 02 03", false, DisplayName = "an array that ends too early")]
+    [DataRow("000101 14 08 02 02 03", false, "a signature that names 2 parameters, type arguments or sizes and ends after 1 bytes", DisplayName = "an array that ends too early")]
     [DataRow("000101 1D01", false, DisplayName = "an array of nothing")]
     [DataRow("000101 0F01", true, DisplayName = "an address of anything")]
     [DataRow("000101 1008", true, DisplayName = "a reference")]
@@ -187,27 +187,29 @@ public sealed partial class ReferencedAssembliesTests
     [DataRow("000101 1E00", false, DisplayName = "a type parameter of a method that has none")]
     [DataRow("000101 1205", true, DisplayName = "a class")]
     [DataRow("000101 1200", false, DisplayName = "a class without a row")]
-    [DataRow("000101 1206", false, DisplayName = "a class that is written as a specification")]
+    [DataRow("000101 1206", false, "a type specification in the place of a class or a struct", DisplayName = "a class that is written as a specification")]
     [DataRow("000101 12BFFD", false, DisplayName = "a class behind the last row")]
     [DataRow("000101 200508", true, DisplayName = "an optional modifier")]
     [DataRow("000101 200008", false, DisplayName = "a modifier without a type")]
-    [DataRow("000101 15 08 04 01 08", false, DisplayName = "type arguments of a number")]
+    [DataRow("000101 15 08 04 01 08", false, "a generic instance of something other than a class or a struct", DisplayName = "type arguments of a number")]
     [DataRow("000101 15 12 05 00", false, DisplayName = "a generic type without arguments")]
     [DataRow("000101 15 12 05 01 01", false, DisplayName = "a generic type of nothing")]
     [DataRow("000101 4508", false, DisplayName = "a pinned variable")]
     [DataRow("000101 4108", false, DisplayName = "a sentinel")]
-    [DataRow("000201 08", false, DisplayName = "fewer parameters than it says")]
+    [DataRow("000201 08", false, "a signature that names 2 parameters, type arguments or sizes and ends after 1 bytes", DisplayName = "fewer parameters than it says")]
     [DataRow("000001 08", false, DisplayName = "more parameters than it says")]
     [DataRow("050101 08", true, DisplayName = "a variable number of arguments")]
     [DataRow("060101 08", false, DisplayName = "the signature of a field")]
     [DataRow("400101 08", false, DisplayName = "an object that the signature writes out")]
-    public void TheSignatureOfAMethodNobodyCallsHasToBeOne(string bytes, bool isAccepted)
+    public void TheSignatureOfAMethodNobodyCallsHasToBeOne(string bytes, bool isAccepted, string? damage = null)
     {
         var library = TestAssemblies.Compile("Lib", Subjects);
         var image = TestAssemblies.Compile("App", UseOfSubjects + "public static class T { public static bool M(int a) { if (a < 0) { if (K.Has()) throw new System.Exception(\"\"); } return true; } }", references: library);
         var changed = Sign(library, "Sign", bytes.Replace(" ", "", StringComparison.Ordinal));
 
-        Assert.AreEqual(isAccepted ? null : "T::M needs Its.Top, whose Sign has an access, a signature or type parameters that do not go together in Lib.dll, as no compiler writes it; that is outside the profile.", Reason(image, changed));
+        // What no reader of signatures can follow is refused with the whole library (issue 481).
+        Assert.AreEqual(isAccepted ? null : damage is not null ? $"T::M needs Its.ISome, but Lib.dll is damaged: it has {damage}; that is outside the profile."
+            : "T::M needs Its.Top, whose Sign has an access, a signature or type parameters that do not go together in Lib.dll, as no compiler writes it; that is outside the profile.", Reason(image, changed));
         // .NET takes more than that, but nothing less.
         Assert.IsTrue(!isAccepted || Run(image, changed) == Loads, Run(image, changed));
     }

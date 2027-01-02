@@ -104,7 +104,7 @@ public static class E2E
     public static string WorkRoot { get; private set; } = "";
 
     /// <summary>
-    /// A place for a DLL that a test runs in its own process. It is never unloaded: when that happens, the collector of the coverage (Microsoft.CodeCoverage 17.13.0) closes the standard input of
+    /// A place for a DLL that a test runs in its own process. It is never unloaded: when that happens, the collector of the coverage (Microsoft.CodeCoverage, 17.13.0 and still 18.10.2) closes the standard input of
     /// the process on Linux, or the file that has its number by then. The runtime then cannot start in any child process (0x8007FF07), and every later verification ends in <c>SEL4010</c>.
     /// </summary>
     public static AssemblyLoadContext NewLoadContext(string name) => new(name, isCollectible: false);

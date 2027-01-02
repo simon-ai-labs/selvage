@@ -75,7 +75,7 @@ public sealed class MethodBriefingTests
         Assert.IsEmpty(filled.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), string.Join("\n", filled.GetDiagnostics()));
         var bound = ContractBinder.Bind(filled, floatingPoint: true);
         Assert.IsEmpty(bound.Diagnostics.Where(d => d.Id.StartsWith("SEL10", StringComparison.Ordinal)), string.Join("\n", bound.Diagnostics));
-        Assert.AreEqual(1, bound.Rules.Length);
+        Assert.HasCount(1, bound.Rules);
 
         Assert.Contains(d => d.Severity == DiagnosticSeverity.Error, ProjectForecastTests.Project(Framed(source, answer, filled: false)).GetDiagnostics());
     }

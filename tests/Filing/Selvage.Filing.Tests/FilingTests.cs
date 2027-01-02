@@ -27,8 +27,8 @@ public sealed class CorpusTests
     [TestMethod]
     public void CorpusHasThePlannedSize()
     {
-        Assert.AreEqual(60, Reference.Edges().Count());
-        Assert.AreEqual(76, Reference.Invalid().Count());
+        Assert.HasCount(60, Reference.Edges());
+        Assert.HasCount(76, Reference.Invalid());
         Assert.AreEqual(10, Reference.Expected.GetProperty("states").GetInt32());
         Assert.AreEqual(2, Reference.Expected.GetProperty("sendEdges").GetInt32());
         Assert.AreEqual(18, Reference.Expected.GetProperty("rejectedSends").GetInt32());

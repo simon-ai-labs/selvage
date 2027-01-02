@@ -46,13 +46,13 @@ public static class ApprovedContracts
             return (null, $"{Codes.CatalogInvalid}: The required set '{path}' was approved for the profile '{set.Profile}', not for '{profile}'.");
         }
 
-        // An approval of nothing protects nothing: a missing, empty or damaged list is refused in both schemas.
-        if (set.Rules is not { Count: > 0 })
+        // An approval of nothing protects nothing: a missing or empty list is refused in both schemas.
+        if (set.Rules.Count == 0)
         {
             return (null, $"{Codes.CatalogInvalid}: The required set '{path}' names no rule. Approve it again with 'selvage approve'.");
         }
 
-        if (set.Rules.Any(r => r is null || string.IsNullOrWhiteSpace(r.Signature) || r.Clauses is null)
+        if (set.Rules.Any(r => string.IsNullOrWhiteSpace(r.Signature))
             || set.Rules.Select(r => r.Signature).Distinct(StringComparer.Ordinal).Count() != set.Rules.Count)
         {
             return (null, $"{Codes.CatalogInvalid}: The required set '{path}' has an entry without a signature or two entries for the same method.");
