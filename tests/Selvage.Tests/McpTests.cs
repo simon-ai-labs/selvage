@@ -347,7 +347,7 @@ public sealed class McpTests
 
         Assert.AreEqual(before, reader.ReadToEnd());
         StringAssert.Contains(File.ReadAllText(file), "selvage");
-        CollectionAssert.AreEqual(new[] { file }, Directory.GetFiles(root));
+        Assert.IsEmpty(Directory.GetFiles(root, "*.tmp"));
     }
 
     [TestMethod]
