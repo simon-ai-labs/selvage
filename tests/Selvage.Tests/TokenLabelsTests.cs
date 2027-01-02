@@ -26,7 +26,7 @@ public sealed class TokenLabelsTests
         var md = pe.GetMetadataReader();
         var token = MetadataTokens.GetToken(md.TypeDefinitions.Select(md.GetTypeDefinition).Single(t => md.GetString(t.Name) == "T").GetMethods().Single(m => md.GetString(md.GetMethodDefinition(m).Name) == "M"));
         var extraction = ProgramExtractor.Extract(image, token, [], texts: IrText.Number);
-        Assert.IsNull(extraction.Unsupported);
+        Expect.Accepted(extraction.Unsupported);
         return extraction;
     }
 

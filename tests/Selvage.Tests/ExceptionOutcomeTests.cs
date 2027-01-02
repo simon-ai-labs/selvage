@@ -40,7 +40,7 @@ public sealed class ExceptionOutcomeTests
         var md = pe.GetMetadataReader();
         var token = md.MethodDefinitions.Single(m => md.GetString(md.GetMethodDefinition(m).Name) == "M");
         var extraction = ProgramExtractor.Extract(image, MetadataTokens.GetToken(token), []);
-        Assert.IsNull(extraction.Unsupported);
+        Expect.Accepted(extraction.Unsupported);
         return extraction.Image!;
     }
 

@@ -94,7 +94,7 @@ public sealed class AnswerTests
         // The exit code in the document is 0, as after a build that selvage.config lets pass.
         Verified(status);
         var answer = Ask();
-        Assert.IsNull(answer.OutdatedReason, answer.OutdatedReason);
+        Expect.Accepted(answer.OutdatedReason);
         Assert.AreEqual((status, exit, false), (answer.Status, answer.ExitCode, answer.Outdated));
         Assert.AreEqual("notDecided", answer.Release);
     }
@@ -153,7 +153,7 @@ public sealed class AnswerTests
     public void AChangeMakesTheResultOutdated(string change, string reason)
     {
         Verified();
-        Assert.IsNull(Ask().OutdatedReason, Ask().OutdatedReason);
+        Expect.Accepted(Ask().OutdatedReason);
         var before = File.GetLastWriteTimeUtc(Source);
         var after = DateTime.UtcNow.AddHours(1);
         void Touch(string file, string text)
