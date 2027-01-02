@@ -331,7 +331,7 @@ namespace Selvage.Frontend.Emit
                 text.Append(string.Join(",\n      ", o.Entries.Select(Observation))).Append("],\n");
                 entries = 0;
                 Expr(text, o.Equal!, 2);
-                return text.Append(o.AnyOrder ? ",\n    true, " : ",\n    false, ").Append(o.UpTo is { } upTo ? "some (" + Observation(IrObservation.Value(upTo, IrType.Int32)) + ")" : "none").Append(", false⟩").ToString();
+                return text.Append(o.AnyOrder ? ",\n    true, " : ",\n    false, ").Append(o.UpTo is { } upTo ? "some (" + Observation(IrObservation.Value(upTo, IrType.Int32)) + ")" : "none").Append(o.IsCount ? ", true⟩" : ", false⟩").ToString();
             }
 
             var sb = new StringBuilder();

@@ -447,9 +447,14 @@ public static class ReleaseEvaluator
             return Error(Codes.StatementMismatch, "The file that carries the kept proof over is not the one that this Selvage version generates for the current contract and the delivered method.");
         }
 
-        if ((decoded is not null && decoded.Theorem != read.Theorem) || e.HullTheorem != expectedProof.Theorem)
+        if (decoded is not null && decoded.Theorem != read.Theorem)
         {
-            return Error(Codes.StatementMismatch, $"The theorem checked is {decoded?.Theorem}, required is {read.Theorem}.");
+            return Error(Codes.StatementMismatch, $"The theorem checked is {decoded.Theorem}, required is {read.Theorem}.");
+        }
+
+        if (e.HullTheorem != expectedProof.Theorem)
+        {
+            return Error(Codes.StatementMismatch, $"The evidence names the theorem {e.HullTheorem ?? "(not recorded)"}, required is {expectedProof.Theorem}.");
         }
 
         if (decoded is not null && string.Join(' ', (decoded.Statement ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)) != read.Statement)

@@ -328,7 +328,7 @@ public sealed class ExceptionRuleTests
         var run = await fixture.RunAsync("verify", changedOut, "--assembly", "Spoiled=" + changed);
 
         Assert.HasCount(2, Statuses(changedOut));
-        Assert.IsFalse(Statuses(changedOut).Any(s => s.EndsWith(" Proven", StringComparison.Ordinal)), string.Join(", ", Statuses(changedOut)) + run);
+        Assert.DoesNotContain(s => s.EndsWith(" Proven", StringComparison.Ordinal), Statuses(changedOut), string.Join(", ", Statuses(changedOut)) + run);
         Console.WriteLine(run);
     }
 

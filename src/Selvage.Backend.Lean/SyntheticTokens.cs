@@ -8,7 +8,7 @@ namespace Selvage.Backend.Lean;
 /// </summary>
 /// <remarks>
 /// 0x70: the literals of the assembly, and row 0 for a literal no table explains. 0x71: a metadata token that no body
-/// names (<see cref="TokenLabels"/>, ADR-52); only the text of a proof file has it. 0x76: the numbers of the texts the program compares with (ADR-71). 0x77: what asks a condition for every entry (ADR-63), by the type of the entry. 0x78: the questions for a key (ADR-62).
+/// names (<see cref="TokenLabels"/>, ADR-52); only the text of a proof file has it. 0x75: what the searches through a sequence call, and their local variables (ADR-74), by the type of the entry. 0x76: the numbers of the texts the program compares with (ADR-71). 0x77: what asks a condition for every entry (ADR-63), by the type of the entry. 0x78: the questions for a key (ADR-62).
 /// 0x79: the length and the entries of an array as steps of a place (ADR-29).
 /// 0x7A: <c>initobj</c> of a struct, by the row of its type (ADR-23). 0x7B: <c>string</c>, its fields and its constructor (ADR-21), and its
 /// characters (ADR-28). 0x7C: constructors of exceptions that described methods call (<see cref="DescribedExceptions"/>). 0x7D and 0x7E: the field and the class of a <c>Nullable</c> (ADR-20).
@@ -17,6 +17,7 @@ public static class SyntheticTokens
 {
     public const int Literals = 0x70000000;
     public const int Labels = 0x71000000;
+    public const int Searches = 0x75000000;
     public const int Numbers = 0x76000000;
     public const int Predicates = 0x77000000;
     public const int Questions = 0x78000000;
@@ -32,6 +33,7 @@ public static class SyntheticTokens
     [
         (Literals, "literals"),
         (Labels, "tokens that no body names"),
+        (Searches, "searches through a sequence"),
         (Numbers, "numbers of texts"),
         (Predicates, "conditions for all entries"),
         (Questions, "questions about keys"),

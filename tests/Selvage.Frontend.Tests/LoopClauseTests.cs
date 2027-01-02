@@ -165,6 +165,22 @@ public sealed class LoopClauseTests
         StringAssert.Contains(contract, $"false, some (.value ⟨.arg {Slot("i")}, [], true⟩ Selvage.Ty.int32), false⟩");
     }
 
+    /// <summary>The entries that were counted so far: a number with a bound, and without one the number of all.</summary>
+    [TestMethod] // issues 568 and 580
+    [DataRow("int[]", DisplayName = "array")]
+    [DataRow("List<int>", DisplayName = "list")]
+    public void ANumberOfEntriesAtALoopCanHaveABound(string type)
+    {
+        var bound = Bound("for (var i = 0; i < 3; i++) { Spec.Invariant(() => a.Take(i).Count(x => x < k) <= a.Count(x => x < k)); Spec.Decreases(() => 3 - i); }", "public static int M(" + type + " a, int k)");
+        var loop = bound.Declared.Single().Loops.Single();
+        var numbers = loop.Observations.Where(o => o.Kind == IrObservationKind.Items).ToList();
+        Assert.IsTrue(numbers.All(o => o.IsCount && o.Type == IrType.Int32));
+        CollectionAssert.AreEqual(new int?[] { IrLoop.Local, null }, numbers.Select(o => o.UpTo?.Root).ToArray());
+        var contract = LeanEmitter.ProgramContract(bound.Rules.Single().Rule, _ => "1", _ => "1", [(loop, 9, new[] { 3 })]);
+        StringAssert.Contains(contract, "false, some (.value ⟨.arg 7, [], true⟩ Selvage.Ty.int32), true⟩");
+        StringAssert.Contains(contract, "false, none, true⟩");
+    }
+
     /// <summary>A precondition says that an object is there. A parameter that the method assigns can be another object at the loop.</summary>
     [TestMethod] // issue 580
     public void AConditionAtALoopKnowsWhatThePreconditionAsksFor()

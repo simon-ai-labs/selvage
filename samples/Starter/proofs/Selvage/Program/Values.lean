@@ -589,11 +589,15 @@ theorem eqInt_false {a b : Int} : eqInt a b = false ↔ a ≠ b := by
 
 theorem bif_false {a b : Bool} : (bif a then b else false) = true ↔ a = true ∧ b = true := by cases a <;> simp
 
+theorem together_sound {a b : Option Nat} (h : together a b = true) : a = b := by
+  cases a <;> cases b <;> simp_all [together]
+
 theorem loc_alike {a b : Loc} (h : a.alike b = true) : a = b := by
   fun_induction Loc.alike a b <;> simp_all [eqInt_iff]
+  exact together_sound ‹_›
 
 theorem alike_sound {a b : Term} (h : a.alike b = true) : a = b := by
-  fun_induction Term.alike a b <;> grind [loc_alike, eqInt_iff, Nat.eq_of_beq_eq_true]
+  fun_induction Term.alike a b <;> grind [loc_alike, together_sound, eqInt_iff, Nat.eq_of_beq_eq_true]
 
 theorem lookup_sound {path : List (Term × Bool)} (hp : PathOk E path) {q : Term} {b : Bool} (h : lookup path q = some b) :
     b = true ↔ E.prop q := by

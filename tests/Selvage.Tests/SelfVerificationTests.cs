@@ -27,6 +27,7 @@ public sealed class SelfVerificationTests
     private const string ReadsAList = $"reads a list in a field or behind an interface; version {Published}, which checks this build, does not describe that (ADR-61, issue 117)";
     private const string AsksASet = $"asks a set or a dictionary for a key; version {Published}, which checks this build, does not describe that (ADR-62, issue 117)";
     private const string AsksEveryEntry = $"asks a condition for every entry of a list; version {Published}, which checks this build, does not describe that (ADR-63, issue 118)";
+    private const string SearchesAList = $"looks for the first entry of a list that meets a condition; version {Published}, which checks this build, does not describe that (ADR-74, issue 568)";
     private const string WritesANumber = $"makes a text of a number or an enum; version {Published}, which checks this build, does not describe that (ADR-64, issue 115)";
     private const string WritesALong = $"makes a text of a long; version {Published}, which checks this build, does not describe that (ADR-71, issue 574)";
     private const string SearchesStrings = $"uses StartsWith or EndsWith; version {Published}, which checks this build, does not describe them (ADR-60, issue 116)";
@@ -81,12 +82,17 @@ public sealed class SelfVerificationTests
         ["RunContext.get_Runner/0"] = "a rule would repeat the body",
         ["SharedProbes.get_Started/0"] = "a rule would repeat the body",
         ["Child.get_Process/0"] = "a rule would repeat the body",
-        ["IrObservation.Items/6"] = ReadsAList,
+        ["IrObservation.Items/7"] = ReadsAList,
         ["IrObservation.Entry/4"] = ReadsAList, // issue 580
         ["IrTypeChecker.IsListOf/2"] = "a rule would repeat the body",
         ["ObjectTranslator.IsChosen/1"] = "a rule would repeat the body",
         ["ObjectTranslator.get_FirstRoot/0"] = "a rule would repeat the body",
         ["ObjectTranslator.get_IsCondition/0"] = "a rule would repeat the body",
+        ["IrObservation.get_IsCount/0"] = "a rule would repeat the body", // issue 568
+        ["ProgramPaths.Field/2"] = SearchesAList,
+        ["CallSite.Ahead/2"] = SearchesAList,
+        ["CallSite.get_SecondBefore/0"] = SearchesAList,
+        ["CallSite.get_After/0"] = SearchesAList,
         ["MethodBriefing.Summary/1"] = "chooses a sentence, so a rule would repeat the body",
         ["MethodBriefing.Next/1"] = "chooses a sentence, so a rule would repeat the body",
         ["ResultAnswer.NextFor/1"] = "chooses a sentence, so a rule would repeat the body",
@@ -348,7 +354,7 @@ public sealed class SelfVerificationTests
     public void WhatOnlyThePublishedVersionRefusesIsExcusedForThatVersionAlone()
     {
         var packages = File.ReadAllText(Path.Combine(Repo.Root, "Directory.Packages.props"));
-        var waiting = WithoutRule.Where(m => m.Value is SearchesStrings or ReadsAList or AsksASet or AsksEveryEntry or WritesANumber).Select(m => m.Key).ToList();
+        var waiting = WithoutRule.Where(m => m.Value is SearchesStrings or ReadsAList or AsksASet or AsksEveryEntry or SearchesAList or WritesANumber).Select(m => m.Key).ToList();
 
         Assert.IsTrue(waiting.Count == 0 || packages.Contains($"Include=\"Selvage.Build\" Version=\"{Published}\"", StringComparison.Ordinal),
             $"Selvage.Build is no longer {Published}. Give these a rule or another reason: " + string.Join(", ", waiting));

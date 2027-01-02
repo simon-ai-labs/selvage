@@ -26,7 +26,7 @@ def Loc.number : Loc → Term
   | .over a k => .div a.number k
   | .rest a k => .mod a.number k
   | .cut a k => .quot a.number (.lit k)
-  | .item l => .item l
+  | .item l q => .item l q
   | .static _ | .target _ => .lit 0
 
 /-- The same term about other places, and with `q` in the place of each `every`. -/
@@ -38,12 +38,12 @@ def Term.remap (g : Loc → Option Loc) (q : Loc → Term → Term → Option Te
   | .field l f => (g l).map (.field · f)
   | .addr l => (g l).map .addr
   | .len l => (g l).map .len
-  | .item l => (g (.item l)).map Loc.number
+  | .item l q => (g (.item l q)).map Loc.number
   | .entry l p => match g l, g p with
     | some l, some p => some (.entry l p)
     | _, _ => none
   | .every l n p => q l n p
-  | .index | .same _ | .count _ _ | .tally => none
+  | .index | .same _ | .count _ _ | .tally | .total _ | .number _ => none
   | .div a k => (a.remap g q).map (.div · k)
   | .mod a k => (a.remap g q).map (.mod · k)
   | .char a i => (a.remap g q).map (.char · i)
@@ -86,7 +86,8 @@ def Loc.entryAt (of l : Loc) : Loc → Loc
 
 /-- The entry at the current position is the one at `p`. -/
 def Loc.put : Loc → Loc → Loc → Loc
-  | .item l, of, p => .entryAt of (l.put of p) p
+  | .item l none, of, p => .entryAt of (l.put of p) p
+  | .item l (some n), of, p => .item (l.put of p) (some n)
   | .field l f, of, p => .field (l.put of p) f
   | .len l, of, p => .len (l.put of p)
   | .entry l q, of, p => .entry (l.put of p) (q.put of p)
@@ -100,7 +101,9 @@ def Loc.put : Loc → Loc → Loc → Loc
 /-- Only the arguments before the `n`-th are named. -/
 def Loc.under (n : Nat) : Loc → Bool
   | .arg i => Nat.blt i n
-  | .field l _ | .len l | .over l _ | .rest l _ | .cut l _ | .item l => l.under n
+  | .field l _ | .len l | .over l _ | .rest l _ | .cut l _ | .item l none => l.under n
+  -- The place of a scan (ADR-74) has no name here.
+  | .item _ (some _) => false
   | .entry a b | .plus a b | .minus a b => a.under n && b.under n
   | .static _ | .target _ | .lit _ => true
 
@@ -189,7 +192,7 @@ theorem remap_sound (hl : E.Like F) {g : Loc → Option Loc} {q : Loc → Term �
     (hq : ∀ l n b t, q l n b = some t → F.int t = 0 ∧ (F.prop t ↔ E.prop (.every l n b))) {t : Term} : ∀ {t' : Term}, t.remap g q = some t' →
     F.int t' = E.int t ∧ (F.prop t' ↔ E.prop t) := by
   induction t with
-  | index | same | count | tally => intro t' h; cases h
+  | index | same | count | tally | total | number => intro t' h; cases h
   | lit | tt | ff => intro t' h; cases h; simp [Env.int, Env.prop]
   | arg i =>
     intro t' h; obtain ⟨l, h1, rfl⟩ := Option.map_eq_some_iff.mp h
@@ -203,7 +206,7 @@ theorem remap_sound (hl : E.Like F) {g : Loc → Option Loc} {q : Loc → Term �
   | len l =>
     intro t' h; obtain ⟨l', h1, rfl⟩ := Option.map_eq_some_iff.mp h
     exact ⟨by simp only [Env.int, hl.items, (hg _ _ h1).1], by simp [Env.prop]⟩
-  | item l =>
+  | item l q =>
     intro t' h; obtain ⟨l, h1, rfl⟩ := Option.map_eq_some_iff.mp h
     exact ⟨by rw [number_sound, (hg _ _ h1).2]; simp only [Env.int, Env.position], by rw [number_prop]; simp [Env.prop]⟩
   | entry l p =>
@@ -286,7 +289,10 @@ theorem put_sound {of p : Loc} {k : Nat} (hp : (F.position p).toNat = k) (hof : 
   have slot (r : Option Nat) (f : Nat) : Env.slot { F with index := k } r f = F.slot r f := rfl
   have items (r : Option Nat) : Env.items { F with index := k } r = F.items r := rfl
   induction l with
-  | item l ih => simp only [Loc.put, entryAt_sound hof, Env.loc, Env.position, hp, ih.1, items, and_self]
+  | item l q ih =>
+    cases q with
+    | none => simp only [Loc.put, entryAt_sound hof, Env.loc, Env.position, Env.spot, Option.elim_none, hp, ih.1, items, and_self]
+    | some _ => simp only [Loc.put, Env.loc, Env.position, Env.spot, Option.elim_some, ih.1, items, and_self]
   | field l f ih => simp only [Loc.put, Env.loc, Env.position, ih.1, slot, and_self]
   | len l ih => simp only [Loc.put, Env.loc, Env.position, ih.1, items, and_self]
   | entry l q ihl ihq => simp only [Loc.put, Env.loc, Env.position, ihl.1, ihq.2, items, and_self]
@@ -311,7 +317,10 @@ theorem before_sound {n : Nat} (hl : E.Like F) (hi : F.index = E.index)
   | field l f ih => simp only [Env.loc, Env.position, hl.slot, (ih h).1, and_self]
   | static t => simp only [Env.loc, Env.position, hl.world, and_self]
   | target t => simp only [Env.loc, Env.position, hl.world, and_self]
-  | item l ih => simp only [Env.loc, Env.position, hl.items, (ih h).1, hi, and_self]
+  | item l q ih =>
+    cases q with
+    | none => simp only [Env.loc, Env.position, Env.spot, Option.elim_none, hl.items, (ih h).1, hi, and_self]
+    | some _ => cases h
   | entry l p ihl ihp =>
     simp only [Loc.under, Bool.and_eq_true] at h
     simp only [Env.loc, Env.position, hl.items, (ihl h.1).1, (ihp h.2).2, and_self]

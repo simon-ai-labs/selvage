@@ -419,8 +419,8 @@ theorem clauseVC_sound {it : Items} {w : SWorld} {W : World} {k : Ty × Option (
         simp only [beq_self_eq_true, Bool.true_and, Bool.false_eq_true, ite_false, zip_self_all, prop_mkOr, hnull, false_or, take_all, Env.prop, hlist]
         have cond (i : Nat) (hi' : i < xs.length) : Env.prop { E with index := i } (d.mkAnd v) ↔ it.entries E.image (viewOf E args W result) xs[i] xs[i] = true := by
           have hl' : (E.at i E.junk).loc l = some a := by rw [loc_fixed E i E.junk hfix]; exact hl
-          obtain ⟨hx1, hx2, _⟩ := itemValue_sound (E := E.at i E.junk) hE hl' hitems hxs hi' hx
-          have hx1 : x.den (E.at i E.junk) = xs[i] := by rw [show (E.at i E.junk).index = i from rfl, List.getElem?_eq_getElem hi'] at hx1; exact (Option.some.inj hx1).symm
+          obtain ⟨hx1, hx2, _⟩ := itemValue_sound (E := E.at i E.junk) (q := none) hE hl' hitems hxs hi' hx
+          have hx1 : x.den (E.at i E.junk) = xs[i] := by rw [show (E.at i E.junk).spot none = i from rfl, List.getElem?_eq_getElem hi'] at hx1; exact (Option.some.inj hx1).symm
           have henv' := conditionEnv_sound (i := i) (junk := E.junk) hE keeps hx2 henv hcond
           rw [hx1] at henv'
           exact (truth_of henv' htr).symm

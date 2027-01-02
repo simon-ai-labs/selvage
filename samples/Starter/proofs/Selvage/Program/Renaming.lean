@@ -81,6 +81,7 @@ def method (m : Method) : Method :=
 def external : External → External
   | .delegateInvoke ps k => .delegateInvoke (ps.map r.kind) (k.map r.kind)
   | .listItem k e => .listItem (r.kind k) e
+  | .sequenceItem k => .sequenceItem (r.kind k)
   | .tryGet k => .tryGet (r.kind k)
   | .opaque ps k => .opaque (ps.map r.kind) (k.map r.kind)
   | e => e
@@ -1138,6 +1139,30 @@ theorem exec (p : Program) (f : Frame) (w : World) (n : Nat) (i : Instr) : exec 
           rename_i x u; cases u <;> try rfl
           rename_i a
           simp only [external, List.map_cons, value, world, element]
+          generalize Program.element _ _ _ _ _ = e
+          rcases e with _ | _ | v <;> rfl
+      case sequenceLength =>
+        rcases st with _ | ⟨v, s⟩ <;> try rfl
+        cases v <;> try rfl
+        rename_i a; cases a <;> try rfl
+        rename_i a
+        simp only [external, List.map_cons, value, world, heap_get]
+        cases w.heap[a]? <;> try rfl
+        rename_i o; cases o <;> try rfl
+        simp only [Option.map_some, obj, List.length_map]; rfl
+      case sequenceItem q =>
+        rcases st with _ | ⟨v, _ | ⟨u, s⟩⟩ <;> try rfl
+        · cases v <;> try rfl
+          rename_i v; cases v <;> rfl
+        · cases v <;> try rfl
+          rename_i v; cases v <;> try rfl
+          cases u <;> try rfl
+          rename_i x u; cases u <;> try rfl
+          rename_i a
+          simp only [external, List.map_cons, value, world, heap_get, element]
+          cases w.heap[a]? <;> try rfl
+          rename_i o; cases o <;> try rfl
+          simp only [Option.map_some, obj]
           generalize Program.element _ _ _ _ _ = e
           rcases e with _ | _ | v <;> rfl
 

@@ -321,6 +321,9 @@ namespace Selvage.Frontend.Ir
         /// <summary>For <see cref="IrObservationKind.Entry"/>: whether it says that the reference there is null, instead of its value.</summary>
         public bool AsksForNull { get; }
 
+        /// <summary>Whether this is a number of entries (ADR-74).</summary>
+        public bool IsCount => Kind == IrObservationKind.Items && Type == IrType.Int32;
+
         /// <summary>For <see cref="IrObservationKind.Joined"/>: the text. <see cref="Places"/> are those in it; <see cref="Place"/> says nothing then.</summary>
         public IrJoined? Text { get; }
 
@@ -356,8 +359,9 @@ namespace Selvage.Frontend.Ir
             return new IrObservation(IrObservationKind.Same, IrType.Bool, left, right);
         }
 
-        public static IrObservation Items(IrPlace left, IrPlace right, IReadOnlyList<IrObservation> entries, IrExpr equal, bool anyOrder = false, IrPlace? upTo = null)
-            => new IrObservation(IrObservationKind.Items, IrType.Bool, left, right, entries, equal, anyOrder, upTo: upTo);
+        /// <param name="counts">Whether it is the number of positions at which the entries are the same, as an Int32, and not whether all are (ADR-74).</param>
+        public static IrObservation Items(IrPlace left, IrPlace right, IReadOnlyList<IrObservation> entries, IrExpr equal, bool anyOrder = false, IrPlace? upTo = null, bool counts = false)
+            => new IrObservation(IrObservationKind.Items, counts ? IrType.Int32 : IrType.Bool, left, right, entries, equal, anyOrder, upTo: upTo);
 
         private static readonly IrPlace Nowhere = new IrPlace(IrPlace.ResultRoot, [], false);
 
