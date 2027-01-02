@@ -39,7 +39,7 @@ A method that returned a `List<T>`, an `IReadOnlyList<T>` or an `IReadOnlyCollec
 - The length, an entry at a constant index, null and the identity need nothing new: `Image.step` reads them at `.result`.
 - **A condition over the entries of the result is decided at the return** (`returnedVC` in `Loop.lean`). Null is true, and the length beside it has no value. Of a new array all entries are known, and the condition is asked for each. For a list that was a parameter, the same condition is followed about this parameter
   from the start, as if the rule compared it too (`compared`, `Loop.origins`). So `return xs.All(p) ? xs : null;`, a precondition about `xs` and a loop that returns null at the first wrong entry all give it. `returnVC_sound` and `loop_sound` prove that this is the value `Rule.lean` gives the clause.
-- In a loop the condition about a parameter would have to hold at every position. `Tactic.lean` tries it for all parameters the method could return, for one of them, for none, and at last follows the passes one by one. A wrong choice leaves the rule open.
+- In a loop the condition about a parameter would have to hold at every position. `Tactic.lean` tries it for all parameters the method could return, for one of them, and for none. A wrong choice leaves the rule open.
 - Of every other list, such as one from a field or `Array.Empty<T>()`, the condition is shown only if the list has no entries (`emptyVC`).
 - The length of a null the method itself returns has no value (`stepVC`). Before, a clause that read it ended the search.
 
@@ -56,6 +56,7 @@ The child process reports the entries of a returned array, `List<T>` and of what
 
 - **A method makes a list only with `ToList` behind `Where` or `Select`** ([ADR-75](ADR-75-queries.md)). `new List<T>()` and `Add` are [#573](https://github.com/simon-ai-labs/selvage/issues/573). Otherwise the result is a parameter, a field, null, or a new array behind an interface.
 - `r.All(…)` and `r.Any(…)` stay open for a list from a field, unless it is known to be empty, and for a method that changes an object that was there before (ADR-10).
+- Beside a condition for the entries of the result, a loop has to run over a parameter, as ADR-10 asks. A `foreach` over an array the method made stays open.
 - `r.Count(…)` with a condition ([ADR-74](ADR-74-searches.md)) is understood, and a wrong number refuted, but no number of entries of a result is proven. `r.Any()` and `r.Count()` ask for the length and are proven.
 - `Spec.SameValues` of the result stays `SEL1001`; an entry at an index that is no constant is [#580](https://github.com/simon-ai-labs/selvage/issues/580).
 - A method that returns an array behind an interface can carry a rule; one that reads `Count` or an entry of what such a method returned stays open, as before: the model reads an array behind an interface only in a clause (A44).
