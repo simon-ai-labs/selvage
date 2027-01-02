@@ -108,6 +108,9 @@ stack trace, a wrong line or silence came before, a diagnostic says what is wron
 \change{511}{No verdict stays on a text that Selvage could not read}
 {If an editor sent a change that could not be read, the old verdict stayed on the new text. It now goes, and the state names the file and says what to do. If the input is no message at all, \code{selvage lsp} says why before it ends.}
 
+\change{485}{Lean and the search end with Selvage}
+{If \code{selvage} was ended by a signal, Lean and a method under test went on, with up to 4\,GB or a core until somebody ended them. Ctrl+C and \code{kill} now end the tools first, and the command says \code{SEL4035}; if Selvage ends in any other way, Windows and Linux end its tools.}
+
 \subsection{Damaged and unusual input}
 
 \change{479}{Damaged code in a class no longer ends the run}

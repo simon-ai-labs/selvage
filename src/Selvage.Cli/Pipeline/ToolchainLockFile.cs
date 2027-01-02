@@ -33,7 +33,7 @@ public sealed record ToolchainLockFile(string Path, ToolchainLock? Lock, string 
     /// <summary>The digest of the text of a lock. Git may write other line endings; they change nothing.</summary>
     internal static string DigestOf(string text) => Hashing.Sha256Hex(text.ReplaceLineEndings("\n"));
 
-    public static async Task<ToolchainLockFile> ReadAsync(string path, CancellationToken ct = default)
+    public static async Task<ToolchainLockFile> ReadAsync(string path, CancellationToken ct)
     {
         try
         {

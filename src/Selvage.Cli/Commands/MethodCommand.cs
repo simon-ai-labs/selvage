@@ -5,7 +5,7 @@ namespace Selvage.Cli.Commands;
 /// <summary>Says about one method what somebody has to know who writes its first rule. Like <see cref="CandidatesCommand"/> it builds the project and proves nothing.</summary>
 public static class MethodCommand
 {
-    public static async Task<int> RunAsync(Arguments a)
+    public static async Task<int> RunAsync(Arguments a, CancellationToken ct)
     {
         var json = AnswerWriter.IsJson(a);
         var name = a.Positional(0) is { } given && !Arguments.IsBlank(given) ? given : throw new UsageException("method expects the name of a method.");
@@ -14,7 +14,7 @@ public static class MethodCommand
         var framework = a.Single(OptionNames.Framework);
         a.RejectUnused();
 
-        var (compilation, methods, problem) = await CandidatesCommand.ReadAsync(project, configuration, framework).ConfigureAwait(false);
+        var (compilation, methods, problem) = await CandidatesCommand.ReadAsync(project, configuration, framework, ct).ConfigureAwait(false);
         if (problem is not null)
         {
             return AnswerWriter.Fail(json, MethodAnswer.ToolName, AnswerScope.Method, Codes.CatalogInvalid, problem);

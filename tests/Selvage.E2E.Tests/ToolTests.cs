@@ -217,8 +217,8 @@ public sealed class ToolTests
         try
         {
             Environment.SetEnvironmentVariable("PATH", E2E.NewDirectory("empty-path"));
-            built = await ContractProject.BindAsync(sample.Fixture.ProjectPath, "Release");
-            restored = await ContractProject.BindAsync(sample.Fixture.ProjectPath, "Release", "net11.0");
+            built = await ContractProject.BindAsync(sample.Fixture.ProjectPath, "Release", CancellationToken.None);
+            restored = await ContractProject.BindAsync(sample.Fixture.ProjectPath, "Release", "net11.0", CancellationToken.None);
         }
         finally
         {

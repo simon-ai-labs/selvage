@@ -100,5 +100,5 @@ public sealed class HarnessTests
     }
 
     private static Task<BoundContracts> BindAsync(Fixture fixture)
-        => Cli.InToolEnvironmentAsync(() => ContractProject.BindAsync(fixture.ProjectPath, "Release", "net11.0", null, ProjectAccess.Build));
+        => Cli.InToolEnvironmentAsync(() => ContractProject.BindAsync(fixture.ProjectPath, "Release", "net11.0", null, ProjectAccess.Build, CancellationToken.None));
 }
