@@ -10,7 +10,6 @@ namespace Selvage.Tests;
 
 /// <summary>The answers about a project, its rules and its last result (issue 411).</summary>
 [TestClass]
-[DoNotParallelize]
 public sealed class AnswerTests
 {
     private const string Run = "00000000000000000000000000000001";
@@ -98,6 +97,21 @@ public sealed class AnswerTests
         Assert.IsNull(answer.OutdatedReason, answer.OutdatedReason);
         Assert.AreEqual((status, exit, false), (answer.Status, answer.ExitCode, answer.Outdated));
         Assert.AreEqual("notDecided", answer.Release);
+    }
+
+    [TestMethod] // issue 482
+    public void ResultWithANullInPlaceOfARuleCannotBeRead()
+    {
+        Verified();
+        Assert.AreEqual(ExitCodes.Fulfilled, ProcessState.Run("result", "--project", Project).Exit, "Neighbouring case, the result of the build.");
+        var file = Path.Combine(Profile, "result.json");
+        var document = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(file))!;
+        document["results"] = new System.Text.Json.Nodes.JsonArray((System.Text.Json.Nodes.JsonNode?)null);
+        File.WriteAllText(file, document.ToJsonString());
+
+        var run = ProcessState.Run("result", "--project", Project);
+        Assert.AreEqual(ExitCodes.TechnicalError, run.Exit);
+        StringAssert.Contains(run.Error, "SEL4007: The last result cannot be read: A list or a map has null as an entry.");
     }
 
     [TestMethod]
@@ -374,7 +388,7 @@ public sealed class AnswerTests
         Assert.AreEqual(NextKind.CorrectCode, Ask().Next!.Kind);
         File.Delete(Source);
         Assert.AreEqual((NextKind.RunBuild, null), (Ask().Next!.Kind, Ask().LastResult!.Status));
-        Assert.AreEqual(1, StatusAnswer.Of(facts with { Unreadable = ["x"] }, "1.4.0").Problems.Count);
+        Assert.HasCount(1, StatusAnswer.Of(facts with { Unreadable = ["x"] }, "1.4.0").Problems);
         Assert.AreEqual("refused", StatusAnswer.Of(facts with { SdkProblem = "refused" }, "1.4.0").Problems.Single());
     }
 
@@ -431,7 +445,7 @@ public sealed class AnswerTests
             Assert.IsGreaterThan(80, text.Length, topic);
             var document = File.ReadAllText(Path.Combine(Repo.Root, section.Document == "skill" ? "pack/skills/selvage/SKILL.md" : "docs/quickstart.md")).ReplaceLineEndings("\n");
             StringAssert.Contains(document, text, topic);
-            Assert.AreEqual(1, text.Split('\n').Count(l => l == section.Heading), topic);
+            Assert.ContainsSingle(l => l == section.Heading, text.Split('\n'), topic);
         }
 
         Assert.IsNull(Guide.Read(new Guide.Section("skill", "## Not there", "")));

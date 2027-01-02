@@ -38,7 +38,7 @@ public sealed class IrTypingTests
         Assert.AreEqual("Int32 Int32, Int64 Int64", Pairs(IrTyping.Minus));
         Assert.AreEqual("Int64 Int32, Int64 UInt32", Pairs(IrTyping.Widening));
         Assert.AreEqual("UInt64 UInt32", Pairs(IrTyping.UnsignedWidening));
-        Assert.AreEqual(9, Admitted((t, a, b) => IrTyping.Conditional(t, IrType.Bool, a, b)).Count);
+        Assert.HasCount(9, Admitted((t, a, b) => IrTyping.Conditional(t, IrType.Bool, a, b)));
         Assert.IsFalse(IrTyping.Conditional(IrType.Int32, IrType.Int32, IrType.Int32, IrType.Int32));
     }
 

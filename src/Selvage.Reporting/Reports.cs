@@ -176,48 +176,55 @@ public static class Reports
         }
     }
 
-    public static string Markdown(ResultDocument doc)
+    /// <param name="where">The place that the message of the build names for a rule.</param>
+    public static string Markdown(ResultDocument doc, Func<RuleResult, SourcePlace?>? where = null)
     {
         var sb = new StringBuilder();
         sb.Append("# Selvage evidence report\n\n");
-        sb.Append("Profile `").Append(doc.Profile).Append("`, catalog `").Append(doc.CatalogVersion).Append("`. ");
+        sb.Append("Profile ").Append(ForeignText.Code(doc.Profile)).Append(", catalog ").Append(ForeignText.Code(doc.CatalogVersion)).Append(". ");
         sb.Append(doc.Released ? "**Release: yes.**" : $"**Release: no** (exit code {doc.ExitCode}).").Append("\n\n");
         sb.Append("A green entry means: the named theorem is checked for the named DLL. It says nothing about methods, profiles or environments outside this line.\n\n");
         sb.Append("| Rule | Title | Status | Level | Code | Cause |\n|---|---|---|---|---|---|\n");
         foreach (var r in doc.Results)
         {
-            sb.Append("| ").Append(r.Rule).Append(" | ").Append(Cell(r.Title ?? "")).Append(" | ").Append(StatusLabel(r.Status)).Append(" | ")
-              .Append(LevelLabel(r.Level)).Append(" | ").Append(r.Code).Append(" | ").Append(Cell(r.Reason)).Append(" |\n");
+            sb.Append("| ").Append(ForeignText.Plain(r.Rule)).Append(" | ").Append(ForeignText.Plain(r.Title ?? "")).Append(" | ").Append(StatusLabel(r.Status)).Append(" | ")
+              .Append(LevelLabel(r.Level)).Append(" | ").Append(r.Code).Append(" | ").Append(ForeignText.Plain(r.Reason)).Append(" |\n");
         }
 
         foreach (var problem in doc.Problems)
         {
-            sb.Append("\n**Error:** ").Append(problem.ReplaceLineEndings(" ")).Append('\n');
+            sb.Append("\n**Error:** ").Append(ForeignText.Plain(problem)).Append('\n');
         }
 
         foreach (var note in doc.Notes)
         {
-            sb.Append("\nNote: ").Append(note.ReplaceLineEndings(" ")).Append('\n');
+            sb.Append("\nNote: ").Append(ForeignText.Plain(note)).Append('\n');
         }
 
         foreach (var r in doc.Results)
         {
-            sb.Append("\n## ").Append(r.Rule).Append(" · ").Append(StatusLabel(r.Status)).Append("\n\n");
+            sb.Append("\n## ").Append(ForeignText.Plain(r.Rule)).Append(" · ").Append(StatusLabel(r.Status)).Append("\n\n");
+            if (r.Status != ResultStatus.Proven && where?.Invoke(r) is { } at)
+            {
+                sb.Append("- Location: ").Append(ForeignText.Code(string.Create(CultureInfo.InvariantCulture, $"{at.File}:{at.Line}:{at.Column}"))).Append('\n');
+            }
+
             if (r.Subject is { } s)
             {
-                sb.Append("- Method: `").Append(s.Signature).Append("`\n");
-                sb.Append("- Assembly: `").Append(s.AssemblyName).Append("`, SHA-256 `").Append(s.AssemblySha256).Append("`, ").Append(s.TargetFramework).Append('/').Append(s.Configuration)
+                sb.Append("- Method: ").Append(ForeignText.Code(s.Signature)).Append('\n');
+                sb.Append("- Assembly: ").Append(ForeignText.Code(s.AssemblyName)).Append(", SHA-256 ").Append(ForeignText.Code(s.AssemblySha256)).Append(", ")
+                  .Append(ForeignText.Plain($"{s.TargetFramework}/{s.Configuration}"))
                   .Append(r.OptimisedForm ? ", the optimised form of the build and not the DLL in its output directory" : "").Append('\n');
             }
 
             if (r.Theorem is not null)
             {
-                sb.Append("- Theorem: `").Append(r.Theorem).Append("`\n");
+                sb.Append("- Theorem: ").Append(ForeignText.Code(r.Theorem)).Append('\n');
             }
 
             if (r.Axioms is { Count: > 0 })
             {
-                sb.Append("- Axioms: ").Append(string.Join(", ", r.Axioms.Select(a => "`" + a + "`"))).Append('\n');
+                sb.Append("- Axioms: ").Append(string.Join(", ", r.Axioms.Select(ForeignText.Code))).Append('\n');
             }
 
             if (r.NeedsA14 is { } needed)
@@ -226,20 +233,26 @@ public static class Reports
                     : "- Other threads: assumption A14 is not needed. The rule holds for the values that the method read, whatever other threads write during the call.\n");
             }
 
+            foreach (var hint in r.Hints ?? [])
+            {
+                sb.Append("- Hint ").Append(hint.Code).Append(": ").Append(ForeignText.Plain(string.Create(CultureInfo.InvariantCulture, $"{hint.Place.File}:{hint.Place.Line}: {hint.Text}"))).Append('\n');
+            }
+
             if (r.Counterexample is { } c)
             {
-                sb.Append("- Counterexample: input `(").Append(string.Join(", ", c.Args)).Append(")`, ").Append(Counterexample.Subject(r.OptimisedForm)).Append(' ').Append(Counterexample.Does(c.Actual).Replace(c.Actual.Split(' ')[^1], "`" + c.Actual.Split(' ')[^1] + "`"));
-                sb.Append(c.Expected is null ? "" : ", expected `" + c.Expected + "`").Append(" (source: ").Append(c.Source).Append(")\n");
+                var (verb, value) = Counterexample.Outcome(c.Actual);
+                sb.Append("- Counterexample: input ").Append(ForeignText.Code($"({string.Join(", ", c.Args)})")).Append(", ").Append(Counterexample.Subject(r.OptimisedForm)).Append(' ').Append(verb).Append(' ').Append(ForeignText.Code(value));
+                sb.Append(c.Expected is null ? "" : ", expected " + ForeignText.Code(c.Expected)).Append(" (source: ").Append(ForeignText.Plain(c.Source)).Append(")\n");
             }
 
             if (r.Tool is { } t)
             {
-                sb.Append("- Tools: `").Append(t.LeanToolchain).Append("`, Selvage ").Append(t.SelvageVersion).Append('\n');
+                sb.Append("- Tools: ").Append(ForeignText.Code(t.LeanToolchain)).Append(", Selvage ").Append(ForeignText.Plain(t.SelvageVersion)).Append('\n');
             }
 
             if (r.Evidence is not null)
             {
-                sb.Append("- Evidence artifact: `").Append(r.Evidence).Append("`\n");
+                sb.Append("- Evidence artifact: ").Append(ForeignText.Code(r.Evidence)).Append('\n');
             }
 
             var next = NextStep(r);
@@ -252,12 +265,13 @@ public static class Reports
         return sb.ToString();
     }
 
-    /// <summary>SARIF 2.1.0 for code scanning user interfaces. Rules that are not proven and errors outside a rule produce results.</summary>
     /// <summary>The codes of everything that is not proven, each once and in order.</summary>
     public static IReadOnlyList<string> CodesOf(ResultDocument doc)
         => [.. doc.Results.Where(r => r.Status != ResultStatus.Proven).Select(r => r.Code).Concat(doc.Problems.Select(CodeOf)).Distinct().Order(StringComparer.Ordinal)];
 
-    public static string Sarif(ResultDocument doc, string toolVersion, Func<string, RuleHelp?>? help = null)
+    /// <summary>SARIF 2.1.0 for code scanning user interfaces. Rules that are not proven and errors outside a rule produce results.</summary>
+    /// <param name="where">The place that the message of the build names for a rule.</param>
+    public static string Sarif(ResultDocument doc, string toolVersion, Func<string, RuleHelp?>? help = null, Func<RuleResult, SourcePlace?>? where = null)
     {
         var results = new JsonArray();
         var rules = new JsonArray();
@@ -283,14 +297,14 @@ public static class Reports
                 ["message"] = new JsonObject { ["text"] = $"{r.Rule}: {StatusLabel(r.Status)}. {r.Reason}{Behind(r)}" },
                 ["properties"] = new JsonObject { ["rule"] = r.Rule, ["profile"] = r.Profile, ["status"] = StatusLabel(r.Status) },
             };
-            if (r.SourceFile is not null)
+            if (where?.Invoke(r) is { } at)
             {
                 result["locations"] = new JsonArray(new JsonObject
                 {
                     ["physicalLocation"] = new JsonObject
                     {
-                        ["artifactLocation"] = new JsonObject { ["uri"] = r.SourceFile },
-                        ["region"] = new JsonObject { ["startLine"] = r.SourceLine ?? 1 },
+                        ["artifactLocation"] = new JsonObject { ["uri"] = ForeignText.UriOf(at.File) },
+                        ["region"] = new JsonObject { ["startLine"] = at.Line, ["startColumn"] = at.Column },
                     },
                 });
             }
@@ -310,6 +324,7 @@ public static class Reports
             ["runs"] = new JsonArray(new JsonObject
             {
                 ["tool"] = new JsonObject { ["driver"] = new JsonObject { ["name"] = "Selvage", ["version"] = toolVersion, ["rules"] = rules } },
+                ["columnKind"] = "utf16CodeUnits",
                 ["results"] = results,
             }),
         };
@@ -321,6 +336,4 @@ public static class Reports
 
     /// <summary>At least two spaces after the longest value.</summary>
     private static int ColumnWidth(IEnumerable<string> values, int minimum) => values.Select(v => v.Length + 2).Append(minimum).Max();
-
-    private static string Cell(string text) => text.Replace("|", "\\|").Replace("\n", " ");
 }

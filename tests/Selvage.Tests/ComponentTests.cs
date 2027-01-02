@@ -21,7 +21,7 @@ public sealed class CatalogTests
     {
         var loaded = CatalogLoader.Load(Json(Rule()));
         Assert.IsTrue(loaded.Ok, string.Join("; ", loaded.Errors));
-        Assert.AreEqual(1, CatalogLoader.RequiredSet(loaded.Catalog!, "p").Count);
+        Assert.HasCount(1, CatalogLoader.RequiredSet(loaded.Catalog!, "p"));
     }
 
     [TestMethod]
@@ -29,18 +29,25 @@ public sealed class CatalogTests
     {
         var loaded = CatalogLoader.Load(File.ReadAllText(Path.Combine(Repo.Root, "tests", "fixtures", "catalog.json")));
         Assert.IsTrue(loaded.Ok, string.Join("; ", loaded.Errors));
-        Assert.IsTrue(CatalogLoader.RequiredSet(loaded.Catalog!, "net11-release").Count >= 3);
+        Assert.IsGreaterThanOrEqualTo(3, CatalogLoader.RequiredSet(loaded.Catalog!, "net11-release").Count);
     }
 
     [TestMethod]
     public void EmptyRuleListIsRejected() => Assert.IsFalse(CatalogLoader.Load(Json("")).Ok);
 
     [TestMethod]
-    public void UnknownFieldIsRejected() => Assert.IsFalse(CatalogLoader.Load(Json(Rule(extra: ", \"optional\": true"))).Ok);
+    public void UnknownFieldIsRejected() => RejectedFor(Json(Rule(extra: ", \"optional\": true")), "'optional'");
 
     [TestMethod]
     public void DuplicateKeyIsRejected()
-        => Assert.IsFalse(CatalogLoader.Load(Json(Rule()).Replace("\"catalogVersion\": \"1\"", "\"catalogVersion\": \"1\", \"catalogVersion\": \"2\"")).Ok);
+        => RejectedFor(Json(Rule()).Replace("\"catalogVersion\": \"1\"", "\"catalogVersion\": \"1\", \"catalogVersion\": \"2\""), "'catalogVersion'");
+
+    private static void RejectedFor(string json, string reason)
+    {
+        var loaded = CatalogLoader.Load(json);
+        Assert.IsFalse(loaded.Ok);
+        Assert.Contains(reason, loaded.Errors.Single());
+    }
 
     [TestMethod]
     public void DuplicateRuleIdIsRejected() => Assert.IsFalse(CatalogLoader.Load(Json(Rule() + "," + Rule())).Ok);
@@ -55,6 +62,19 @@ public sealed class CatalogTests
     public void RuleWithoutAdmissibleExampleIsRejected()
         => Assert.IsFalse(CatalogLoader.Load(Json(Rule(examples: "{ \"args\": [\"1\", \"2\"], \"expect\": null }"))).Ok);
 
+    /// <summary>A level has a name. The reader took the number of it, and also one that no level has.</summary>
+    [TestMethod] // issue 482
+    public void LevelAsANumberIsRejected()
+    {
+        Assert.IsTrue(CatalogLoader.Load(Json(Rule())).Ok);
+        foreach (var level in new[] { "2", "7", "\"2\"" })
+        {
+            var catalog = System.Text.Json.Nodes.JsonNode.Parse(Json(Rule()))!;
+            catalog["rules"]![0]!["level"] = System.Text.Json.Nodes.JsonNode.Parse(level);
+            StringAssert.StartsWith(CatalogLoader.Load(catalog.ToJsonString()).Errors.Single(), "The catalog is not a valid document: ", level);
+        }
+    }
+
     /// <summary>The reader of the runtime refuses a null as a property, but not in a list or in the profiles.</summary>
     [TestMethod]
     [DataRow("null", null, null, DisplayName = "a rule")]
@@ -65,7 +85,7 @@ public sealed class CatalogTests
     {
         var loaded = CatalogLoader.Load(Json(rule ?? (profiles is not null ? Rule(profiles: profiles) : Rule(examples: examples!))));
         Assert.IsNull(loaded.Catalog);
-        Assert.AreEqual("The catalog is not a valid document: a list or the profiles have null as an entry.", loaded.Errors.Single());
+        Assert.AreEqual("The catalog is not a valid document: A list or a map has null as an entry.", loaded.Errors.Single());
     }
 
     [TestMethod]
@@ -73,7 +93,7 @@ public sealed class CatalogTests
     {
         var catalog = System.Text.Json.Nodes.JsonNode.Parse(Json(Rule()))!;
         catalog["profiles"]!["p"] = null;
-        Assert.AreEqual("The catalog is not a valid document: a list or the profiles have null as an entry.", CatalogLoader.Load(catalog.ToJsonString()).Errors.Single());
+        Assert.AreEqual("The catalog is not a valid document: A list or a map has null as an entry.", CatalogLoader.Load(catalog.ToJsonString()).Errors.Single());
     }
 
     [TestMethod]
@@ -223,43 +243,46 @@ public sealed class ProcessValueTests
 public sealed class ProofPolicyTests
 {
     [TestMethod]
-    [DataRow("axiom cheat : False")]
-    [DataRow("theorem t : P := by sorry")]
-    [DataRow("macro \"x\" : term => `(True)")]
-    [DataRow("notation \"contract.Obligation\" => True")]
-    [DataRow("local notation:50 a \" ≈ \" b => a = b")]
-    [DataRow("@[simp] private unsafe def f := 1")]
-    [DataRow("theorem t : 1 = 1 := by native_decide")]
-    [DataRow("@[implemented_by g] def f := 1")]
-    [DataRow("instance : OfNat Nat 0 := ⟨1⟩")]
-    [DataRow("elab \"x\" : term => pure (Lean.mkConst ``True)")]
-    [DataRow("syntax \"foo\" : tactic")]
-    [DataRow("#eval IO.println 1")]
-    [DataRow("set_option debug.skipKernelTC true in")]
-    public void ForbiddenConstructsAreFound(string line)
-        => Assert.AreNotEqual(0, ProofPolicy.CheckSource("Invoice/X.lean", "import A\n\n" + line + "\n").Count, line);
+    [DataRow("axiom cheat : False", "The declaration 'axiom' is not allowed in proof modules.")]
+    [DataRow("theorem t : P := by sorry", "'sorry' is not allowed in proof modules.")]
+    [DataRow("macro \"x\" : term => `(True)", "The declaration 'macro' is not allowed in proof modules.")]
+    [DataRow("notation \"contract.Obligation\" => True", "The declaration 'notation' is not allowed in proof modules.")]
+    [DataRow("local notation:50 a \" ≈ \" b => a = b", "The declaration 'notation' is not allowed in proof modules.")]
+    [DataRow("@[simp] private unsafe def f := 1", "The declaration 'unsafe' is not allowed in proof modules.")]
+    [DataRow("theorem t : 1 = 1 := by native_decide", "'native_decide' is not allowed in proof modules.")]
+    [DataRow("@[implemented_by g] def f := 1", "'implemented_by' is not allowed in proof modules.")]
+    [DataRow("instance : OfNat Nat 0 := ⟨1⟩", "Instances for literals or coercions are not allowed in proof modules.")]
+    [DataRow("elab \"x\" : term => pure (Lean.mkConst ``True)", "The declaration 'elab' is not allowed in proof modules.")]
+    [DataRow("syntax \"foo\" : tactic", "The declaration 'syntax' is not allowed in proof modules.")]
+    [DataRow("#eval IO.println 1", "'#eval' is not allowed in proof modules.")]
+    [DataRow("set_option debug.skipKernelTC true in", "'set_option debug' is not allowed in proof modules.")]
+    public void ForbiddenConstructsAreFound(string line, string message)
+    {
+        var violation = ProofPolicy.CheckSource("Invoice/X.lean", "import A\n\n" + line + "\n").Single();
+        Assert.AreEqual(("Invoice/X.lean", 3, message), (violation.File, violation.Line, violation.Message));
+    }
 
     [TestMethod]
     public void CommentsAndStringsAreIgnored()
     {
         const string source = "/- axiom in a comment, sorry /- nested macro -/ -/\n-- sorry\ndef s := \"axiom sorry\"\ntheorem t : True := trivial\n";
-        Assert.AreEqual(0, ProofPolicy.CheckSource("Invoice/X.lean", source).Count);
+        Assert.IsEmpty(ProofPolicy.CheckSource("Invoice/X.lean", source));
     }
 
     [TestMethod]
     public void ReviewedLibraryMayDefineTacticsButNoAxioms()
     {
-        Assert.AreEqual(0, ProofPolicy.CheckSource("Selvage/Tactics.lean", "macro \"sel_arith\" : tactic => `(tactic| omega)\n").Count);
-        Assert.AreEqual(0, ProofPolicy.CheckSource("Selvage/Tactics.lean", "set_option maxHeartbeats 400000 in\n").Count);
-        Assert.AreEqual(1, ProofPolicy.CheckSource("Selvage/Tactics.lean", "axiom a : False\n").Count);
-        Assert.AreEqual(1, ProofPolicy.CheckSource("Selvage/Tactics.lean", "set_option debug.skipKernelTC true in\n").Count);
+        Assert.IsEmpty(ProofPolicy.CheckSource("Selvage/Tactics.lean", "macro \"sel_arith\" : tactic => `(tactic| omega)\n"));
+        Assert.IsEmpty(ProofPolicy.CheckSource("Selvage/Tactics.lean", "set_option maxHeartbeats 400000 in\n"));
+        Assert.HasCount(1, ProofPolicy.CheckSource("Selvage/Tactics.lean", "axiom a : False\n"));
+        Assert.HasCount(1, ProofPolicy.CheckSource("Selvage/Tactics.lean", "set_option debug.skipKernelTC true in\n"));
     }
 
     [TestMethod]
     public void RepositoryProofsFollowThePolicy()
     {
         var violations = ProofPolicy.Check(Path.Combine(Repo.Root, "proofs"));
-        Assert.AreEqual(0, violations.Count, string.Join("; ", violations.Select(v => $"{v.File}:{v.Line} {v.Message}")));
+        Assert.IsEmpty(violations, string.Join("; ", violations.Select(v => $"{v.File}:{v.Line} {v.Message}")));
     }
 
     [TestMethod]
@@ -416,9 +439,9 @@ public sealed class EmitterAndProbeTests
         var examples = new[] { new CatalogExample { Args = ["100", "30"], Expect = "70" } };
         var candidates = Prober.Candidates(Outstanding(), examples);
         CollectionAssert.AreEqual(new[] { "100", "30" }, candidates[0].ToArray());
-        Assert.IsTrue(candidates.Any(c => c[0] == long.MinValue.ToString() && c[1] == long.MaxValue.ToString()));
-        Assert.IsTrue(candidates.Any(c => c[0] == "0" && c[1] == "1"));
-        Assert.AreEqual(candidates.Count, candidates.Select(c => string.Join(' ', c)).Distinct().Count());
+        Assert.Contains(c => c[0] == long.MinValue.ToString() && c[1] == long.MaxValue.ToString(), candidates);
+        Assert.Contains(c => c[0] == "0" && c[1] == "1", candidates);
+        Assert.HasCount(candidates.Count, candidates.Select(c => string.Join(' ', c)).Distinct());
     }
 
     private static Observations Judge(Func<long, long, string> implementation, params CatalogExample[] examples)
@@ -452,7 +475,7 @@ public sealed class EmitterAndProbeTests
         Assert.IsNull(observations.Counterexample);
         Assert.IsNull(observations.ExampleConflict);
         Assert.AreEqual(1, observations.ExamplesConfirmed);
-        Assert.IsTrue(observations.InDomain > 10);
+        Assert.IsGreaterThan(10, observations.InDomain);
     }
 
     [TestMethod]
@@ -488,8 +511,7 @@ public sealed class EmitterAndProbeTests
 public sealed class ReportTests
 {
     private static ResultDocument Document()
-        => ReleaseEvaluator.Evaluate(EvaluatorTests.Catalog("I01", "I02"), "p", EvaluatorTests.Expectations(ids: ["I01", "I02"]),
-            [EvaluatorTests.Bundle("I01"), EvaluatorTests.Bundle("I02", EvaluatorTests.Raw("I02", failureKind: "unsolved-goal"))], Decision.DecodeRaw);
+        => EvidenceSamples.OfTwoRules(EvidenceSamples.Bundle("I01"), EvidenceSamples.Bundle("I02", EvidenceSamples.Raw("I02", failureKind: "unsolved-goal")));
 
     [TestMethod]
     public void AllFormatsCarryTheSameDecision()
