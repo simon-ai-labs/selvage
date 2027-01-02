@@ -175,6 +175,8 @@ public sealed class ProjectForecastTests
 
     private const string Later = """
         using System;
+        using System.Collections.Generic;
+        using System.Collections.Immutable;
         using System.Linq;
 
         public readonly struct Money
@@ -239,16 +241,49 @@ public sealed class ProjectForecastTests
 
                 return b + a.Last(x => x > 3);
             }
+
+            public static bool Asks(List<string> a, int b)
+            {
+                if (b > 100)
+                {
+                    return true;
+                }
+
+                return a.All(x => x != null);
+            }
+
+            public static int Frozen(ImmutableArray<int> a, int b)
+            {
+                if (b > 100)
+                {
+                    b = b * 2;
+                }
+
+                return b + a.IndexOf(3);
+            }
+
+            public static bool Passed(IEnumerable<int> a, int b)
+            {
+                return b > 100 || a.All(x => x > 3);
+            }
+
+            public static IEnumerable<int> Made()
+            {
+                yield return 1;
+            }
         }
         """;
 
     /// <summary>The same for what came later. These reasons are found in an instruction, or in a pass over the whole method.</summary>
     [TestMethod]
-    [DataRow("Jumps(int)", 20, "makes a tuple directly in a variable", DisplayName = "a tuple with a jump in a part")]
-    [DataRow("Writes(int)", 30, "writes to Item1 of a tuple", DisplayName = "a part of a tuple that is written")]
-    [DataRow("Formats(int)", 43, "makes a text of a number", DisplayName = "a number with a format")]
-    [DataRow("Member(int)", 54, "calls a member of a part of a tuple on its address", DisplayName = "a member of a part of a tuple")]
-    [DataRow("Searches(int[], int)", 64, "uses a generic method outside the model", DisplayName = "a search that is not described")]
+    [DataRow("Jumps(int)", 22, "makes a tuple directly in a variable", DisplayName = "a tuple with a jump in a part")]
+    [DataRow("Writes(int)", 32, "writes to Item1 of a tuple", DisplayName = "a part of a tuple that is written")]
+    [DataRow("Formats(int)", 45, "makes a text of a number", DisplayName = "a number with a format")]
+    [DataRow("Member(int)", 56, "calls a member of a part of a tuple on its address", DisplayName = "a member of a part of a tuple")]
+    [DataRow("Searches(int[], int)", 66, "uses a generic method outside the model", DisplayName = "a search that is not described")]
+    [DataRow("Asks(System.Collections.Generic.List<string>, int)", 76, "System.Linq.Enumerable.All asks a function for entries that are strings", DisplayName = "strings in a condition")] // issue 571
+    [DataRow("Frozen(System.Collections.Immutable.ImmutableArray<int>, int)", 86, "uses System.Collections.Immutable", DisplayName = "a member of an ImmutableArray that is not described")] // issue 571
+    [DataRow("Passed(System.Collections.Generic.IEnumerable<int>, int)", 91, "takes an IEnumerable<T>", DisplayName = "a sequence of the assembly, which no instruction shows")] // issue 571
     public void TheReasonOfATupleATextOrASearchStandsThereToo(string method, int line, string reason) // issues 568, 574, 579
     {
         var found = Forecast(Later).Single(m => m.Method == "T." + method);

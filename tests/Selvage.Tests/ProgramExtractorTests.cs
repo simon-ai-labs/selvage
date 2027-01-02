@@ -1217,7 +1217,7 @@ public sealed class ProgramExtractorTests
 
         StringAssert.Contains(extraction.Unsupported, "T::M takes an IEnumerable<T>, and ");
         StringAssert.Contains(extraction.Unsupported, reason);
-        Assert.AreEqual((Token(image, "T", "M"), 0), extraction.Place);
+        Assert.AreEqual((Token(image, "T", "M"), 0), (extraction.Refusal!.Method, extraction.Refusal.Offset));
     }
 
     /// <summary>An <c>ImmutableArray</c> is the array in it, and its members are described as IL on that array (ADR-77).</summary>
